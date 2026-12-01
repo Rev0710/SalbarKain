@@ -44,14 +44,14 @@ function FlaggedListingCard({ batch, busy, onReview }) {
   }, [evidence]);
 
   return <>
-    <article className="inventory-row flex flex-col lg:flex-row items-start justify-between gap-4">
-      <div className="flex min-w-0 flex-1 items-start gap-4">
-        <div className="w-20 h-20 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
+    <article className="admin-flagged-row">
+      <div className="admin-flagged-main">
+        <div className="admin-flagged-photo">
           {photoUrl && !imgError
-            ? <img src={photoUrl} alt={asText(batch?.itemName, 'Surplus food listing')} onError={() => setImgError(true)} className="w-full h-full object-cover" />
+            ? <img src={photoUrl} alt={asText(batch?.itemName, 'Surplus food listing')} onError={() => setImgError(true)} className="admin-flagged-photo-image" />
             : <span role="img" aria-label={asText(batch?.itemName, 'Food listing photo unavailable')}><UtensilsIcon /></span>}
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="admin-flagged-content">
           <h3>{asText(batch?.itemName, 'Surplus listing')}</h3>
           <p>{asText(batch?.merchantId?.storeName, 'Local food partner')} · {locationText(batch?.merchantId?.barangay, 'General Area')}, {locationText(batch?.merchantId?.municipality, 'Iloilo City')}</p>
           <p>{batch?.foodSafetyFlagged ? `${formatNumber(batch?.verifiedSpoilageFlags || 0)} verified spoilage strikes` : `${formatNumber(batch?.verifiedTotalFlags || 0)} verified reports`} · {formatNumber(batch?.reportCount)} total reports · {formatNumber(batch?.remainingQty)} portions remaining</p>
@@ -66,10 +66,10 @@ function FlaggedListingCard({ batch, busy, onReview }) {
           <span className={`admin-status-badge ${batch?.foodSafetyFlagged ? 'pending' : ''}`}>{batch?.foodSafetyFlagged ? 'Food safety review' : batch?.status === 'flagged' ? 'Hidden from marketplace' : 'Reports under review'}</span>
         </div>
       </div>
-      <div className="admin-flag-actions w-full sm:w-48 shrink-0 flex flex-col gap-2">
-        <button type="button" className="primary-button compact w-full" disabled={busy} onClick={() => onReview(batch?._id, 'recall')}>Issue emergency recall</button>
-        <button type="button" className="secondary-button compact w-full" disabled={busy} onClick={() => onReview(batch?._id, 'dismiss')}>Dismiss &amp; restore</button>
-        <button type="button" className="secondary-button compact admin-suspend-button w-full" disabled={busy} onClick={() => onReview(batch?._id, 'suspend')}>Suspend merchant</button>
+      <div className="admin-flag-actions">
+        <button type="button" className="primary-button compact" disabled={busy} onClick={() => onReview(batch?._id, 'recall')}>Issue emergency recall</button>
+        <button type="button" className="secondary-button compact" disabled={busy} onClick={() => onReview(batch?._id, 'dismiss')}>Dismiss &amp; restore</button>
+        <button type="button" className="secondary-button compact admin-suspend-button" disabled={busy} onClick={() => onReview(batch?._id, 'suspend')}>Suspend merchant</button>
       </div>
     </article>
     {evidence && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/70 p-4 backdrop-blur-xs" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setEvidence(null); }}>

@@ -946,6 +946,29 @@ img,video,canvas,iframe,svg { max-width:100%; }
   .partner-navigate { min-height:36px; padding:0 7px; }
   .evening-schedule-window { align-items:flex-start; flex-direction:column; gap:5px; }
 }
+.admin-flagged-row { display:grid; grid-template-columns:minmax(0,1fr) 192px; align-items:start; gap:18px; min-width:0; padding:16px; border:1px solid #E2E8F0; border-radius:12px; background:#FFFFFF; }
+.admin-flagged-main { display:flex; align-items:flex-start; gap:16px; min-width:0; }
+.admin-flagged-photo { display:grid; width:88px; height:88px; flex:0 0 88px; place-items:center; overflow:hidden; border:1px solid #E2E8F0; border-radius:12px; color:#94A3B8; background:#F1F5F9; }
+.admin-flagged-photo-image { display:block; width:100%; height:100%; object-fit:cover; }
+.admin-flagged-content { min-width:0; flex:1; overflow-wrap:anywhere; }
+.admin-flagged-content h3 { margin:1px 0 0; color:#0F172A; font-size:16px; font-weight:750; line-height:1.35; }
+.admin-flagged-content > p { margin:5px 0 0; color:#64748B; font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.admin-flagged-content > small { display:block; margin-top:8px; color:#64748B; font-size:10px; }
+.admin-flagged-content > .admin-status-badge { display:inline-flex; margin-top:9px; }
+.admin-flagged-content .admin-report-note { max-width:100%; overflow-wrap:anywhere; }
+.admin-flag-actions { display:grid; width:100%; gap:8px; }
+.admin-flag-actions > button { width:100%; min-height:44px; white-space:normal; line-height:1.25; }
+@media(max-width:900px) {
+  .admin-flagged-row { grid-template-columns:minmax(0,1fr); }
+  .admin-flag-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:600px) {
+  .admin-flagged-row { gap:13px; padding:12px; }
+  .admin-flagged-main { gap:11px; }
+  .admin-flagged-photo { width:64px; height:64px; flex-basis:64px; }
+  .admin-flagged-content h3 { font-size:14px; }
+  .admin-flag-actions { grid-template-columns:minmax(0,1fr); }
+}
 @media(max-width:600px) {
   .location-label { width:100%; min-width:0; min-height:56px; box-sizing:border-box; font-size:12px; }
   .location-action.locating { min-width:120px; }
@@ -1305,6 +1328,21 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .ngo-claim-form small { display:block; margin-top:5px; color:#64748B; font-size:10px; }
 .ngo-order-total { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border:1px solid #E2E8F0; border-radius:10px; padding:11px; color:#0F172A; background:#F8FAFC; font-size:11px; }
 .ngo-order-total span { color:#64748B; }
+.buyer-map-showcase { display:grid; gap:15px; margin-top:24px; overflow:hidden; border:1px solid #E2E8F0; border-radius:16px; padding:20px; background:#FFFFFF; }
+.buyer-map-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; }
+.buyer-map-heading h2 { margin:0; color:#0F172A; font-size:clamp(19px,2.4vw,25px); font-weight:780; letter-spacing:-.03em; }
+.buyer-map-heading p:not(.eyebrow) { margin:6px 0 0; color:#64748B; font-size:12px; line-height:1.5; }
+.buyer-map-summary { display:flex; flex:none; align-items:center; gap:7px; }
+.buyer-map-summary span { display:inline-flex; align-items:center; gap:6px; min-height:32px; border:1px solid #E2E8F0; border-radius:999px; padding:6px 10px; color:#475569; background:#F8FAFC; font-size:10px; font-weight:700; white-space:nowrap; }
+.buyer-map-dot { width:7px; height:7px; border-radius:50%; background:#15803D; }
+.buyer-map-showcase .map-panel { position:relative; inset:auto; width:100%; height:440px; min-height:360px; max-height:none; border-radius:12px; }
+.buyer-map-showcase .map-panel .leaflet-container { min-height:0; }
+@media(max-width:640px) {
+  .buyer-map-showcase { gap:12px; margin-top:17px; padding:13px; border-radius:13px; }
+  .buyer-map-heading { align-items:flex-start; flex-direction:column; }
+  .buyer-map-summary { flex-wrap:wrap; }
+  .buyer-map-showcase .map-panel { height:360px; min-height:320px; }
+}
 @media(max-width:1100px) {
   .ngo-impact-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ngo-feed-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
