@@ -140,6 +140,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .partner-store-status.urgent { color:#D97706; }
 .partner-store-status.upcoming { color:#475569; }
 .partner-navigate { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:38px; padding:0 10px; border:1px solid #E2E8F0; border-radius:6px; color:#0F172A; background:#FFFFFF; font-size:11px; font-weight:650; text-decoration:none; white-space:nowrap; }
+.partner-navigate { cursor:pointer; font-family:inherit; }
 .partner-navigate:hover { border-color:#15803D; color:#15803D; }
 .partner-radar-note,.partner-radar-empty { margin:12px 0; padding:14px; border:1px solid #E2E8F0; border-radius:7px; color:#475569; background:#F8FAFC; font-size:12px; line-height:1.5; }
 .partner-radar-empty h3 { margin:0; color:#0F172A; font-size:14px; }
@@ -306,6 +307,13 @@ input[type="checkbox"] { accent-color:#15803D; }
 .iloilo-map-pin svg path { fill:#15803D; stroke:#FFFFFF; stroke-width:1.5; }
 .iloilo-map-pin svg circle { fill:#FFFFFF; }
 .iloilo-map-pin.is-free svg path { fill:#D97706; }
+.iloilo-map-pin.is-focused { transform:scale(1.28) translateY(-3px); transform-origin:50% 100%; filter:drop-shadow(0 3px 5px rgb(15 23 42 / 35%)); }
+.iloilo-map-pin.is-focused svg path { fill:#0F172A; stroke:#4ADE80; stroke-width:2; }
+.buyer-location-icon { display:grid; place-items:center; border:0; background:transparent; }
+.buyer-location-pulse { position:relative; display:grid; width:20px; height:20px; place-items:center; border:2px solid #FFFFFF; border-radius:50%; background:#15803D; box-shadow:0 1px 5px rgb(15 23 42 / 35%); }
+.buyer-location-pulse::before { position:absolute; inset:-7px; border:2px solid rgb(21 128 61 / 55%); border-radius:50%; content:""; animation:buyer-location-ping 1.8s ease-out infinite; }
+.buyer-location-core { width:6px; height:6px; border-radius:50%; background:#FFFFFF; }
+@keyframes buyer-location-ping { 0% { opacity:.8; transform:scale(.55); } 85%,100% { opacity:0; transform:scale(1.45); } }
 .impact-export { display:flex; align-items:center; gap:7px; }
 .impact-export .field-input { width:150px; min-height:38px; font-size:12px; }
 .impact-filter-form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0; }
@@ -900,6 +908,7 @@ img,video,canvas,iframe,svg { max-width:100%; }
 }
 @media(prefers-reduced-motion:reduce) {
   .rescue-toast,.rescue-toast * { animation-duration:.01ms!important; transition-duration:.01ms!important; }
+  .buyer-location-pulse::before { animation:none; }
 }
 
 /* Let the partner directory grow with its rows instead of trapping mobile scroll. */

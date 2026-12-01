@@ -59,22 +59,13 @@ function fromBatches(batches) {
   return [...stores.values()];
 }
 
-function navigateUrl(store) {
-  const coordinates = store.location?.coordinates;
-  if (Array.isArray(coordinates) && coordinates.length === 2 && coordinates.every(Number.isFinite)) {
-    return `https://www.google.com/maps/search/?api=1&query=${coordinates[1]},${coordinates[0]}`;
-  }
-  const address = [cleanLocationPart(store.address), cleanLocationPart(store.barangay), cleanLocationPart(store.municipality), 'Iloilo'].filter(Boolean).join(', ');
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || store.storeName)}`;
-}
-
 function formatTime(value) {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export default function IloiloPartnerPanel({ partners, fallbackBatches, loading, error, selectedMunicipality, onMunicipalityChange, userCoords, distanceKmFromGeoJson, formatDistance }) {
+export default function IloiloPartnerPanel({ partners, fallbackBatches, loading, error, selectedMunicipality, onMunicipalityChange, onNavigate, userCoords, distanceKmFromGeoJson, formatDistance }) {
   const directory = useMemo(() => {
     const listed = Array.isArray(partners) ? partners : [];
     const fallback = fromBatches(Array.isArray(fallbackBatches) ? fallbackBatches : []);
@@ -130,7 +121,7 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
               {activeBatchCount > 0 ? `${activePacks} ${activePacks === 1 ? 'pack' : 'packs'} active · Closes ${formatTime(store.closesAt) || 'soon'}` : 'Next drop window · 7:00–9:00 PM'}
             </p>
           </div>
-          <a className="partner-navigate" href={navigateUrl(store)} target="_blank" rel="noreferrer" aria-label={`Navigate to ${store.storeName || 'partner store'}`}>Navigate <span aria-hidden="true">↗</span></a>
+          <button type="button" className="partner-navigate" onClick={() => onNavigate?.(store)} aria-label={`Show ${store.storeName || 'partner store'} on the Iloilo map`}>Show on map <span aria-hidden="true">⌖</span></button>
         </article>;
       })}
       {!loading && !error && <p className="partner-radar-footnote">Evening drop times are a guide. Check a batch’s pickup cutoff before travelling.</p>}
