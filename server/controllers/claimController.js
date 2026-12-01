@@ -396,7 +396,7 @@ async function ngoImpact(req, res) {
   const packs = Number(totals?.rescuedPacks || 0);
   res.set('Cache-Control', 'no-store').json({ success: true, data: {
     activePasses: Number(ngo?.activeNgoClaimCount) || 0, completedPickups: Number(totals?.completedPickups || 0),
-    rescuedPacks: packs, mealsDistributed: packs, foodDivertedKg: Number((packs * 0.5).toFixed(1)),
+    rescuedPacks: packs, completedPacks: packs, mealsDistributed: packs, foodDivertedKg: Number((packs * 0.5).toFixed(1)),
     co2PreventedKg: Number((packs * 1.25).toFixed(1)), communityHungerHeroProgress: Math.min(packs, 100), target: 100,
   } });
 }

@@ -16,5 +16,5 @@ export default function WorkspaceMap({ role }) {
     return () => { active = false; };
   }, []);
 
-  return <section className="panel workspace-map-panel"><div><h2>Iloilo food rescue map</h2><p className="panel-subtitle">{role === 'ngo' ? 'See nearby food partners and active community surplus.' : 'See active surplus listings and their partner locations.'}</p></div>{loading && <p className="form-note" role="status">Loading local listings…</p>}{error && <p className="form-note" role="status">{error}</p>}<BatchMap batches={batches} /></section>;
+  return <section className="panel workspace-map-panel"><div><h2>Iloilo food rescue map</h2><p className="panel-subtitle">{role === 'ngo' ? 'See nearby food partners and active community surplus.' : 'See active surplus listings and their partner locations.'}</p></div>{loading && <p className="form-note" role="status">Loading local listings…</p>}{error && <p className="form-note" role="status">{error}</p>}<BatchMap batches={batches} className="workspace-map-full" /></section>;
 }

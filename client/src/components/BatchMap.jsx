@@ -22,12 +22,16 @@ function RefreshMapSize() {
   const map = useMap();
   useEffect(() => {
     const container = map.getContainer();
-    const refresh = () => requestAnimationFrame(() => map.invalidateSize({ pan: false }));
+    let refreshTimer;
+    const refresh = () => {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => map.invalidateSize({ pan: false }), 250);
+    };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refresh);
     observer?.observe(container);
     window.addEventListener('resize', refresh);
     refresh();
-    return () => { observer?.disconnect(); window.removeEventListener('resize', refresh); };
+    return () => { window.clearTimeout(refreshTimer); observer?.disconnect(); window.removeEventListener('resize', refresh); };
   }, [map]);
   return null;
 }
@@ -49,11 +53,11 @@ function BatchPin({ batch, onSelect }) {
   </Marker>;
 }
 
-export default function BatchMap({ batches, onSelect = () => {} }) {
+export default function BatchMap({ batches, onSelect = () => {}, className = '' }) {
   const [tileError, setTileError] = useState(false); const [tilesReady, setTilesReady] = useState(false); const [mapKey, setMapKey] = useState(0);
   const reportTileStatus = useCallback(status => { setTilesReady(status === 'ready'); setTileError(status === 'error'); }, []);
   function retryTiles() { setTileError(false); setTilesReady(false); setMapKey(value => value + 1); }
-  return <section className="map-panel" aria-label="Surplus food map"><MapContainer key={mapKey} center={ILOILO_CENTER} zoom={13} {...ILOILO_MAP_OPTIONS} scrollWheelZoom={false} preferCanvas>
+  return <section className={`map-panel ${className}`} aria-label="Surplus food map"><MapContainer key={mapKey} center={ILOILO_CENTER} zoom={13} {...ILOILO_MAP_OPTIONS} scrollWheelZoom={false} preferCanvas>
     <OfflineIloiloLayer />
     <ReliableTileLayer retryKey={mapKey} onStatus={reportTileStatus} />
     <RefreshMapSize />
