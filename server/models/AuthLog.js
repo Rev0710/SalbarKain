@@ -6,8 +6,9 @@ const { Schema } = mongoose;
 const AUTH_EVENTS = [
   'login_success', 'login_failure', 'register_success', 'register_failure', 'rate_limited', 'suspicious_input',
   'lgu_admin_activated', 'password_change_success', 'password_change_failure',
+  'password_reset_requested', 'password_reset_success', 'password_reset_failure',
 ];
-const SUCCESS_EVENTS = new Set(['login_success', 'register_success', 'lgu_admin_activated', 'password_change_success']);
+const SUCCESS_EVENTS = new Set(['login_success', 'register_success', 'lgu_admin_activated', 'password_change_success', 'password_reset_success', 'password_reset_requested']);
 
 const authLogSchema = new Schema({
   event: { type: String, enum: AUTH_EVENTS, required: true, index: true },

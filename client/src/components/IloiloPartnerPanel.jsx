@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
-
-const CORE_MUNICIPALITIES = ['Iloilo City', 'Pavia', 'Santa Barbara', 'Oton', 'Leganes'];
+import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 
 function normalizedMunicipality(value = '') {
   const text = String(value || '').trim().replace(/\s+/g, ' ');
@@ -12,7 +11,7 @@ function normalizedMunicipality(value = '') {
     .replace(/\s+municipality$/, '')
     .trim();
   if (normalized === 'iloilo' || normalized === 'iloilo city') return 'Iloilo City';
-  const baseline = CORE_MUNICIPALITIES.find(name => name.toLowerCase() === normalized);
+  const baseline = ILOILO_LOCALITIES.find(name => name.toLowerCase() === normalized);
   if (baseline) return baseline;
   return normalized.replace(/\b\w/g, character => character.toUpperCase());
 }
@@ -91,19 +90,23 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
     for (const store of fallback) if (!merged.has(String(store._id))) merged.set(String(store._id), store);
     return [...merged.values()];
   }, [partners, fallbackBatches]);
+  // Town filters come from the stores themselves: a town appears as soon as one
+  // verified store is located there, ordered by how many stores it has.
   const municipalities = useMemo(() => {
-    const unique = new Map();
-    for (const town of CORE_MUNICIPALITIES) unique.set(town.toLowerCase(), town);
-    const sources = [
-      ...(Array.isArray(partners) ? partners : []).map(store => store?.municipality),
-      ...(Array.isArray(fallbackBatches) ? fallbackBatches : []).map(batch => batch?.merchantId?.municipality),
-    ];
-    for (const source of sources) {
-      const town = normalizedMunicipality(source);
-      if (town && !unique.has(town.toLowerCase())) unique.set(town.toLowerCase(), town);
+    const counts = new Map();
+    for (const store of directory) {
+      const town = normalizedMunicipality(store?.municipality);
+      if (town) counts.set(town, (counts.get(town) || 0) + 1);
     }
-    return ['All Iloilo', ...[...unique.values()].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))];
-  }, [partners, fallbackBatches]);
+    const towns = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en', { sensitivity: 'base' }))
+      .map(([town]) => town);
+    return ['All Iloilo', ...towns];
+  }, [directory]);
+  // If the chosen town no longer has stores (for example a store moved), go back to all.
+  useEffect(() => {
+    if (!loading && selectedMunicipality && !municipalities.includes(selectedMunicipality)) onMunicipalityChange?.('All Iloilo');
+  }, [loading, municipalities, selectedMunicipality, onMunicipalityChange]);
   const filtered = useMemo(() => {
     const matching = directory.filter((store) => selectedMunicipality === 'All Iloilo' || canonicalMunicipality(store.municipality) === selectedMunicipality);
     if (!userCoords) return matching;

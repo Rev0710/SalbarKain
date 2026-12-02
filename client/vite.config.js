@@ -9,16 +9,27 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['pwa-icon.svg'],
+      includeAssets: ['favicon.svg', 'favicon.ico', 'icons/apple-touch-icon.png', 'fonts/*.woff2'],
       manifest: {
+        id: '/',
         name: 'SalbarKain — Local Surplus Food Rescue',
         short_name: 'SalbarKain',
-        description: 'Discover and rescue local surplus food in communities across the Philippines.',
+        description: 'Reserve leftover food from Iloilo bakeries and eateries before they close, and pick it up with a QR pass.',
+        lang: 'en-PH',
+        scope: '/',
+        categories: ['food', 'lifestyle', 'social'],
         theme_color: '#15803D',
         background_color: '#F8FAFC',
         display: 'standalone',
         start_url: '/',
-        icons: [{ src: '/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+        // PNG sizes are what Android and desktop installers require; the SVG
+        // stays for browsers that can use it at any size.
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],

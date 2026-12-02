@@ -281,11 +281,22 @@ async function listBatches(req, res) {
   }
 
   const currentTime = Date.now();
+  // Residents only see food they can reserve right now. Donations (open or
+  // given to one NGO) and batches still inside their 15-minute NGO priority
+  // window are shown to verified NGOs only; priority batches appear for
+  // everyone once the window ends.
+  const viewerIsVerifiedNgo = req.user?.role === 'ngo' && req.user.verified === true;
+  const visibleToViewer = (batch) => viewerIsVerifiedNgo || (
+    !batch.isDonationOnly
+    && !batch.reservedForNgoId
+    && !(batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > currentTime)
+  );
   const visible = batches.filter((batch) =>
     batch.status === 'active'
     && batch.remainingQty > 0
     && new Date(batch.expiresAt).getTime() > currentTime
-    && new Date(batch.safeUntil || batch.expiresAt).getTime() > currentTime).map((batch) => {
+    && new Date(batch.safeUntil || batch.expiresAt).getTime() > currentTime
+    && visibleToViewer(batch)).map((batch) => {
       const flashActive = isFlashDropActive(batch, currentTime);
     return { ...batch, photoUrl: normalizeDemoPhotoUrl(batch.photoUrl), flashActive, flashPrice: flashActive ? Number((Number(batch.price || 0) * 0.5).toFixed(2)) : null, flashFreeForNgo: Boolean(flashActive && !batch.isDonationOnly) };
     });
@@ -313,6 +324,11 @@ async function listVerifiedPartners(_req, res) {
           remainingQty: { $gt: 0 },
           expiresAt: { $gt: new Date() },
           safeUntil: { $gt: new Date() },
+          // Count only food a resident can reserve now (not NGO donations or
+          // batches still inside their NGO priority window).
+          isDonationOnly: { $ne: true },
+          reservedForNgoId: null,
+          $or: [{ ngoPriorityUntil: null }, { ngoPriorityUntil: { $lte: new Date() } }],
         },
       },
       {

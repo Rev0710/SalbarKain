@@ -1,5 +1,4 @@
 const bcrypt = require('bcryptjs');
-const nodemailer = require('nodemailer');
 const { randomInt, createHash } = require('crypto');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
@@ -8,6 +7,8 @@ const { recordAuthEvent } = require('../utils/authAudit');
 const cloudinary = require('../config/cloudinary');
 const { uploadImageBuffer } = require('../utils/uploadImage');
 const { isIloiloLocality } = require('../utils/iloiloPlaces');
+const { sendMail } = require('../utils/mailer');
+const normalizePhone = require('../utils/phone');
 
 const PASSWORD_MIN_LENGTH = 10;
 const PASSWORD_MAX_LENGTH = 72;
@@ -20,6 +21,7 @@ function publicUser(user) {
     email: user.email,
     storeName: user.storeName,
     organizationName: user.organizationName,
+    phone: user.role === 'user' ? (user.phone || '') : undefined,
     verified: user.verified,
     verificationStatus: user.verified ? 'verified' : (user.verificationStatus || 'pending'),
     storefrontPhotoUrl: user.storefrontPhotoUrl,
@@ -220,38 +222,22 @@ async function requestPasswordCode(req, res) {
   const user = await User.findOne({ _id: req.user.id, role: 'merchant' });
   if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Merchant account was not found.');
 
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.trim();
-  if (smtpUser && !smtpPass) throw httpError(503, 'SMTP_NOT_CONFIGURED', 'Email delivery is not configured. Set SMTP_PASS on the server and try again.');
   const code = String(randomInt(100000, 1000000));
   user.passwordResetCodeHash = await bcrypt.hash(code, 12);
   user.passwordResetExpires = new Date(Date.now() + 10 * 60 * 1000);
   await user.save();
-
-  if (!smtpUser) {
-    console.info(`[DEV EMAIL CODE for ${user.email}]: ${code}`);
-    return res.status(200).json({ success: true, message: 'Verification code created. Check the server console in development, or your email if SMTP is configured.' });
-  }
-
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    port: Number(process.env.SMTP_PORT) || 587,
-    secure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
-    auth: { user: smtpUser, pass: smtpPass },
-  });
   try {
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM?.trim() || smtpUser,
+    await sendMail({
       to: user.email,
       subject: 'SalbarKain password change verification code',
       text: `Your SalbarKain password change code is ${code}. It expires in 10 minutes. If you did not request this, ignore this message.`,
+      devPreview: `code ${code}`,
     });
   } catch (error) {
     user.passwordResetCodeHash = null;
     user.passwordResetExpires = null;
     await user.save();
-    console.error('Password verification email failed:', { code: error.code || 'SMTP_SEND_FAILED' });
-    throw httpError(503, 'EMAIL_DELIVERY_FAILED', 'The verification email could not be sent. Check your SMTP settings and try again.');
+    throw error;
   }
   res.status(200).json({ success: true, message: 'A 6-digit verification code was sent to your registered email.' });
 }
@@ -277,9 +263,115 @@ async function confirmPasswordChange(req, res) {
   user.passwordHash = await bcrypt.hash(newPassword, 12);
   user.passwordResetCodeHash = null;
   user.passwordResetExpires = null;
+  user.passwordChangedAt = new Date();
   await user.save();
   await recordAuthEvent(req, 'password_change_success', { email: user.email, userId: user._id });
-  res.status(200).json({ success: true, message: 'Password updated securely.' });
+  // Older sign-ins stop working after a password change, so return a fresh one.
+  res.status(200).json({ success: true, message: 'Password updated securely.', data: { token: signAccessToken(user) } });
 }
 
-module.exports = { register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };
+// ---------------------------------------------------------------------------
+// Resident (buyer) accounts and password recovery for every account type.
+// ---------------------------------------------------------------------------
+const RESET_CODE_TTL_MS = 10 * 60 * 1000;
+const RESET_RESEND_COOLDOWN_MS = 60 * 1000;
+const RESET_MAX_ATTEMPTS = 5;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validNewPassword(value) {
+  return typeof value === 'string' && value.length >= PASSWORD_MIN_LENGTH && Buffer.byteLength(value, 'utf8') <= PASSWORD_MAX_LENGTH;
+}
+
+async function registerUser(req, res) {
+  const { name, email, password, phone } = req.body || {};
+  if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) throw httpError(400, 'INVALID_NAME', 'Enter your name (2 to 100 characters).');
+  if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim()) || email.trim().length > 254) throw httpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+  if (!validNewPassword(password)) throw httpError(400, 'INVALID_PASSWORD', `Password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  let normalizedPhone = '';
+  if (phone !== undefined && phone !== '') {
+    try { normalizedPhone = normalizePhone(phone); } catch { throw httpError(400, 'INVALID_PHONE', 'Enter a valid Philippine mobile number, or leave it blank.'); }
+  }
+  assertJwtConfigured();
+  const emailValue = email.trim().toLowerCase();
+  let user;
+  try {
+    user = await User.create({
+      role: 'user', name: name.trim(), email: emailValue, passwordHash: await bcrypt.hash(password, 12),
+      ...(normalizedPhone ? { phone: normalizedPhone } : {}), verified: true, verificationStatus: 'verified',
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      await recordAuthEvent(req, 'register_failure', { email: emailValue });
+      throw httpError(409, 'EMAIL_ALREADY_REGISTERED', 'An account with this email already exists. Sign in or reset your password.');
+    }
+    throw error;
+  }
+  await recordAuthEvent(req, 'register_success', { email: user.email, userId: user._id });
+  res.status(201).json({ success: true, data: { user: publicUser(user), token: signAccessToken(user) } });
+}
+
+// Always answers the same way whether or not the email has an account, so the
+// form cannot be used to discover who is registered.
+async function forgotPassword(req, res) {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!EMAIL_PATTERN.test(email)) throw httpError(400, 'INVALID_EMAIL', 'Enter the email address you signed up with.');
+  const genericReply = { success: true, message: 'If an account uses this email, a 6-digit code is on its way. It expires in 10 minutes.' };
+  const user = await User.findOne({ email }).select('+passwordResetRequestedAt');
+  if (!user) {
+    await recordAuthEvent(req, 'password_reset_requested', { email });
+    return res.json(genericReply);
+  }
+  if (user.passwordResetRequestedAt && Date.now() - user.passwordResetRequestedAt.getTime() < RESET_RESEND_COOLDOWN_MS) {
+    return res.json(genericReply);
+  }
+  const code = String(randomInt(100000, 1000000));
+  user.passwordResetCodeHash = await bcrypt.hash(code, 12);
+  user.passwordResetExpires = new Date(Date.now() + RESET_CODE_TTL_MS);
+  user.passwordResetAttempts = 0;
+  user.passwordResetRequestedAt = new Date();
+  await user.save();
+  try {
+    await sendMail({
+      to: user.email,
+      subject: 'Your SalbarKain password reset code',
+      text: `Hello ${user.name},\n\nYour SalbarKain password reset code is ${code}. It expires in 10 minutes.\n\nIf you did not ask to reset your password, you can ignore this email; your password stays the same.`,
+      devPreview: `code ${code}`,
+    });
+  } catch (error) {
+    user.passwordResetCodeHash = null; user.passwordResetExpires = null; user.passwordResetRequestedAt = null;
+    await user.save();
+    throw error;
+  }
+  await recordAuthEvent(req, 'password_reset_requested', { email: user.email, userId: user._id });
+  res.json(genericReply);
+}
+
+async function resetPassword(req, res) {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  const { newPassword } = req.body || {};
+  if (!EMAIL_PATTERN.test(email) || !/^\d{6}$/.test(code)) throw httpError(400, 'INVALID_RESET_CODE', 'Enter your email and the 6-digit code from your email.');
+  if (!validNewPassword(newPassword)) throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  const invalid = () => httpError(400, 'INVALID_RESET_CODE', 'That code is wrong or has expired. Request a new code.');
+  const user = await User.findOne({ email }).select('+passwordHash +passwordResetCodeHash +passwordResetExpires +passwordResetAttempts');
+  if (!user || !user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date() || user.passwordResetAttempts >= RESET_MAX_ATTEMPTS) {
+    await recordAuthEvent(req, 'password_reset_failure', { email, userId: user?._id });
+    throw invalid();
+  }
+  if (!(await bcrypt.compare(code, user.passwordResetCodeHash))) {
+    // Five wrong guesses use up the code; a new one must be requested.
+    await User.updateOne({ _id: user._id }, { $inc: { passwordResetAttempts: 1 } });
+    await recordAuthEvent(req, 'password_reset_failure', { email, userId: user._id });
+    throw invalid();
+  }
+  user.passwordHash = await bcrypt.hash(newPassword, 12);
+  user.passwordResetCodeHash = null;
+  user.passwordResetExpires = null;
+  user.passwordResetAttempts = 0;
+  user.passwordChangedAt = new Date();
+  await user.save();
+  await recordAuthEvent(req, 'password_reset_success', { email: user.email, userId: user._id });
+  res.json({ success: true, message: 'Your password was reset. Sign in with your new password.' });
+}
+
+module.exports = { registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };

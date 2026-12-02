@@ -6,4 +6,11 @@ function lguOfficersEnabled() {
   return process.env.ENABLE_LGU_OFFICERS === 'true';
 }
 
-module.exports = { lguOfficersEnabled };
+// Residents sign in before they can see the marketplace and reserve food.
+// Set ALLOW_GUEST_RESERVATIONS=true to let people reserve without an account
+// again (name + mobile number + device), as the prototype originally did.
+function guestReservationsAllowed() {
+  return process.env.ALLOW_GUEST_RESERVATIONS === 'true';
+}
+
+module.exports = { lguOfficersEnabled, guestReservationsAllowed };

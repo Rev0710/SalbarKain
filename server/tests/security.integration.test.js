@@ -21,6 +21,8 @@ if (!testUri) {
   process.env.CLAIM_RATE_LIMIT = '5';
   // Keep the dormant LGU officer routes mounted so their security logging stays covered.
   process.env.ENABLE_LGU_OFFICERS = 'true';
+  // Most scenarios reserve as guests; the account rule itself is tested below.
+  process.env.ALLOW_GUEST_RESERVATIONS = 'true';
   process.env.JWT_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
   process.env.AUTH_LOG_HMAC_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
 
@@ -125,7 +127,11 @@ if (!testUri) {
         const donation = await Batch.create({ merchantId: merchant.user._id, photoUrl: 'https://res.cloudinary.com/salbar-kain-test/image/upload/test.jpg', itemName: 'Integration free meal', quantity: 3, remainingQty: 3, price: 0, isDonationOnly: true, storageType: 'refrigerated_cooked', consumeWithin: 'tonight', allergens: ['None / Allergen-Free'], expiresAt: new Date(Date.now() + 60 * 60 * 1000), safeUntil: new Date(Date.now() + 2 * 60 * 60 * 1000), freshnessAttested: true, status: 'active' });
         createdBatchIds.push(donation._id);
         const listed = await requestJson('/api/batches?lat=10.72&lng=122.56&radius=50000&limit=50', { ip: '198.51.100.12' });
-        assert.ok(listed.body.data.batches.some((batch) => batch._id === donation._id.toString()), 'public marketplace must show free donation listings');
+        assert.ok(!listed.body.data.batches.some((batch) => batch._id === donation._id.toString()), 'residents must not see NGO-only donations they cannot reserve');
+        const listingNgo = await User.create({ role: 'ngo', name: 'Listing NGO', email: `listing-ngo-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, organizationName: 'Listing Pantry', address: 'Integration NGO location, Iloilo City', location: { type: 'Point', coordinates: [122.56, 10.72] }, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(listingNgo._id);
+        const ngoListed = await requestJson('/api/batches?lat=10.72&lng=122.56&radius=50000&limit=50', { ip: '198.51.100.12', headers: { authorization: `Bearer ${signAccessToken(listingNgo)}` } });
+        assert.ok(ngoListed.body.data.batches.some((batch) => batch._id === donation._id.toString()), 'verified NGOs must see free donation listings');
         const blocked = await guestClaim(donation._id, 88, '198.51.100.13');
         assert.equal(blocked.status, 403);
         assert.equal(blocked.body.code, 'NGO_VERIFICATION_REQUIRED');
@@ -143,6 +149,8 @@ if (!testUri) {
         const merchant = await createMerchant('priority');
         const batch = await Batch.create({ merchantId: merchant.user._id, photoUrl: 'https://res.cloudinary.com/salbar-kain-test/image/upload/test.jpg', itemName: 'Integration priority meal', quantity: 3, remainingQty: 3, price: 20, isDonationOnly: false, storageType: 'refrigerated_cooked', consumeWithin: '2_hours', allergens: ['Dairy'], ngoPriorityUntil: new Date(Date.now() + 15 * 60 * 1000), expiresAt: new Date(Date.now() + 60 * 60 * 1000), safeUntil: new Date(Date.now() + 2 * 60 * 60 * 1000), freshnessAttested: true, status: 'active' });
         createdBatchIds.push(batch._id);
+        const hiddenDuringWindow = await requestJson('/api/batches?limit=100', { ip: '198.51.100.30' });
+        assert.ok(!hiddenDuringWindow.body.data.batches.some((listed) => listed._id === batch._id.toString()), 'priority batches stay off the public list during the NGO window');
         const guestDuringWindow = await guestClaim(batch._id, 97, '198.51.100.30');
         assert.equal(guestDuringWindow.status, 403);
         assert.equal(guestDuringWindow.body.code, 'NGO_PRIORITY_ACTIVE');
@@ -153,6 +161,8 @@ if (!testUri) {
         assert.equal(ngoClaim.status, 201);
 
         await Batch.updateOne({ _id: batch._id }, { $set: { ngoPriorityUntil: new Date(Date.now() - 1000) } });
+        const shownAfterWindow = await requestJson('/api/batches?limit=100', { ip: '198.51.100.32' });
+        assert.ok(shownAfterWindow.body.data.batches.some((listed) => listed._id === batch._id.toString()), 'priority batches appear for everyone after the window');
         const guestAfterWindow = await guestClaim(batch._id, 98, '198.51.100.32');
         assert.equal(guestAfterWindow.status, 201);
       });
@@ -378,6 +388,8 @@ if (!testUri) {
         assert.equal(otherNgo.body.code, 'RESERVED_FOR_NGO');
         const guest = await guestClaim(batch._id, 400, '203.0.113.102');
         assert.equal(guest.status, 403);
+        const publicList = await requestJson('/api/batches?limit=100', { ip: '203.0.113.105' });
+        assert.ok(!publicList.body.data.batches.some((listed) => listed._id === batch._id.toString()), 'a donated batch leaves the public marketplace');
         const chosenNgo = await ngoClaim(chosen, '203.0.113.103');
         assert.equal(chosenNgo.status, 201);
         assert.equal(chosenNgo.body.data.claim.totalPrice, 0);
@@ -427,6 +439,62 @@ if (!testUri) {
         assert.equal(fixed.municipality, 'Tubungan');
         assert.equal(fixed.barangay, 'Igtuble');
         assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_location_corrected', targetId: merchant.user._id }));
+      });
+
+      await t.test('residents can register, reserve under their account, and reset a forgotten password by email code', async () => {
+        const email = `resident-${Date.now()}@test.invalid`;
+        const registered = await requestJson('/api/auth/register-user', { method: 'POST', ip: '203.0.113.130', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Rina Resident', email, password: 'Resident-Password-1', phone: '09171234599' }) });
+        assert.equal(registered.status, 201);
+        assert.equal(registered.body.data.user.role, 'user');
+        const resident = await User.findOne({ email }).lean();
+        createdUserIds.push(resident._id);
+        const duplicate = await requestJson('/api/auth/register-user', { method: 'POST', ip: '203.0.113.130', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Copy', email, password: 'Resident-Password-1' }) });
+        assert.equal(duplicate.status, 409);
+        const token = registered.body.data.token;
+
+        const merchant = await createMerchant('resident-claim');
+        const batch = await createBatch(merchant.user, 'resident batch', 4);
+        const claim = await requestJson('/api/claims', { method: 'POST', ip: '203.0.113.131', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: 'Rina Resident', phone: '09171234599', deviceToken: `resident-device-${Date.now()}`, safetyAcknowledged: true }) });
+        assert.equal(claim.status, 201);
+        assert.equal(String((await Claim.findById(claim.body.data.claim.id).lean()).claimantUserId), String(resident._id));
+        const partnerOnly = await requestJson('/api/merchants/ngos', { headers: { authorization: `Bearer ${token}` }, ip: '203.0.113.131' });
+        assert.equal(partnerOnly.status, 403, 'residents cannot use partner tools');
+
+        const unknown = await requestJson('/api/auth/forgot-password', { method: 'POST', ip: '203.0.113.132', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: `nobody-${Date.now()}@test.invalid` }) });
+        const known = await requestJson('/api/auth/forgot-password', { method: 'POST', ip: '203.0.113.132', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
+        assert.equal(unknown.status, 200);
+        assert.equal(known.status, 200);
+        assert.equal(unknown.body.message, known.body.message, 'the reply must not reveal whether an account exists');
+
+        // The emailed code is random; set a known one to finish the flow in the test.
+        await User.updateOne({ _id: resident._id }, { $set: { passwordResetCodeHash: await bcrypt.hash('246810', 4), passwordResetExpires: new Date(Date.now() + 5 * 60000), passwordResetAttempts: 0 } });
+        const wrong = await requestJson('/api/auth/reset-password', { method: 'POST', ip: '203.0.113.133', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code: '111111', newPassword: 'Brand-New-Password-2' }) });
+        assert.equal(wrong.status, 400);
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        const reset = await requestJson('/api/auth/reset-password', { method: 'POST', ip: '203.0.113.133', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code: '246810', newPassword: 'Brand-New-Password-2' }) });
+        assert.equal(reset.status, 200);
+        const mine = await requestJson('/api/impact/mine', { method: 'POST', ip: '203.0.113.134', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' });
+        assert.equal(mine.status, 401, 'sessions from before the reset are signed out');
+        const reused = await requestJson('/api/auth/reset-password', { method: 'POST', ip: '203.0.113.133', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code: '246810', newPassword: 'Another-Password-3' }) });
+        assert.equal(reused.status, 400, 'a reset code works only once');
+        const login = await requestJson('/api/auth/login', { method: 'POST', ip: '203.0.113.135', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'Brand-New-Password-2' }) });
+        assert.equal(login.status, 200);
+        assert.ok(await AuthLog.findOne({ event: 'password_reset_success', userId: resident._id }));
+      });
+
+      await t.test('reserving needs an account unless guest reservations are switched on', async () => {
+        const merchant = await createMerchant('account-required');
+        const batch = await createBatch(merchant.user, 'account required', 3);
+        process.env.ALLOW_GUEST_RESERVATIONS = 'false';
+        try {
+          const guest = await guestClaim(batch._id, 500, '203.0.113.140');
+          assert.equal(guest.status, 401);
+          assert.equal(guest.body.code, 'ACCOUNT_REQUIRED');
+        } finally {
+          process.env.ALLOW_GUEST_RESERVATIONS = 'true';
+        }
+        const allowed = await guestClaim(batch._id, 501, '203.0.113.141');
+        assert.equal(allowed.status, 201);
       });
     } finally {
       await AdminAuditLog.deleteMany({ actorId: { $in: createdUserIds } });

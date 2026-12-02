@@ -123,6 +123,12 @@ function AccountSecurityCard({ email }) {
     try {
       const { data } = await api.patch('/auth/confirm-password-change', { code: code.trim(), newPassword });
       setNotice(data?.message || 'Password updated securely.');
+      // Older sessions are signed out by a password change; keep this one with the fresh token.
+      const freshToken = data?.data?.token;
+      if (freshToken) {
+        api.defaults.headers.common.Authorization = `Bearer ${freshToken}`;
+        try { const saved = JSON.parse(localStorage.getItem('salbarkain:auth') || 'null'); if (saved) localStorage.setItem('salbarkain:auth', JSON.stringify({ ...saved, token: freshToken })); } catch { /* the in-memory header still works */ }
+      }
       setCode(''); setNewPassword(''); setCodeSent(false);
     } catch (err) { setError(err.response?.data?.message || 'Password could not be updated. Request a new code and try again.'); }
     finally { setSaving(false); }
@@ -488,10 +494,18 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
           <img src={safeImageUrl(batch.photoUrl) || '/demo-images/pandesal.svg'} alt={batch.itemName} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/demo-images/pandesal.svg'; }} />
           <div><h3>{batch.itemName}</h3><p>{batch.remainingQty} of {batch.quantity} portions · {batch.isDonationOnly ? 'Free NGO donation' : formatMoney(batch.price)} · until {formatCutoff(batch.expiresAt)}</p></div>
           <span className={`status-tag ${batch.status}`}>{batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
-          {inventoryView === 'expired' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)}>Repost</button>}
-          {inventoryView === 'active' && (() => { const held = ngoReservation(batch, now); return held
-            ? <span className="merchant-donation-held">Donated to {held.name} · held until {new Date(held.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
-            : batch.status === 'active' && Number(batch.remainingQty) > 0 && new Date(batch.expiresAt).getTime() > now && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => { setDonateError(''); setDonateBatch(batch); }}>Donate to an NGO</button>; })()}
+          {(() => {
+            const held = inventoryView === 'active' ? ngoReservation(batch, now) : null;
+            const canDonate = inventoryView === 'active' && !held && batch.status === 'active' && Number(batch.remainingQty) > 0 && new Date(batch.expiresAt).getTime() > now;
+            const openDonation = inventoryView === 'active' && !held && batch.isDonationOnly;
+            if (inventoryView !== 'expired' && !held && !canDonate && !openDonation) return null;
+            return <div className="merchant-inventory-actions">
+              {inventoryView === 'expired' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)}>Repost</button>}
+              {held && <span className="merchant-donation-held"><span aria-hidden="true">✓</span> Donated to {held.name} · held until {new Date(held.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
+              {openDonation && <span className="merchant-donation-held is-open">Open to all verified NGOs</span>}
+              {canDonate && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => { setDonateError(''); setDonateBatch(batch); }}>Donate to an NGO</button>}
+            </div>;
+          })()}
         </article>)}</div>}
       </section>
     </section>

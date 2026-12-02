@@ -1418,3 +1418,21 @@ img,video,canvas,iframe,svg { max-width:100%; }
 /* Sign-up: confirm a barangay/municipality mismatch */
 .auth-mismatch-confirm { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
 .auth-mismatch-confirm input { width: 18px; height: 18px; accent-color: #15803D; }
+
+/* Merchant batch rows: status/actions sit on their own line under the details,
+   aligned with the text column, instead of being squeezed into the photo column. */
+.merchant-inventory-row > .merchant-inventory-actions { grid-column: 2 / -1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.merchant-inventory-actions .merchant-donation-held { gap: 6px; max-width: 100%; white-space: normal; line-height: 1.35; text-align: left; }
+.merchant-inventory-actions .merchant-donation-held.is-open { border-color: #E2E8F0; color: #475569; background: #F8FAFC; }
+.merchant-inventory-actions .secondary-button { min-height: 36px; }
+@media (max-width: 600px) {
+  .merchant-inventory-row > .merchant-inventory-actions { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; }
+}
+
+/* Resident accounts and password recovery */
+.role-pill.role-user { background: #0F172A; }
+.auth-forgot-link { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: #15803D; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.auth-forgot-link:disabled { opacity: .5; cursor: not-allowed; }
+.auth-forgot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.auth-success-note { margin: 0; padding: 10px 12px; border: 1px solid rgb(21 128 61 / 25%); border-left: 3px solid #15803D; border-radius: 10px; color: #0F172A; background: rgb(21 128 61 / 6%); font-size: 13px; }
+.auth-code-input { letter-spacing: .4em; font-size: 20px; font-weight: 700; text-align: center; }

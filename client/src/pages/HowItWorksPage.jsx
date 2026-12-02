@@ -3,7 +3,7 @@ import { useTextReveal } from '../utils/useTextReveal.js';
 
 const steps = [
   { title: 'Food partners post', detail: 'Verified merchants add a photo, portions, price, pickup cutoff, and clear storage and allergen information. Smart Restock reuses yesterday’s details.' },
-  { title: 'Neighbors reserve', detail: 'Buyers browse nearby listings without an account, reserve with a name and mobile number, and keep a 45-minute QR pickup pass on their device.' },
+  { title: 'Neighbors reserve', detail: 'Residents sign in with a free account, browse nearby listings, reserve up to 5 packs, and keep a QR pickup pass that lasts until the store’s cutoff.' },
   { title: 'NGOs collect', detail: 'Verified shelters can reserve donation batches and get first access during optional 15-minute priority windows.' },
 ];
 

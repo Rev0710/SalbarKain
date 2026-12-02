@@ -8,11 +8,13 @@ import './AuthPage.css';
 
 const MUNICIPALITIES = ILOILO_LOCALITIES;
 const SIGN_IN_ROLES = [
+  { value: 'user', title: 'Resident', subtitle: 'Rescue food near you', mark: 'R' },
   { value: 'merchant', title: 'Merchant', subtitle: 'Bakery / Eatery', mark: 'M' },
   { value: 'ngo', title: 'NGO / Shelter', subtitle: 'Accredited Relief', mark: 'N' },
   { value: 'admin', title: 'Admin', subtitle: 'SalbarKain team', mark: 'A' },
 ];
 const REGISTER_ROLES = [
+  { value: 'user', title: 'Resident', subtitle: 'Reserve food & track your impact', mark: 'R' },
   { value: 'merchant', title: 'Merchant', subtitle: 'Bakery, eatery, or grocery', mark: 'M' },
   { value: 'ngo', title: 'NGO / Shelter', subtitle: 'Accredited relief partner', mark: 'N' },
 ];
@@ -35,9 +37,11 @@ function RoleCard({ role, selected, onSelect }) {
   return <button type="button" className={`auth-role-card ${selected ? 'is-selected' : ''}`} aria-pressed={selected} onClick={() => onSelect(role.value)}><span className="auth-role-mark" aria-hidden="true">{role.mark}</span><span className="auth-role-copy"><strong>{role.title}</strong><small>{role.subtitle}</small></span><span className="auth-role-indicator" aria-hidden="true" /></button>;
 }
 
-export default function AuthPage({ onClose = () => {}, onLogin = () => {} }) {
-  const [mode, setMode] = useState('login');
-  const [role, setRole] = useState('merchant');
+export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initialMode = 'login', initialRole = 'user' }) {
+  const [mode, setMode] = useState(initialMode);
+  const [role, setRole] = useState(initialRole);
+  // Forgot password: 'request' asks for the email, 'reset' takes the emailed code.
+  const [resetStep, setResetStep] = useState('request'); const [resetCode, setResetCode] = useState(''); const [newPassword, setNewPassword] = useState(''); const [notice, setNotice] = useState('');
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [name, setName] = useState(''); const [phone, setPhone] = useState('');
   const [address, setAddress] = useState(''); const [barangay, setBarangay] = useState('');
@@ -49,9 +53,29 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {} }) {
 
   function switchMode(nextMode) {
     setMode(nextMode);
-    if (nextMode === 'register' && role === 'admin') setRole('merchant');
-    if (nextMode === 'login') setRole('merchant');
-    setError('');
+    if (nextMode === 'register' && role === 'admin') setRole('user');
+    if (nextMode === 'forgot') { setResetStep('request'); setResetCode(''); setNewPassword(''); }
+    setError(''); setNotice('');
+  }
+
+  async function requestResetCode(event) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('');
+    try {
+      const { data } = await api.post('/auth/forgot-password', { email: email.trim() });
+      setNotice(data?.message || 'If an account uses this email, a 6-digit code is on its way.');
+      setResetStep('reset');
+    } catch (requestError) { setError(requestError.response?.data?.message || 'The reset code could not be sent. Try again.'); }
+    finally { setBusy(false); }
+  }
+
+  async function submitNewPassword(event) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('');
+    try {
+      const { data } = await api.post('/auth/reset-password', { email: email.trim(), code: resetCode.trim(), newPassword });
+      setMode('login'); setPassword(''); setResetCode(''); setNewPassword(''); setResetStep('request');
+      setNotice(data?.message || 'Your password was reset. Sign in with your new password.');
+    } catch (requestError) { setError(requestError.response?.data?.message || 'The password could not be reset. Check the code and try again.'); }
+    finally { setBusy(false); }
   }
   function changePin(latitude, longitude) {
     if (latitude !== '' && longitude !== '' && !isWithinIloilo(Number(latitude), Number(longitude))) { setError('Choose a pin within Iloilo Province.'); return; }
@@ -73,7 +97,9 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {} }) {
     event.preventDefault(); setBusy(true); setError('');
     const registration = mode === 'register';
     let body = { email, password };
-    if (registration) {
+    if (registration && role === 'user') {
+      body = { name: name.trim(), email: email.trim(), password, phone: phone.trim() };
+    } else if (registration) {
       if (!lat || !lng || !isWithinIloilo(Number(lat), Number(lng))) { setError('Choose your location on the map within Iloilo Province.'); setBusy(false); return; }
       if (!municipality) { setError('Choose your municipality or city.'); setBusy(false); return; }
       if (locationMismatch && !mismatchConfirmed) { setError(`Your barangay or address mentions ${locationMismatch}, but you chose ${municipality}. Pick the correct municipality, or confirm it below.`); setBusy(false); return; }
@@ -84,9 +110,10 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {} }) {
       if (storefrontPhoto) body.append('storefrontPhoto', storefrontPhoto);
     }
     try {
-      const { data } = await api.post(registration ? '/auth/register' : '/auth/login', body, registration ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
+      const endpoint = !registration ? '/auth/login' : role === 'user' ? '/auth/register-user' : '/auth/register';
+      const { data } = await api.post(endpoint, body, registration && role !== 'user' ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
       if (!registration && data?.data?.user?.role !== role) {
-        const actualRole = data?.data?.user?.role === 'admin' ? 'Admin' : data?.data?.user?.role === 'ngo' ? 'NGO / Shelter' : 'Merchant';
+        const actualRole = { admin: 'Admin', ngo: 'NGO / Shelter', merchant: 'Merchant', user: 'Resident' }[data?.data?.user?.role] || 'another account type';
         setError(`This account is registered as ${actualRole}. Select that role and sign in again.`);
         return;
       }
@@ -107,27 +134,51 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {} }) {
             <article className="auth-trust-item"><span className="auth-trust-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M20.5 3.5C12 3.7 6.3 6 5 11c-.8 3.1 1.2 5.8 4.3 5.4 5.1-.7 8-6.5 11.2-12.9z"/><path d="M3 21c2.5-5.6 6.2-8.8 11.4-11.4"/></svg></span><span><strong>Impact tracking</strong><small>Automatic food rescued and CO₂e estimates for every verified pickup.</small></span></article>
           </div>
         </div>
-        <p className="auth-showcase-footnote">Everyday buyers never need an account—only partner stores, accredited NGOs, and the SalbarKain admin team sign in here.</p>
+        <p className="auth-showcase-footnote">A free resident account lets you see tonight’s food near you, reserve it, and keep your pickups and impact in one place on any device.</p>
       </aside>
 
       <div className="auth-workspace">
-        <Link className="auth-back-link" to="/" onClick={onClose}><span aria-hidden="true">←</span> Back to Explore</Link>
+        <Link className="auth-back-link" to="/" onClick={onClose}><span aria-hidden="true">←</span> Back to home</Link>
         <button className="auth-close-button" type="button" onClick={onClose} aria-label="Close sign in">×</button>
-        <header className="auth-workspace-header"><p className="auth-eyebrow">Partner portal</p><h1 id="auth-title">{mode === 'login' ? 'Welcome back, Partner' : 'Join the SalbarKain Network'}</h1><p>{mode === 'login' ? 'Access your verified partner workspace.' : 'Register your local organization to help rescue Iloilo surplus.'}</p></header>
-        <div className="auth-mode-switch" role="tablist" aria-label="Authentication mode"><button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'is-active' : ''} onClick={() => switchMode('login')}>Sign in</button><button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'is-active' : ''} onClick={() => switchMode('register')}>Register</button></div>
+        <header className="auth-workspace-header"><p className="auth-eyebrow">{mode === 'forgot' ? 'Account recovery' : role === 'user' ? 'Resident account' : 'Partner portal'}</p><h1 id="auth-title">{mode === 'forgot' ? 'Reset your password' : mode === 'login' ? 'Welcome back' : role === 'user' ? 'Create your resident account' : 'Join the SalbarKain Network'}</h1><p>{mode === 'forgot' ? 'We’ll email a 6-digit code to the address on your account.' : mode === 'login' ? 'Sign in with your email and password.' : role === 'user' ? 'Keep your reservations, ratings, and food-rescue impact in one account.' : 'Register your local organization to help rescue Iloilo surplus.'}</p></header>
+        <div className="auth-mode-switch" role="tablist" aria-label="Authentication mode"><button type="button" role="tab" aria-selected={mode === 'login' || mode === 'forgot'} className={mode === 'login' || mode === 'forgot' ? 'is-active' : ''} onClick={() => switchMode('login')}>Sign in</button><button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'is-active' : ''} onClick={() => switchMode('register')}>Register</button></div>
 
         {mode === 'login' ? <>
           <div className="auth-role-grid" role="group" aria-label="Choose your account type">{SIGN_IN_ROLES.map(item => <RoleCard key={item.value} role={item} selected={role === item.value} onSelect={value => { setRole(value); setError(''); }} />)}</div>
           {role === 'admin' && <div className="auth-civic-notice"><span aria-hidden="true">!</span><p>Restricted to the SalbarKain admin team.</p></div>}
           <form className="auth-form" onSubmit={submit}>
-            <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@organization.ph" /></label>
+            <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
+            <button type="button" className="auth-forgot-link" onClick={() => switchMode('forgot')}>Forgot password?</button>
+            {notice && <p className="auth-success-note" role="status">{notice}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Please wait…' : 'Sign in to your workspace'}<span aria-hidden="true">→</span></button>
+            <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Please wait…' : role === 'user' ? 'Sign in' : 'Sign in to your workspace'}<span aria-hidden="true">→</span></button>
             {SHOW_DEMO_LOGINS && <div className="auth-demo-bar"><div><strong>Hackathon Demo Quick-Fill</strong><small>Fills the account email and role; enter the stage password privately.</small></div><div className="auth-demo-buttons">{DEMO_EMAILS.map(demo => <button type="button" key={demo.email} onClick={() => fillDemo(demo.email, demo.role)}>{demo.label}</button>)}</div></div>}
           </form>
-        </> : <form className="auth-form auth-register-form" onSubmit={submit}>
+        </> : mode === 'forgot' ? (resetStep === 'request'
+          ? <form className="auth-form" onSubmit={requestResetCode}>
+            <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="auth-submit" type="submit" disabled={busy || !email.trim()}>{busy ? 'Sending code…' : 'Email me a reset code'}<span aria-hidden="true">→</span></button>
+            <button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button>
+          </form>
+          : <form className="auth-form" onSubmit={submitNewPassword}>
+            {notice && <p className="auth-success-note" role="status">{notice}</p>}
+            <label className="auth-field"><span className="auth-field-label">6-digit code</span><input className="auth-input auth-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={resetCode} onChange={event => setResetCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" /></label>
+            <label className="auth-field"><span className="auth-field-label">New password</span><input className="auth-input" type="password" autoComplete="new-password" minLength="10" maxLength="72" required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="At least 10 characters" /></label>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="auth-submit" type="submit" disabled={busy || resetCode.length !== 6 || newPassword.length < 10}>{busy ? 'Saving…' : 'Set new password'}<span aria-hidden="true">→</span></button>
+            <div className="auth-forgot-row"><button type="button" className="auth-forgot-link" disabled={busy} onClick={() => { setResetStep('request'); setError(''); setNotice(''); }}>Send a new code</button><button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button></div>
+          </form>)
+        : <form className="auth-form auth-register-form" onSubmit={submit}>
           <div className="auth-register-selector" role="group" aria-label="Choose account type">{REGISTER_ROLES.map(item => <RoleCard key={item.value} role={item} selected={role === item.value} onSelect={value => { setRole(value); setError(''); }} />)}</div>
+          {role === 'user' ? <section className="auth-form-group"><div className="auth-form-group-heading"><span>01</span><div><h2>Your details</h2><p>No address or documents needed. Your mobile number fills in your pickup reservations.</p></div></div>
+            <label className="auth-field"><span className="auth-field-label">Full name</span><input className="auth-input" autoComplete="name" required minLength="2" maxLength="100" value={name} onChange={event => setName(event.target.value)} /></label>
+            <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
+            <label className="auth-field"><span className="auth-field-label">Mobile number <span className="auth-optional">Optional</span></span><input className="auth-input" type="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="09XX XXX XXXX" /></label>
+            <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
+            <p className="auth-review-note">Use at least 10 characters. You can reset it any time with a code sent to this email.</p>
+          </section> : <>
           <section className="auth-form-group"><div className="auth-form-group-heading"><span>01</span><div><h2>Partner details</h2><p>Your organization contact and storefront information.</p></div></div>
             <label className="auth-field"><span className="auth-field-label">Contact name</span><input className="auth-input" autoComplete="name" required value={name} onChange={event => setName(event.target.value)} /></label>
             {role === 'merchant' ? <><label className="auth-field"><span className="auth-field-label">Store name</span><input className="auth-input" required value={storeName} onChange={event => setStoreName(event.target.value)} /></label><label className="auth-field"><span className="auth-field-label">Business category</span><select className="auth-input" value={category} onChange={event => setCategory(event.target.value)}><option value="bakery">Bakery</option><option value="eatery">Eatery / carinderia</option><option value="grocery">Grocery</option><option value="other">Other</option></select></label></> : <label className="auth-field"><span className="auth-field-label">Organization name</span><input className="auth-input" required value={organizationName} onChange={event => setOrganizationName(event.target.value)} /></label>}
@@ -143,11 +194,11 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {} }) {
           <section className="auth-form-group"><div className="auth-form-group-heading"><span>03</span><div><h2>Verification documents</h2><p>Submit a permit so the Iloilo admin team can review your application.</p></div></div>
             <label className="auth-field"><span className="auth-field-label">Permit / verification document</span><span className="auth-help">Mayor’s Permit, Barangay Business Clearance, or Sanitary Permit · PDF or photo, up to 8 MB.</span><input className="auth-file-input" type="file" accept="application/pdf,image/*" required onChange={event => setVerificationDoc(event.target.files?.[0] || null)} /></label>
             <label className="auth-field"><span className="auth-field-label">Storefront photo <span className="auth-optional">Optional</span></span><input className="auth-file-input" type="file" accept="image/*" onChange={event => setStorefrontPhoto(event.target.files?.[0] || null)} /></label><p className="auth-review-note">Your account will remain pending until your documents are reviewed.</p>
-          </section>
+          </section></>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Submitting application…' : 'Submit verification application'}<span aria-hidden="true">→</span></button>
+          <button className="auth-submit" type="submit" disabled={busy}>{busy ? (role === 'user' ? 'Creating account…' : 'Submitting application…') : role === 'user' ? 'Create resident account' : 'Submit verification application'}<span aria-hidden="true">→</span></button>
         </form>}
-        <p className="auth-workspace-footnote">Protected partner access · Everyday buyers can explore without signing in.</p>
+        <p className="auth-workspace-footnote">Secure sign-in · Your password is never stored in readable form.</p>
       </div>
     </section>
   </div>;

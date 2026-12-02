@@ -10,21 +10,27 @@ const pointSchema = new Schema({
 }, { _id: false });
 
 const userSchema = new Schema({
-  role: { type: String, enum: ['merchant', 'ngo', 'admin'], required: true, immutable: true },
+  // 'user' is a resident (buyer) account; partners are merchants and NGOs.
+  role: { type: String, enum: ['user', 'merchant', 'ngo', 'admin'], required: true, immutable: true },
   name: { type: String, required: true, trim: true, maxlength: 100 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
   passwordHash: { type: String, required: true, select: false },
   passwordResetCodeHash: { type: String, default: null, select: false },
   passwordResetExpires: { type: Date, default: null, select: false },
+  passwordResetAttempts: { type: Number, default: 0, min: 0, select: false },
+  passwordResetRequestedAt: { type: Date, default: null, select: false },
+  // Sign-ins issued before this moment stop working (set when the password changes).
+  passwordChangedAt: { type: Date, default: null, select: false },
   inviteTokenHash: { type: String, default: null, select: false },
   inviteExpires: { type: Date, default: null, select: false },
   phone: { type: String, trim: true, maxlength: 24 },
   storeName: { type: String, trim: true, maxlength: 120, required() { return this.role === 'merchant'; } },
   category: { type: String, enum: ['bakery', 'eatery', 'grocery', 'other'], required() { return this.role === 'merchant'; } },
-  address: { type: String, trim: true, maxlength: 300, required: true },
+  // Residents do not need an address or map pin; partners do.
+  address: { type: String, trim: true, maxlength: 300, required() { return this.role !== 'user'; } },
   barangay: { type: String, trim: true, maxlength: 100, required: true, default: 'Unspecified', index: true },
   municipality: { type: String, trim: true, maxlength: 100, required: true, default: 'Unspecified', index: true },
-  location: { type: pointSchema, required: true },
+  location: { type: pointSchema, required() { return this.role !== 'user'; } },
   organizationName: { type: String, trim: true, maxlength: 160, required() { return this.role === 'ngo'; } },
   // `verified` remains for existing account compatibility; new KYB uses verificationStatus.
   verified: { type: Boolean, default: false },

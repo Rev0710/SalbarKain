@@ -27,16 +27,20 @@ function authenticate(req, _res, next) {
     return next(httpError(401, 'INVALID_TOKEN', 'Your session is invalid. Sign in again.'));
   }
 
-  if (typeof payload.sub !== 'string' || !['merchant', 'ngo', 'admin'].includes(payload.role)) {
+  if (typeof payload.sub !== 'string' || !['user', 'merchant', 'ngo', 'admin'].includes(payload.role)) {
     return next(httpError(401, 'INVALID_TOKEN', 'Your session is invalid. Sign in again.'));
   }
 
   User.findById(payload.sub)
-    .select('role name email storeName organizationName verified verificationStatus storefrontPhotoUrl barangay municipality address assignedMunicipality')
+    .select('role name email phone storeName organizationName verified verificationStatus storefrontPhotoUrl barangay municipality address assignedMunicipality +passwordChangedAt')
     .lean()
     .then((user) => {
       if (!user || user.role !== payload.role) {
         return next(httpError(401, 'INVALID_TOKEN', 'Your session is invalid. Sign in again.'));
+      }
+      // A password change or reset signs out every session issued before it.
+      if (user.passwordChangedAt && typeof payload.iat === 'number' && payload.iat * 1000 < user.passwordChangedAt.getTime() - 1000) {
+        return next(httpError(401, 'SESSION_EXPIRED', 'Your password was changed. Sign in again.'));
       }
       const verificationStatus = ['suspended', 'rejected'].includes(user.verificationStatus)
         ? user.verificationStatus
@@ -48,6 +52,7 @@ function authenticate(req, _res, next) {
         email: user.email,
         storeName: user.storeName,
         organizationName: user.organizationName,
+        phone: user.phone || '',
         verified: verificationStatus === 'verified',
         verificationStatus,
         storefrontPhotoUrl: user.storefrontPhotoUrl,

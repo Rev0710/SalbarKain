@@ -48,7 +48,10 @@ async function myImpact(req, res) {
   } else {
     const rawPhone = req.method === 'GET' ? req.query?.phone : req.body?.phone;
     const deviceToken = req.method === 'GET' ? req.query?.deviceToken : req.body?.deviceToken;
-    if (req.user?.role === 'ngo') {
+    if (req.user?.role === 'user') {
+      // Resident accounts: every completed pickup made while signed in.
+      match = { status: 'completed', claimantUserId: new mongoose.Types.ObjectId(req.user.id) };
+    } else if (req.user?.role === 'ngo') {
       // Counted from the NGO's own claims, the same way as its dashboard and the
       // LGU leaderboard, instead of matching a phone number.
       match = { status: 'completed', claimantUserId: new mongoose.Types.ObjectId(req.user.id), 'riskFlags.0': { $exists: false } };

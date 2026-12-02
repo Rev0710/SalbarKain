@@ -6,9 +6,9 @@ import { getEffectiveUnitPrice, isFlashDropActive } from '../utils/pricing.js';
 
 const MAX_GUEST_QTY = 5;
 
-export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = false }) {
-  const [name, setName] = useState(() => getGuestProfile().name);
-  const [phone, setPhone] = useState(() => getGuestProfile().phone);
+export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = false, account = null }) {
+  const [name, setName] = useState(() => account?.name || getGuestProfile().name);
+  const [phone, setPhone] = useState(() => account?.phone || getGuestProfile().phone);
   const [qty, setQty] = useState(1);
   const [safetyAcknowledged, setSafetyAcknowledged] = useState(false);
   const [error, setError] = useState('');

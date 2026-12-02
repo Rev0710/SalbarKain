@@ -10,6 +10,7 @@ const { batchCache, invalidateBatchCache } = require('../utils/cache');
 const { expireClaimAndRestore } = require('../utils/claimExpiry');
 const { getEffectiveUnitPrice, isFlashDropActive } = require('../utils/pricing');
 const { hashIdentifier } = require('../utils/authAudit');
+const { guestReservationsAllowed } = require('../utils/features');
 
 const PICKUP_WINDOW_MS = 45 * 60 * 1000;
 const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
@@ -89,12 +90,17 @@ async function generateUniquePickupCode() {
 async function createClaim(req, res) {
   const quantityField = req.body?.quantity ?? req.body?.qty;
   const requestedQty = Math.max(1, Number.parseInt(quantityField, 10) || 1);
+  if (!req.user && !guestReservationsAllowed()) {
+    throw httpError(401, 'ACCOUNT_REQUIRED', 'Sign in or create a free account to reserve food.');
+  }
   if (req.user && ['merchant', 'admin'].includes(req.user.role)) {
     throw httpError(403, 'PARTNER_CANNOT_RESERVE', 'Store and admin accounts cannot reserve food. Sign out to reserve as a resident.');
   }
   const verifiedNgoBuyer = req.user?.role === 'ngo' && (req.user.verificationStatus === 'verified' || req.user.verified === true);
   if (!verifiedNgoBuyer && requestedQty > 5) throw httpError(400, 'QUANTITY_LIMIT_EXCEEDED', 'Everyday buyers can reserve up to 5 packs per pickup.');
   const input = validateClaimBody(req.body, requestedQty);
+  // A signed-in resident's reservations are tied to their account.
+  const residentId = req.user?.role === 'user' ? req.user.id : null;
   const creatorIpHash = hashIdentifier(req.ip);
   const session = await mongoose.startSession();
   const qrToken = await generateUniquePickupCode();
@@ -111,7 +117,7 @@ async function createClaim(req, res) {
       const existing = await Claim.findOne({
         status: 'pending',
         isNgoClaim: false,
-        $or: [{ deviceToken: input.deviceToken }, { phone: input.phone }],
+        $or: [{ deviceToken: input.deviceToken }, { phone: input.phone }, ...(residentId ? [{ claimantUserId: new mongoose.Types.ObjectId(residentId) }] : [])],
       }).session(session).select('_id').lean();
       if (existing) {
         throw httpError(409, 'ACTIVE_CLAIM_EXISTS', 'You already have a pending pickup. Complete or wait for it to expire before claiming another batch.');
@@ -199,7 +205,7 @@ async function createClaim(req, res) {
         buyerName: input.buyerName,
         deviceToken: input.deviceToken,
         phone: input.phone,
-        ...(verifiedNgo ? { claimantUserId: req.user.id, isNgoClaim: true } : {}),
+        ...(verifiedNgo ? { claimantUserId: req.user.id, isNgoClaim: true } : residentId ? { claimantUserId: residentId } : {}),
         safetyAcknowledged: true,
         ...(creatorIpHash ? { creatorIpHash } : {}),
         priceAtClaim,
@@ -253,14 +259,15 @@ async function cancelClaim(req, res) {
   let result;
   try {
     await session.withTransaction(async () => {
+      const owner = req.user?.role === 'user' ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] } : { deviceToken };
       const claim = await Claim.findOneAndUpdate(
-        { qrToken, deviceToken, status: 'pending', pickupDeadline: { $gt: now } },
+        { qrToken, ...owner, status: 'pending', pickupDeadline: { $gt: now } },
         { $set: { status: 'cancelled' } },
         { session, returnDocument: 'after' },
       ).select('+qrToken').lean();
 
       if (!claim) {
-        const existing = await Claim.findOne({ qrToken, deviceToken }).session(session).select('status pickupDeadline').lean();
+        const existing = await Claim.findOne({ qrToken, ...owner }).session(session).select('status pickupDeadline').lean();
         if (!existing) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found on this device.');
         if (existing.status === 'cancelled') { result = { status: 'cancelled', alreadyCancelled: true }; return; }
         if (existing.status === 'pending' && new Date(existing.pickupDeadline) <= now) throw httpError(410, 'PICKUP_PASS_EXPIRED', 'This pickup pass has already expired.');
@@ -350,7 +357,7 @@ async function verifyClaim(req, res) {
         foodKg: Number((completed.qty * 0.5).toFixed(2)),
         co2eKg: Number((completed.qty * 1.25).toFixed(2)),
         completedAt: now,
-        claimantUserId: completed.claimantUserId || null,
+        claimantUserId: completed.isNgoClaim ? completed.claimantUserId || null : null,
         riskFlags,
       }], { session });
     });
@@ -395,7 +402,8 @@ async function reviewClaim(req, res) {
   let summary;
   try {
     await session.withTransaction(async () => {
-      const claim = await Claim.findOne({ qrToken, deviceToken }).session(session).select('+qrToken status rating merchantId').lean();
+      const owner = req.user?.role === 'user' ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] } : { deviceToken };
+      const claim = await Claim.findOne({ qrToken, ...owner }).session(session).select('+qrToken status rating merchantId').lean();
       if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'This pickup was not reserved on this device.');
       if (claim.status !== 'completed') throw httpError(403, 'PICKUP_NOT_VERIFIED', 'Only a pickup verified by the store can be reviewed.');
       if (claim.rating != null) throw httpError(409, 'REVIEW_ALREADY_SUBMITTED', 'A rating has already been submitted for this pickup.');

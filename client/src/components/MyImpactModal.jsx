@@ -20,7 +20,8 @@ export default function MyImpactModal({ session, onClose }) {
   const [impact, setImpact] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
-  const role = session?.role || 'guest';
+  // Resident accounts use the buyer view; their totals come from the account, not the device.
+  const role = !session?.role || session.role === 'user' ? 'guest' : session.role;
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
