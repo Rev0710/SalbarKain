@@ -496,6 +496,93 @@ if (!testUri) {
         const allowed = await guestClaim(batch._id, 501, '203.0.113.141');
         assert.equal(allowed.status, 201);
       });
+
+      await t.test('residents never see NGO-priority food, and every response carries the server time', async () => {
+        const merchant = await createMerchant('priority-hidden');
+        const open = await createBatch(merchant.user, 'open to all', 3);
+        const priority = await createBatch(merchant.user, 'ngo priority', 3);
+        await Batch.updateOne({ _id: priority._id }, { $set: { ngoPriorityUntil: new Date(Date.now() + 10 * 60000) } });
+        const resident = await User.create({ role: 'user', name: 'Priority Resident', email: `prio-res-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(resident._id);
+        const ngo = await User.create({ role: 'ngo', name: 'Priority NGO', email: `prio-ngo-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, organizationName: 'Priority Pantry', address: 'Jaro, Iloilo City', location: { type: 'Point', coordinates: [122.56, 10.72] }, municipality: 'Iloilo City', barangay: 'Jaro', verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(ngo._id);
+        const ids = (response) => response.body.data.batches.map((batch) => String(batch._id));
+        const asResident = await requestJson('/api/batches?limit=100', { ip: '203.0.113.150', headers: { authorization: `Bearer ${signAccessToken(resident)}` } });
+        assert.equal(asResident.status, 200);
+        assert.ok(ids(asResident).includes(String(open._id)));
+        assert.ok(!ids(asResident).includes(String(priority._id)), 'residents must not receive NGO-priority batches');
+        const asNgo = await requestJson('/api/batches?limit=100', { ip: '203.0.113.151', headers: { authorization: `Bearer ${signAccessToken(ngo)}` } });
+        assert.ok(ids(asNgo).includes(String(priority._id)), 'verified NGOs see priority batches');
+        const health = await fetch(`${base}/api/health`);
+        assert.ok(Math.abs(Number(health.headers.get('x-server-time')) - Date.now()) < 60000, 'X-Server-Time header lets clients correct a wrong device clock');
+      });
+
+      await t.test('residents can edit their profile, and email or password changes need the current password', async () => {
+        const email = `profile-${Date.now()}@test.invalid`;
+        const resident = await User.create({ role: 'user', name: 'Profile Resident', email, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(resident._id);
+        const token = signAccessToken(resident);
+        const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+        const form = new FormData();
+        form.append('name', 'Profile Resident Updated');
+        form.append('municipality', 'Tubungan');
+        form.append('barangay', 'Igtuble');
+        form.append('phone', '09171234567');
+        const saved = await requestJson('/api/auth/me', { method: 'PATCH', ip: '203.0.113.160', headers: { authorization: `Bearer ${token}` }, body: form });
+        assert.equal(saved.status, 200);
+        assert.equal(saved.body.data.user.municipality, 'Tubungan');
+        assert.equal(saved.body.data.user.barangay, 'Igtuble');
+        const badTown = new FormData();
+        badTown.append('municipality', 'Cebu City');
+        const rejected = await requestJson('/api/auth/me', { method: 'PATCH', ip: '203.0.113.160', headers: { authorization: `Bearer ${token}` }, body: badTown });
+        assert.equal(rejected.status, 400);
+        const merchant = await createMerchant('profile-forbidden');
+        const forbidden = await requestJson('/api/auth/me', { ip: '203.0.113.160', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(forbidden.status, 403, 'the resident profile endpoint is for residents only');
+
+        const wrongPassword = await requestJson('/api/auth/me/email', { method: 'PATCH', ip: '203.0.113.161', headers: auth, body: JSON.stringify({ email: `new-${email}`, currentPassword: 'not-the-password' }) });
+        assert.equal(wrongPassword.status, 400);
+        assert.equal(wrongPassword.body.code, 'INVALID_CURRENT_PASSWORD');
+        const changed = await requestJson('/api/auth/me/email', { method: 'PATCH', ip: '203.0.113.161', headers: auth, body: JSON.stringify({ email: `new-${email}`, currentPassword: testPassword }) });
+        assert.equal(changed.status, 200);
+        assert.equal(changed.body.data.user.email, `new-${email}`);
+
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        const password = await requestJson('/api/auth/me/password', { method: 'PATCH', ip: '203.0.113.162', headers: auth, body: JSON.stringify({ currentPassword: testPassword, newPassword: 'Profile-Password-22' }) });
+        assert.equal(password.status, 200);
+        const oldSession = await requestJson('/api/auth/me', { ip: '203.0.113.162', headers: { authorization: `Bearer ${token}` } });
+        assert.equal(oldSession.status, 401, 'other sessions are signed out after a password change');
+        const newSession = await requestJson('/api/auth/me', { ip: '203.0.113.162', headers: { authorization: `Bearer ${password.body.data.token}` } });
+        assert.equal(newSession.status, 200);
+      });
+
+      await t.test('suspending needs a reason, and only suspended or rejected partners can be deleted', async () => {
+        const admin = await User.create({ role: 'admin', name: 'Deletion Admin', email: `admin-del-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Admin office, Iloilo', location: { type: 'Point', coordinates: [122.56, 10.72] }, assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(admin._id);
+        const adminAuth = { authorization: `Bearer ${signAccessToken(admin)}`, 'content-type': 'application/json' };
+        const merchant = await createMerchant('to-delete');
+        const noReason = await requestJson(`/api/admin/verifications/${merchant.user._id}`, { method: 'PATCH', ip: '203.0.113.170', headers: adminAuth, body: JSON.stringify({ decision: 'suspend' }) });
+        assert.equal(noReason.status, 400);
+        assert.equal(noReason.body.code, 'SUSPENSION_REASON_REQUIRED');
+        const tooEarly = await requestJson(`/api/admin/partners/${merchant.user._id}`, { method: 'DELETE', ip: '203.0.113.170', headers: adminAuth, body: JSON.stringify({ reason: 'Closed for good' }) });
+        assert.equal(tooEarly.status, 409, 'verified partners must be suspended first');
+        const suspended = await requestJson(`/api/admin/verifications/${merchant.user._id}`, { method: 'PATCH', ip: '203.0.113.170', headers: adminAuth, body: JSON.stringify({ decision: 'suspend', rejectionReason: 'Repeated spoiled food reports' }) });
+        assert.equal(suspended.status, 200);
+        assert.equal(suspended.body.data.applicant.rejectionReason, 'Repeated spoiled food reports');
+        const deleted = await requestJson(`/api/admin/partners/${merchant.user._id}`, { method: 'DELETE', ip: '203.0.113.170', headers: adminAuth, body: JSON.stringify({ reason: 'Store closed permanently' }) });
+        assert.equal(deleted.status, 200);
+        const after = await User.findById(merchant.user._id).lean();
+        assert.equal(after.verificationStatus, 'deleted');
+        assert.equal(after.storeName, 'Deleted store');
+        assert.match(after.email, /^deleted-/);
+        const oldToken = await requestJson('/api/merchants/profile', { ip: '203.0.113.171', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(oldToken.status, 401, 'a deleted account cannot keep using an old sign-in');
+        const login = await requestJson('/api/auth/login', { method: 'POST', ip: '203.0.113.171', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: merchant.user.email, password: testPassword }) });
+        assert.equal(login.status, 401);
+        const list = await requestJson('/api/admin/verifications?status=all', { ip: '203.0.113.170', headers: adminAuth });
+        assert.ok(!list.body.data.applicants.some((item) => item.id === String(merchant.user._id)), 'deleted accounts leave the admin list');
+        assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_deleted', targetId: merchant.user._id }));
+      });
     } finally {
       await AdminAuditLog.deleteMany({ actorId: { $in: createdUserIds } });
       await Claim.deleteMany({ merchantId: { $in: createdUserIds } });

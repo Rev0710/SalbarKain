@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
+import { serverNow } from '../utils/serverClock.js';
 
 function normalizedMunicipality(value = '') {
   const text = String(value || '').trim().replace(/\s+/g, ' ');
@@ -133,7 +134,7 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
         const activePacks = Math.max(0, Number(store.activePackCount) || 0);
         const activeBatchCount = Math.max(0, Number(store.activeBatchCount) || 0);
         const closesAt = store.closesAt ? new Date(store.closesAt) : null;
-        const urgent = activeBatchCount > 0 && closesAt && closesAt.getTime() - Date.now() <= 45 * 60 * 1000;
+        const urgent = activeBatchCount > 0 && closesAt && closesAt.getTime() - serverNow() <= 45 * 60 * 1000;
         return <article className="partner-store-row" key={store._id}>
           <div className="partner-store-main">
             <div className="partner-store-name-line">{safeImageUrl(store.storefrontPhotoUrl) && <img className="partner-store-avatar" src={safeImageUrl(store.storefrontPhotoUrl)} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling.hidden = false; }} />}<span className="partner-store-avatar partner-store-avatar-fallback" aria-hidden="true" hidden={Boolean(safeImageUrl(store.storefrontPhotoUrl))}>{(store.storeName || 'S').trim().charAt(0).toUpperCase()}</span><h3 title={store.storeName}>{store.storeName || 'Verified food partner'}</h3><span className="partner-verified" title="KYB verified">✓ Verified</span></div>

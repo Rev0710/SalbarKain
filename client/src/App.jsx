@@ -14,9 +14,12 @@ import ConfirmModal from './components/ConfirmModal.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
 import AboutPage from './pages/AboutPage.jsx';
 import LandingPage from './pages/LandingPage.jsx';
+import { serverNow } from './utils/serverClock.js';
+import { safeImageUrl } from './utils/safeImageUrl.js';
 
 const PartnerDashboardPage = lazy(() => import('./pages/PartnerDashboardPage.jsx'));
 const AdminQueue = lazy(() => import('./pages/AdminQueue.jsx'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage.jsx'));
 const PICKUP_PASS_KEY = 'salbarkain_active_claim';
 const LEGACY_PICKUP_PASS_KEY = 'salbarkain:pickupPass';
 
@@ -25,7 +28,7 @@ function readPickupPass() {
     const pass = JSON.parse(localStorage.getItem(PICKUP_PASS_KEY) || localStorage.getItem(LEGACY_PICKUP_PASS_KEY) || 'null');
     const deadline = new Date(pass?.pickupDeadline).getTime();
     if (!pass?.qrToken) return null;
-    if (['completed', 'expired', 'recalled', 'cancelled'].includes(pass.status) || (Number.isFinite(deadline) && deadline <= Date.now())) {
+    if (['completed', 'expired', 'recalled', 'cancelled'].includes(pass.status) || (Number.isFinite(deadline) && deadline <= serverNow())) {
       localStorage.removeItem(PICKUP_PASS_KEY);
       localStorage.removeItem(LEGACY_PICKUP_PASS_KEY);
       return null;
@@ -40,7 +43,7 @@ function readNgoPasses() {
   try {
     const passes = JSON.parse(localStorage.getItem('salbarkain_ngo_active_claims') || '[]');
     if (!Array.isArray(passes)) return [];
-    const active = passes.filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > Date.now());
+    const active = passes.filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > serverNow());
     localStorage.setItem('salbarkain_ngo_active_claims', JSON.stringify(active));
     return active;
   } catch { return []; }
@@ -83,15 +86,15 @@ function AppShell() {
   const [authIntent, setAuthIntent] = useState({ mode: 'login', role: 'user' });
   const openAuth = useCallback((mode = 'login', role = 'user') => { setAuthIntent({ mode, role }); setMobileMenuOpen(false); setLoginOpen(true); }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : 'market';
+  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : 'market';
   if (session?.token) api.defaults.headers.common.Authorization = `Bearer ${session.token}`; else delete api.defaults.headers.common.Authorization;
-  useEffect(() => { if ((location.pathname === '/login' || location.pathname === '/admin') && !session) { setAuthIntent({ mode: 'login', role: location.pathname === '/admin' ? 'admin' : 'user' }); setLoginOpen(true); } }, [location.pathname, session]);
+  useEffect(() => { if (['/login', '/admin', '/profile'].includes(location.pathname) && !session) { setAuthIntent({ mode: 'login', role: location.pathname === '/admin' ? 'admin' : 'user' }); setLoginOpen(true); } }, [location.pathname, session]);
   useEffect(() => {
     const timer = window.setInterval(() => {
       setSavedPass(current => {
         if (!current) return current;
         const deadline = new Date(current.pickupDeadline).getTime();
-        if (!Number.isFinite(deadline) || deadline > Date.now()) return current;
+        if (!Number.isFinite(deadline) || deadline > serverNow()) return current;
         localStorage.removeItem(PICKUP_PASS_KEY);
         localStorage.removeItem(LEGACY_PICKUP_PASS_KEY);
         return null;
@@ -105,7 +108,7 @@ function AppShell() {
     let active = true;
     const verifyCachedPass = async () => {
       const deadline = new Date(savedPass.pickupDeadline).getTime();
-      if (Number.isFinite(deadline) && deadline <= Date.now()) {
+      if (Number.isFinite(deadline) && deadline <= serverNow()) {
         if (active) handlePickupStatusChange({ status: 'expired' });
         return;
       }
@@ -136,7 +139,7 @@ function AppShell() {
     let active = true;
     const refreshNgoPasses = async () => {
       const results = await Promise.all(ngoPasses.map(async pass => {
-        if (new Date(pass.pickupDeadline).getTime() <= Date.now()) return { pass, status: 'expired' };
+        if (new Date(pass.pickupDeadline).getTime() <= serverNow()) return { pass, status: 'expired' };
         if (!navigator.onLine) return { pass, status: 'pending' };
         try {
           const { data } = await api.get(`/claims/${encodeURIComponent(pass.qrToken)}/status`);
@@ -160,7 +163,9 @@ function AppShell() {
   function handleSessionProfileUpdate(profile) {
     setSession(current => {
       if (!current) return current;
-      const next = { ...current, ...profile, token: current.token };
+      // A password change returns a fresh token; everything else keeps the current one.
+      const next = { ...current, ...profile, token: profile.token || current.token };
+      if (profile.token) api.defaults.headers.common.Authorization = `Bearer ${next.token}`;
       localStorage.setItem('salbarkain:auth', JSON.stringify(next));
       return next;
     });
@@ -202,8 +207,8 @@ function AppShell() {
     }
   }
   function savePass(pass) { const activePass = { ...pass, status: pass.status || 'pending' }; localStorage.setItem(PICKUP_PASS_KEY, JSON.stringify(activePass)); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(activePass); }
-  const saveNgoPasses = useCallback((passes) => { const activePasses = Array.isArray(passes) ? passes.filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > Date.now()) : []; localStorage.setItem('salbarkain_ngo_active_claims', JSON.stringify(activePasses)); setNgoPasses(current => current.length === activePasses.length && current.every((pass, index) => pass.qrToken === activePasses[index]?.qrToken) ? current : activePasses); }, []);
-  const showActivePass = Boolean(savedPass?.qrToken && savedPass.status === 'pending' && Number.isFinite(new Date(savedPass.pickupDeadline).getTime()) && new Date(savedPass.pickupDeadline).getTime() > Date.now());
+  const saveNgoPasses = useCallback((passes) => { const activePasses = Array.isArray(passes) ? passes.filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > serverNow()) : []; localStorage.setItem('salbarkain_ngo_active_claims', JSON.stringify(activePasses)); setNgoPasses(current => current.length === activePasses.length && current.every((pass, index) => pass.qrToken === activePasses[index]?.qrToken) ? current : activePasses); }, []);
+  const showActivePass = Boolean(savedPass?.qrToken && savedPass.status === 'pending' && Number.isFinite(new Date(savedPass.pickupDeadline).getTime()) && new Date(savedPass.pickupDeadline).getTime() > serverNow());
   const showNgoPasses = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified) && ngoPasses.length > 0;
   const activeNavPass = showActivePass ? savedPass : showNgoPasses ? ngoPasses[0] : null;
   const activeNavPassLabel = showNgoPasses && !showActivePass ? `Active QR Pass (${ngoPasses.length}) · ${activeNavPass?.qrToken}` : `Active QR Pass · ${activeNavPass?.qrToken}`;
@@ -221,10 +226,16 @@ function AppShell() {
           <MealsSavedCounter />
           {activeNavPass && <button type="button" className="active-pass-nav" onClick={openSavedPass} aria-label={`Reopen active pickup pass ${activeNavPass.qrToken}`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span>{activeNavPassLabel}</span></button>}
           {session && <button className="text-button" onClick={() => setImpactOpen(true)}>My impact</button>}
-          {session ? <>
-            <Link className="header-role-link" to={session.role === 'admin' ? '/admin' : session.role === 'user' ? '/' : '/workspace'}>
+          {session?.role === 'user' ? <>
+            <Link className={`header-profile-pill ${view === 'profile' ? 'is-current' : ''}`} to="/profile" aria-label={`${session.name || 'Your'} profile (resident account)`} title="Your profile">
+              {safeImageUrl(session.avatarUrl) ? <img className="header-profile-avatar" src={safeImageUrl(session.avatarUrl)} alt="" /> : <span className="header-profile-avatar" aria-hidden="true">{(session.name || 'R').trim().charAt(0).toUpperCase()}</span>}
+              <span className="header-profile-name">{(session.name || 'My profile').split(' ')[0]}</span>
+            </Link>
+            <button className="text-button" onClick={requestLogout}>Sign out</button>
+          </> : session ? <>
+            <Link className="header-role-link" to={session.role === 'admin' ? '/admin' : '/workspace'}>
               <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'Admin' : session.role === 'merchant' ? 'Merchant' : session.role === 'user' ? 'Resident' : 'Verified NGO'}</span>
-              <span className="header-role-destination">{session.role === 'admin' ? 'Command center' : session.role === 'user' ? (session.name || 'My account').split(' ')[0] : 'Workspace'}</span>
+              <span className="header-role-destination">{session.role === 'admin' ? 'Command center' : 'Workspace'}</span>
             </Link>
             <button className="text-button" onClick={requestLogout}>Sign out</button>
           </> : <><button className="text-button" onClick={() => openAuth('login')}>Sign in</button><button className="primary-button compact" onClick={() => openAuth('register', 'user')}>Create account</button></>}
@@ -240,7 +251,7 @@ function AppShell() {
             <Link to="/how-it-works" onClick={() => setMobileMenuOpen(false)}>How it works</Link>
             <Link to="/about" onClick={() => setMobileMenuOpen(false)}>About</Link>
             {session ? <>
-              <Link to={session.role === 'admin' ? '/admin' : session.role === 'user' ? '/' : '/workspace'} onClick={() => setMobileMenuOpen(false)}>{session.role === 'admin' ? 'Admin command center' : session.role === 'merchant' ? 'Merchant workspace' : session.role === 'user' ? 'Explore food' : 'NGO workspace'}</Link>
+              <Link to={session.role === 'admin' ? '/admin' : session.role === 'user' ? '/profile' : '/workspace'} onClick={() => setMobileMenuOpen(false)}>{session.role === 'admin' ? 'Admin command center' : session.role === 'merchant' ? 'Merchant workspace' : session.role === 'user' ? `My profile (${(session.name || 'Resident').split(' ')[0]})` : 'NGO workspace'}</Link>
               <button type="button" onClick={() => { setMobileMenuOpen(false); setImpactOpen(true); }}>My impact</button>
               <button type="button" onClick={requestLogout}>Sign out</button>
             </> : <>
@@ -252,7 +263,7 @@ function AppShell() {
       </div>
     </header>
     <div className="app-main flex-1 pb-20">
-      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">Sign in with an administrator account to open this command center.</p><button className="primary-button" onClick={() => setLoginOpen(true)}>Sign in</button></section></main> : view === 'dashboard' && session && session.role !== 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'how' ? <HowItWorksPage /> : view === 'about' ? <AboutPage /> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
+      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">Sign in with an administrator account to open this command center.</p><button className="primary-button" onClick={() => setLoginOpen(true)}>Sign in</button></section></main> : view === 'dashboard' && session && session.role !== 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'how' ? <HowItWorksPage /> : view === 'about' ? <AboutPage /> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
     </div>
     <RescueToast />
     <Footer />

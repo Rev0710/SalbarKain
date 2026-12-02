@@ -32,11 +32,14 @@ function authenticate(req, _res, next) {
   }
 
   User.findById(payload.sub)
-    .select('role name email phone storeName organizationName verified verificationStatus storefrontPhotoUrl barangay municipality address assignedMunicipality +passwordChangedAt')
+    .select('role name email phone storeName organizationName verified verificationStatus storefrontPhotoUrl avatarUrl barangay municipality address assignedMunicipality +passwordChangedAt')
     .lean()
     .then((user) => {
       if (!user || user.role !== payload.role) {
         return next(httpError(401, 'INVALID_TOKEN', 'Your session is invalid. Sign in again.'));
+      }
+      if (user.verificationStatus === 'deleted') {
+        return next(httpError(401, 'ACCOUNT_DELETED', 'This account was removed by the SalbarKain team.'));
       }
       // A password change or reset signs out every session issued before it.
       if (user.passwordChangedAt && typeof payload.iat === 'number' && payload.iat * 1000 < user.passwordChangedAt.getTime() - 1000) {

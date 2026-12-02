@@ -34,7 +34,8 @@ const userSchema = new Schema({
   organizationName: { type: String, trim: true, maxlength: 160, required() { return this.role === 'ngo'; } },
   // `verified` remains for existing account compatibility; new KYB uses verificationStatus.
   verified: { type: Boolean, default: false },
-  verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected', 'suspended'], default: 'pending', index: true },
+  // 'deleted': an admin removed the account; personal details are erased and sign-in is blocked.
+  verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected', 'suspended', 'deleted'], default: 'pending', index: true },
   zeroWasteCertified: { type: Boolean, default: false, index: true },
   averageRating: { type: Number, min: 0, max: 5, default: 0 },
   totalReviews: { type: Number, min: 0, default: 0 },
@@ -48,6 +49,8 @@ const userSchema = new Schema({
   verificationDocDataUrl: { type: String, select: false, default: '' },
   verificationDocMimeType: { type: String, select: false, default: '' },
   storefrontPhotoUrl: { type: String, trim: true },
+  // Resident profile photo (Cloudinary/ImgBB URL, or a small data URL fallback).
+  avatarUrl: { type: String, trim: true, default: '' },
   storefrontPhotoPublicId: { type: String, trim: true, select: false },
   contactNumber: { type: String, trim: true, maxlength: 24, default: '' },
   defaultClosingTime: { type: String, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/, default: '20:30' },

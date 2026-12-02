@@ -9,6 +9,7 @@ import ImpactExport from '../components/ImpactExport.jsx';
 import WorkspaceMap from '../components/WorkspaceMap.jsx';
 import NgoDashboard from './NgoDashboard.jsx';
 import MerchantDashboard from './MerchantDashboard.jsx';
+import { serverNow } from '../utils/serverClock.js';
 
 function VerificationUploadPanel() {
   const [document, setDocument] = useState(null); const [storefront, setStorefront] = useState(null); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [done, setDone] = useState(false);
@@ -39,10 +40,10 @@ function AdminWorkspace({ onBrowse, onNotice }) {
 
 function NgoWorkspace({ session, onBrowse, onNotice, onSavePass, onPassStatusChange, onPassesChange }) {
   const [batches, setBatches] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [claiming, setClaiming] = useState(null);
-  const [passes, setPasses] = useState(() => { try { return JSON.parse(localStorage.getItem('salbarkain_ngo_active_claims') || '[]').filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > Date.now()); } catch { return []; } });
+  const [passes, setPasses] = useState(() => { try { return JSON.parse(localStorage.getItem('salbarkain_ngo_active_claims') || '[]').filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > serverNow()); } catch { return []; } });
   const [openPass, setOpenPass] = useState(null);
   const [ngoStats, setNgoStats] = useState({ completedPacks: 0, activePasses: 0 });
-  const reload = useCallback(async () => { setLoading(true); try { const { data } = await api.get('/batches', { params: { limit: 100 } }); setBatches((data.data.batches || []).filter(batch => batch.isDonationOnly || batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > Date.now())); setError(''); } catch (err) { setError(err.response?.data?.message || 'Donation batches could not load.'); } finally { setLoading(false); } }, []);
+  const reload = useCallback(async () => { setLoading(true); try { const { data } = await api.get('/batches', { params: { limit: 100 } }); setBatches((data.data.batches || []).filter(batch => batch.isDonationOnly || batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > serverNow())); setError(''); } catch (err) { setError(err.response?.data?.message || 'Donation batches could not load.'); } finally { setLoading(false); } }, []);
   useEffect(() => { reload(); }, [reload]);
   const refreshNgoStats = useCallback(async () => {
     try {
@@ -61,7 +62,7 @@ function NgoWorkspace({ session, onBrowse, onNotice, onSavePass, onPassStatusCha
     let active = true;
     const verifyPasses = async () => {
       const settled = await Promise.all(passes.map(async pass => {
-        if (new Date(pass.pickupDeadline).getTime() <= Date.now()) return { pass, status: 'expired' };
+        if (new Date(pass.pickupDeadline).getTime() <= serverNow()) return { pass, status: 'expired' };
         if (!navigator.onLine) return { pass, status: 'pending' };
         try {
           const { data } = await api.get(`/claims/${encodeURIComponent(pass.qrToken)}/status`);

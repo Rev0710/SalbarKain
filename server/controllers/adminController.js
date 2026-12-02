@@ -159,7 +159,7 @@ async function listVerifications(req, res) {
     ? { $or: [{ verificationStatus: 'pending', verified: { $ne: true } }, { verificationStatus: { $exists: false }, verified: { $ne: true } }] }
     : status === 'verified' ? { $or: [{ verificationStatus: 'verified' }, { verificationStatus: { $nin: ['suspended', 'rejected'] }, verified: true }] }
       : { verificationStatus: status };
-  const baseQuery = { role: { $in: ['merchant', 'ngo'] }, ...adminScope(req) };
+  const baseQuery = { role: { $in: ['merchant', 'ngo'] }, verificationStatus: { $ne: 'deleted' }, ...adminScope(req) };
   const [users, pendingCount, verifiedCount, rejectedCount, allCount] = await Promise.all([
     User.find({ ...baseQuery, ...statusFilter })
       .select('+verificationDocPublicId +verificationDocFormat +verificationDocDataUrl +verificationDocMimeType +rejectionReason')
@@ -209,8 +209,10 @@ async function reviewVerification(req, res) {
   const reason = typeof (req.body?.rejectionReason ?? req.body?.note) === 'string' ? (req.body.rejectionReason ?? req.body.note).trim().slice(0, 300) : '';
   if (!['approve', 'reject', 'suspend'].includes(decision)) throw httpError(400, 'INVALID_DECISION', 'Choose approve, reject, or suspend.');
   if (decision === 'reject' && reason.length < 3) throw httpError(400, 'REJECTION_REASON_REQUIRED', 'Enter a reason of at least 3 characters before rejecting.');
-  const rejectionReason = decision === 'reject' ? reason : '';
-  const filter = { _id: req.params.userId, role: { $in: ['merchant', 'ngo'] }, ...adminScope(req) };
+  if (decision === 'suspend' && reason.length < 3) throw httpError(400, 'SUSPENSION_REASON_REQUIRED', 'Enter a reason of at least 3 characters before suspending.');
+  // Rejections and suspensions keep their reason so admins (and the partner) can see why.
+  const rejectionReason = decision === 'approve' ? '' : reason;
+  const filter = { _id: req.params.userId, role: { $in: ['merchant', 'ngo'] }, verificationStatus: { $ne: 'deleted' }, ...adminScope(req) };
   if (decision === 'approve') {
     const application = await User.findOne(filter).select('+verificationDocPublicId +verificationDocDataUrl').lean();
     if (!application) throw httpError(404, 'APPLICANT_NOT_FOUND', 'Partner application was not found.');
@@ -222,9 +224,8 @@ async function reviewVerification(req, res) {
     verificationStatus: status, verified: status === 'verified', verificationReviewedAt: now,
     verifiedBy: req.user.id, verifiedAt: now,
   } };
-  if (decision === 'reject') update.$set.rejectionReason = rejectionReason;
-  else update.$unset = { rejectionReason: 1, verificationNote: 1 };
-  if (decision === 'reject') update.$set.verificationNote = rejectionReason;
+  if (decision === 'approve') update.$unset = { rejectionReason: 1, verificationNote: 1 };
+  else { update.$set.rejectionReason = rejectionReason; update.$set.verificationNote = rejectionReason; }
   const user = await User.findOneAndUpdate(filter, update, { new: true, runValidators: true }).select('+rejectionReason');
   if (!user) throw httpError(404, 'APPLICANT_NOT_FOUND', 'Partner application was not found.');
   if (decision === 'suspend' && user.role === 'merchant') {
@@ -578,4 +579,66 @@ async function listAdminAuditLog(req, res) {
   })) } });
 }
 
-module.exports = { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };
+// Removes a suspended or rejected partner. Personal details, the permit and
+// photos are erased and sign-in stops working; past rescues stay in the
+// impact ledger as anonymous totals, so barangay statistics do not change.
+async function deletePartnerAccount(req, res) {
+  if (!mongoose.isValidObjectId(req.params.userId)) throw httpError(400, 'INVALID_PARTNER_ID', 'Partner account ID is invalid.');
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+  if (reason.length < 3) throw httpError(400, 'DELETION_REASON_REQUIRED', 'Enter a reason of at least 3 characters before deleting.');
+  const user = await User.findOne({ _id: req.params.userId, role: { $in: ['merchant', 'ngo'] }, ...adminScope(req) })
+    .select('+verificationDocPublicId +verificationDocFormat +storefrontPhotoPublicId');
+  if (!user || user.verificationStatus === 'deleted') throw httpError(404, 'PARTNER_NOT_FOUND', 'Partner account was not found.');
+  if (!['suspended', 'rejected'].includes(user.verificationStatus)) {
+    throw httpError(409, 'SUSPEND_BEFORE_DELETE', 'Suspend or reject this account before deleting it.');
+  }
+  const openClaims = await Claim.countDocuments({ status: 'pending', $or: [{ merchantId: user._id }, { claimantUserId: user._id }] });
+  if (openClaims > 0) {
+    throw httpError(409, 'PICKUPS_IN_PROGRESS', `This account still has ${openClaims} pickup${openClaims === 1 ? '' : 's'} in progress. Wait until ${openClaims === 1 ? 'it finishes or expires' : 'they finish or expire'}, then delete.`);
+  }
+
+  const label = user.storeName || user.organizationName || user.name;
+  const role = user.role;
+  const docId = user.verificationDocPublicId;
+  const photoId = user.storefrontPhotoPublicId;
+
+  // Nothing of theirs stays listed or held for them.
+  if (role === 'merchant') await Batch.updateMany({ merchantId: user._id, status: 'active' }, { $set: { status: 'withdrawn' } });
+  if (role === 'ngo') await Batch.updateMany({ reservedForNgoId: user._id }, { $set: { reservedForNgoId: null, reservedUntil: null } });
+
+  const now = new Date();
+  user.name = role === 'ngo' ? 'Deleted organization' : 'Deleted store';
+  if (role === 'merchant') user.storeName = 'Deleted store';
+  if (role === 'ngo') user.organizationName = 'Deleted organization';
+  user.email = `deleted-${user._id}@deleted.salbarkain.invalid`;
+  user.passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+  user.passwordChangedAt = now;
+  user.phone = undefined;
+  user.contactNumber = '';
+  user.address = 'Removed';
+  user.pickupInstructions = '';
+  user.storefrontPhotoUrl = undefined;
+  user.storefrontPhotoPublicId = undefined;
+  user.verificationDocPublicId = undefined;
+  user.verificationDocFormat = undefined;
+  user.verificationDocDataUrl = '';
+  user.verificationDocMimeType = '';
+  user.verified = false;
+  user.verificationStatus = 'deleted';
+  user.zeroWasteCertified = false;
+  user.rejectionReason = reason;
+  user.verificationNote = reason;
+  user.verificationReviewedAt = now;
+  await user.save();
+
+  if (docId) await cloudinary.uploader.destroy(docId, { resource_type: 'raw', type: 'private' }).catch(() => {});
+  if (photoId) await cloudinary.uploader.destroy(photoId).catch(() => {});
+  invalidateBatchCache();
+  await recordAdminAction(req, {
+    action: 'partner_deleted', targetType: 'user', target: user._id, targetLabel: label,
+    targetMunicipality: user.municipality, reason, details: { role },
+  });
+  res.json({ success: true, message: `${label} was deleted.`, data: { id: user._id.toString() } });
+}
+
+module.exports = { deletePartnerAccount, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };

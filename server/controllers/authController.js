@@ -25,6 +25,7 @@ function publicUser(user) {
     verified: user.verified,
     verificationStatus: user.verified ? 'verified' : (user.verificationStatus || 'pending'),
     storefrontPhotoUrl: user.storefrontPhotoUrl,
+    avatarUrl: user.role === 'user' ? (user.avatarUrl || '') : undefined,
     barangay: user.barangay || 'Unspecified',
     municipality: user.municipality || 'Unspecified',
     assignedMunicipality: user.role === 'admin' ? (user.assignedMunicipality || 'ALL') : undefined,
@@ -374,4 +375,101 @@ async function resetPassword(req, res) {
   res.json({ success: true, message: 'Your password was reset. Sign in with your new password.' });
 }
 
-module.exports = { registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };
+// ---------------------------------------------------------------------------
+// Resident profile: details, photo, email and password.
+// ---------------------------------------------------------------------------
+async function findResident(req, extraFields = '') {
+  const user = await User.findOne({ _id: req.user.id, role: 'user' }).select(extraFields);
+  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Resident account was not found.');
+  return user;
+}
+
+async function getMyProfile(req, res) {
+  const user = await findResident(req);
+  res.status(200).json({ success: true, data: { user: publicUser(user) } });
+}
+
+async function updateMyProfile(req, res) {
+  const user = await findResident(req);
+  const { name, phone, municipality, barangay, removeAvatar } = req.body || {};
+
+  if (name !== undefined) {
+    if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) throw httpError(400, 'INVALID_NAME', 'Enter your name (2 to 100 characters).');
+    user.name = name.trim();
+  }
+  if (phone !== undefined) {
+    if (phone === '') user.phone = undefined;
+    else {
+      try { user.phone = normalizePhone(phone); } catch { throw httpError(400, 'INVALID_PHONE', 'Enter a valid Philippine mobile number, or leave it blank.'); }
+    }
+  }
+  if (municipality !== undefined) {
+    if (municipality === '') user.municipality = 'Unspecified';
+    else if (typeof municipality !== 'string' || !isIloiloLocality(municipality)) throw httpError(400, 'INVALID_MUNICIPALITY', 'Choose a city or town in Iloilo.');
+    else user.municipality = municipality.trim();
+  }
+  if (barangay !== undefined) {
+    if (typeof barangay !== 'string' || barangay.trim().length > 100) throw httpError(400, 'INVALID_BARANGAY', 'Barangay must be 100 characters or fewer.');
+    user.barangay = barangay.trim() || 'Unspecified';
+  }
+  if (req.file) {
+    try { user.avatarUrl = await uploadImageBuffer(req.file, { folder: 'salbarkain/avatars' }); } catch (error) {
+      if (error instanceof TypeError) throw httpError(415, 'UNSUPPORTED_IMAGE', error.message);
+      throw error;
+    }
+  } else if (removeAvatar === 'true' || removeAvatar === true) {
+    user.avatarUrl = '';
+  }
+
+  await user.save();
+  await recordAuthEvent(req, 'profile_update', { email: user.email, userId: user._id });
+  res.status(200).json({ success: true, message: 'Profile saved.', data: { user: publicUser(user) } });
+}
+
+async function changeMyEmail(req, res) {
+  const { email, currentPassword } = req.body || {};
+  if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim()) || email.trim().length > 254) throw httpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+  if (typeof currentPassword !== 'string' || !currentPassword) throw httpError(400, 'CURRENT_PASSWORD_REQUIRED', 'Enter your current password.');
+  const user = await findResident(req, '+passwordHash');
+  if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    await recordAuthEvent(req, 'email_change_failure', { email: user.email, userId: user._id });
+    throw httpError(400, 'INVALID_CURRENT_PASSWORD', 'Your current password is incorrect.');
+  }
+  const nextEmail = email.trim().toLowerCase();
+  if (nextEmail === user.email) throw httpError(400, 'EMAIL_UNCHANGED', 'That is already your email address.');
+  const previousEmail = user.email;
+  user.email = nextEmail;
+  try { await user.save(); } catch (error) {
+    if (error.code === 11000) throw httpError(409, 'EMAIL_ALREADY_REGISTERED', 'Another account already uses this email.');
+    throw error;
+  }
+  await recordAuthEvent(req, 'email_change_success', { email: nextEmail, userId: user._id });
+  // Tell the old address, so an unexpected change is noticed. Best effort only.
+  try {
+    await sendMail({
+      to: previousEmail,
+      subject: 'Your SalbarKain email was changed',
+      text: `The email on your SalbarKain account was changed to ${nextEmail}. If you did not do this, reset your password and contact the SalbarKain team.`,
+    });
+  } catch { /* the change itself already succeeded */ }
+  res.status(200).json({ success: true, message: 'Email updated.', data: { user: publicUser(user) } });
+}
+
+async function changeMyPassword(req, res) {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || !currentPassword) throw httpError(400, 'CURRENT_PASSWORD_REQUIRED', 'Enter your current password.');
+  if (!validNewPassword(newPassword)) throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  const user = await findResident(req, '+passwordHash');
+  if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    await recordAuthEvent(req, 'password_change_failure', { email: user.email, userId: user._id });
+    throw httpError(400, 'INVALID_CURRENT_PASSWORD', 'Your current password is incorrect.');
+  }
+  user.passwordHash = await bcrypt.hash(newPassword, 12);
+  user.passwordChangedAt = new Date();
+  await user.save();
+  await recordAuthEvent(req, 'password_change_success', { email: user.email, userId: user._id });
+  // Other signed-in devices stop working; this one gets a fresh sign-in.
+  res.status(200).json({ success: true, message: 'Password updated.', data: { token: signAccessToken(user) } });
+}
+
+module.exports = { getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };

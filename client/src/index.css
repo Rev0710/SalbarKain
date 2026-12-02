@@ -1436,3 +1436,47 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .auth-forgot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .auth-success-note { margin: 0; padding: 10px 12px; border: 1px solid rgb(21 128 61 / 25%); border-left: 3px solid #15803D; border-radius: 10px; color: #0F172A; background: rgb(21 128 61 / 6%); font-size: 13px; }
 .auth-code-input { letter-spacing: .4em; font-size: 20px; font-weight: 700; text-align: center; }
+
+/* Resident name pill in the header: black marks a resident account. */
+.header-profile-pill { display:inline-flex; align-items:center; gap:8px; min-height:38px; max-width:180px; padding:3px 14px 3px 3px; border-radius:999px; background:#0F172A; color:#FFFFFF; font-size:14px; font-weight:700; text-decoration:none; white-space:nowrap; transition:background-color .15s ease; }
+.header-profile-pill:hover, .header-profile-pill.is-current { background:#15803D; }
+.header-profile-pill:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; }
+.header-profile-avatar { display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:50%; object-fit:cover; background:#FFFFFF; color:#0F172A; font-size:14px; font-weight:800; }
+.header-profile-name { overflow:hidden; text-overflow:ellipsis; }
+
+/* 2D / 3D map switch and the 3D (MapLibre) view */
+.map-view-switch { display:inline-flex; gap:4px; margin:14px 0 10px; padding:4px; border:1px solid #E2E8F0; border-radius:999px; background:#FFFFFF; }
+.map-view-switch button { min-height:36px; padding:0 16px; border:0; border-radius:999px; background:transparent; color:#475569; font-size:13px; font-weight:700; cursor:pointer; }
+.map-view-switch button[aria-pressed="true"] { background:#0F172A; color:#FFFFFF; }
+.map-view-switch button:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; }
+.map3d-panel { position:relative; }
+.map3d-canvas { position:absolute; inset:0; }
+.map3d-panel .maplibregl-canvas:focus-visible { outline:3px solid #F59E0B; outline-offset:-3px; }
+.map3d-pin { display:block; width:30px; height:40px; padding:0; border:0; background:none; cursor:pointer; filter:drop-shadow(0 2px 2px rgb(15 23 42 / 30%)); }
+.map3d-pin svg { display:block; width:100%; height:100%; overflow:visible; }
+.map3d-pin svg path { fill:#15803D; stroke:#FFFFFF; stroke-width:1.5; }
+.map3d-pin svg circle { fill:#FFFFFF; }
+.map3d-pin.is-focused svg path { fill:#D97706; }
+.map3d-pin:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; border-radius:6px; }
+.map3d-hint { position:absolute; z-index:2; left:50%; bottom:14px; transform:translateX(-50%); margin:0; padding:8px 12px; border-radius:999px; background:rgb(15 23 42 / 88%); color:#FFFFFF; font-size:12px; font-weight:600; white-space:nowrap; pointer-events:none; }
+.map3d-message { display:grid; place-content:center; gap:6px; height:100%; min-height:inherit; padding:24px; text-align:center; color:#334155; font-size:14px; line-height:1.5; }
+.map3d-message strong { color:#0F172A; }
+.map3d-panel .maplibregl-popup-content { padding:10px 12px; border-radius:8px; box-shadow:0 4px 14px rgb(15 23 42 / 18%); }
+.buyer-map-showcase .map-view-switch { justify-self:start; margin:0; }
+
+/* Admin partner list: merchants and NGOs side by side */
+.admin-account-columns { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; align-items:start; }
+.admin-account-columns.is-single { grid-template-columns:minmax(0, 1fr); }
+.admin-account-column { min-width:0; }
+.admin-account-column h3 { display:flex; align-items:center; gap:8px; margin:0 0 10px; color:#0F172A; font-size:15px; font-weight:750; }
+.admin-account-column h3 span { display:inline-grid; place-items:center; min-width:26px; height:22px; padding:0 7px; border-radius:999px; background:#F1F5F9; color:#475569; font-size:12px; }
+.admin-account-column-empty { margin:0; padding:18px; border:1px dashed #CBD5E1; border-radius:10px; color:#64748B; font-size:13px; }
+.admin-account-reason { display:grid; gap:2px; margin:10px 0 0; padding:9px 11px; border-left:3px solid #DC2626; border-radius:4px; background:#FEF2F2; color:#0F172A; font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
+.admin-account-reason span { color:#991B1B; font-size:11px; font-weight:750; }
+.admin-account-note { margin:8px 0 0; color:#64748B; font-size:12px; line-height:1.45; }
+.admin-delete-button { color:#B91C1C; border-color:#FECACA; }
+.admin-delete-button:hover:not(:disabled) { background:#FEF2F2; }
+.confirm-modal-reason { margin-top:16px; text-align:left; }
+.confirm-modal-reason textarea { min-height:84px; padding:10px 12px; resize:vertical; line-height:1.45; }
+.confirm-modal-reason small { color:#64748B; font-size:12px; font-weight:500; }
+@media (max-width: 980px) { .admin-account-columns { grid-template-columns:minmax(0, 1fr); } }

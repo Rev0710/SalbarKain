@@ -3,7 +3,7 @@ const { rateLimit } = require('express-rate-limit');
 const asyncHandler = require('../middleware/asyncHandler');
 const { authenticate, authorizeRoles } = require('../middleware/auth');
 const { lguOfficersEnabled } = require('../utils/features');
-const { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation } = require('../controllers/adminController');
+const { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation, deletePartnerAccount } = require('../controllers/adminController');
 
 const router = express.Router();
 const lguInviteLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { success: false, code: 'LGU_INVITE_RATE_LIMITED', message: 'Too many LGU invitations were issued. Try again in an hour.' } });
@@ -29,4 +29,5 @@ router.get('/leaderboard', asyncHandler(leaderboard));
 router.patch('/leaderboard/:userId/certification', asyncHandler(setPartnerCertification));
 router.get('/audit-log', asyncHandler(listAdminAuditLog));
 router.patch('/partners/:userId/location', asyncHandler(correctPartnerLocation));
+router.delete('/partners/:userId', asyncHandler(deletePartnerAccount));
 module.exports = router;

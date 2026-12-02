@@ -7,6 +7,7 @@ import MerchantScanner from '../components/MerchantScanner.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
+import { serverNow } from '../utils/serverClock.js';
 
 const ILOILO_MUNICIPALITIES = ILOILO_LOCALITIES;
 
@@ -281,7 +282,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [queue, setQueue] = useState([]);
   const [queueError, setQueueError] = useState('');
   const [queueLoading, setQueueLoading] = useState(true);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   const [profile, setProfile] = useState(null);
   const [logoPreview, setLogoPreview] = useState('');
   const [profileError, setProfileError] = useState('');
@@ -385,7 +386,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   useEffect(() => { if (dashboardTab === 'reviews') void reloadReviews(); }, [dashboardTab, reloadReviews]);
   useEffect(() => { if (dashboardTab === 'history') void reloadHandoffHistory(); }, [dashboardTab, reloadHandoffHistory]);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(serverNow()), 1000);
     return () => window.clearInterval(timer);
   }, []);
 

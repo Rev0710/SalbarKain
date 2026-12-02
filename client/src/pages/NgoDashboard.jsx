@@ -9,6 +9,7 @@ import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import WorkspaceMap from '../components/WorkspaceMap.jsx';
 import QrPassModal from '../components/QrPassModal.jsx';
 import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
+import { serverNow } from '../utils/serverClock.js';
 
 const PASS_KEY = 'salbarkain_ngo_active_claims';
 const FINAL_PASS_STATES = new Set(['completed', 'expired', 'recalled', 'cancelled']);
@@ -33,7 +34,7 @@ function readActivePasses() {
   try {
     const saved = JSON.parse(localStorage.getItem(PASS_KEY) || '[]');
     if (!Array.isArray(saved)) return [];
-    const active = saved.filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > Date.now());
+    const active = saved.filter(pass => pass?.qrToken && pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > serverNow());
     localStorage.setItem(PASS_KEY, JSON.stringify(active));
     return active.slice(-3);
   } catch { return []; }
@@ -104,7 +105,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
   const [statsError, setStatsError] = useState(false);
   const [feedFilter, setFeedFilter] = useState('all');
   const [quantities, setQuantities] = useState({});
-  const [clock, setClock] = useState(Date.now());
+  const [clock, setClock] = useState(serverNow());
   const verified = session?.verificationStatus === 'verified' || session?.verified === true;
   const completedPacks = Math.max(0, Number(stats.completedPacks) || 0);
   const organizationName = session?.organizationName || 'Community relief partner';
@@ -115,7 +116,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     try {
       const { data } = await api.get('/batches', { params: { limit: 100 } });
       const rows = Array.isArray(data?.data?.batches) ? data.data.batches : [];
-      setBatches(rows.filter(batch => batch.isDonationOnly || (batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > Date.now())));
+      setBatches(rows.filter(batch => batch.isDonationOnly || (batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > serverNow())));
       setError('');
     } catch (err) {
       setError(err.response?.data?.message || 'Relief batches could not load just now.');
@@ -139,7 +140,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
 
   useEffect(() => { void reload(); void refreshStats(); }, [reload, refreshStats]);
   useEffect(() => {
-    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    const timer = window.setInterval(() => setClock(serverNow()), 1000);
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -156,7 +157,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     let alive = true;
     async function verifyPasses() {
       const results = await Promise.all(passes.map(async pass => {
-        if (new Date(pass.pickupDeadline).getTime() <= Date.now()) return { pass, status: 'expired' };
+        if (new Date(pass.pickupDeadline).getTime() <= serverNow()) return { pass, status: 'expired' };
         if (!navigator.onLine) return { pass, status: 'pending' };
         try {
           const { data } = await api.get(`/claims/${encodeURIComponent(pass.qrToken)}/status`);
@@ -284,7 +285,7 @@ function NgoClaimDialog({ batch, initialQuantity, session, onClose, onComplete, 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pass, setPass] = useState(null);
-  const unitPrice = getEffectiveUnitPrice(batch, Date.now(), { verifiedNgo: true });
+  const unitPrice = getEffectiveUnitPrice(batch, serverNow(), { verifiedNgo: true });
 
   async function submit(event) {
     event.preventDefault();

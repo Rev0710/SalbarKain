@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import imageCompression from 'browser-image-compression';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
+import { serverNow } from '../utils/serverClock.js';
 
 const ALLERGENS = ['None / Allergen-Free', 'Shrimp / Seafood', 'Peanuts / Tree Nuts', 'Dairy', 'Eggs', 'Gluten / Wheat', 'Pork (Non-Halal)'];
 function localDateTime(value) { const offset = value.getTimezoneOffset() * 60000; return new Date(value.getTime() - offset).toISOString().slice(0, 16); }
@@ -18,8 +19,8 @@ function validPreviewUrl(value) {
 
 function closingCutoff(time = '20:30') {
   const [hours, minutes] = time.split(':').map(Number);
-  const date = new Date(); date.setHours(hours || 0, minutes || 0, 0, 0);
-  if (date.getTime() < Date.now() + 15 * 60 * 1000) date.setDate(date.getDate() + 1);
+  const date = new Date(serverNow()); date.setHours(hours || 0, minutes || 0, 0, 0);
+  if (date.getTime() < serverNow() + 15 * 60 * 1000) date.setDate(date.getDate() + 1);
   return localDateTime(date);
 }
 
@@ -29,7 +30,7 @@ export default function MerchantBatchForm({ onCreated, onNotice, disabled = fals
   const [flashDrop, setFlashDrop] = useState(false); const [magicBayong, setMagicBayong] = useState(false); const [originalPrice, setOriginalPrice] = useState(''); const [retailValue, setRetailValue] = useState(''); const [freshnessAttested, setFreshnessAttested] = useState(false);
   const [keyIngredients, setKeyIngredients] = useState('');
   const [expiresAt, setExpiresAt] = useState(() => closingCutoff()); const [expiryEdited, setExpiryEdited] = useState(false);
-  const [safeUntil, setSafeUntil] = useState(() => localDateTime(new Date(Date.now() + 4 * 60 * 60 * 1000)));
+  const [safeUntil, setSafeUntil] = useState(() => localDateTime(new Date(serverNow() + 4 * 60 * 60 * 1000)));
   const [photo, setPhoto] = useState(null); const [existingPhotoUrl, setExistingPhotoUrl] = useState(''); const [preview, setPreview] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -75,8 +76,8 @@ export default function MerchantBatchForm({ onCreated, onNotice, disabled = fals
   async function submit(event) {
     event.preventDefault(); const formElement = event.currentTarget; setBusy(true); setError('');
     try {
-      if (new Date(expiresAt).getTime() <= Date.now()) throw new Error('Choose a pickup cutoff later than now.');
-      if (new Date(expiresAt).getTime() < Date.now() + 15 * 60 * 1000) throw new Error('Pickup cutoff must be at least 15 minutes from now.');
+      if (new Date(expiresAt).getTime() <= serverNow()) throw new Error('Choose a pickup cutoff later than now.');
+      if (new Date(expiresAt).getTime() < serverNow() + 15 * 60 * 1000) throw new Error('Pickup cutoff must be at least 15 minutes from now.');
       if (new Date(safeUntil).getTime() < new Date(expiresAt).getTime()) throw new Error('Safe until must be at or after the pickup cutoff.');
       if (!freshnessAttested) throw new Error('Confirm this food was prepared or baked today and is safe for consumption.');
       if (!allergens.length) throw new Error('Choose an allergen tag, including “None / Allergen-Free” if appropriate.');

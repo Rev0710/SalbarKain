@@ -3,6 +3,7 @@ import { getDeviceToken, getGuestProfile, saveGuestProfile } from '../utils/iden
 import { api } from '../utils/api.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { getEffectiveUnitPrice, isFlashDropActive } from '../utils/pricing.js';
+import { serverNow } from '../utils/serverClock.js';
 
 const MAX_GUEST_QTY = 5;
 
@@ -13,7 +14,7 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
   const [safetyAcknowledged, setSafetyAcknowledged] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   const [merchantReviews, setMerchantReviews] = useState([]);
 
   const donationOnly = Boolean(batch.isDonationOnly);
@@ -35,7 +36,7 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    const timer = window.setInterval(() => setNow(serverNow()), 15_000);
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {

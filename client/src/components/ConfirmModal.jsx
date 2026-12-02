@@ -10,6 +10,8 @@ export default function ConfirmModal({
   isLoading = false,
   onConfirm,
   onCancel,
+  confirmDisabled = false,
+  children = null,
 }) {
   const cancelRef = useRef(null);
   const cancelHandlerRef = useRef(onCancel);
@@ -20,11 +22,13 @@ export default function ConfirmModal({
   useEffect(() => {
     if (!isOpen) return undefined;
     const previousFocus = document.activeElement;
-    cancelRef.current?.focus();
+    // Start on the first field when the dialog asks for input, otherwise on Cancel.
+    const firstField = document.querySelector('.confirm-modal textarea, .confirm-modal input');
+    (firstField || cancelRef.current)?.focus();
     const onKeyDown = event => {
       if (event.key === 'Escape' && !loadingRef.current) cancelHandlerRef.current?.();
       if (event.key === 'Tab') {
-        const buttons = Array.from(document.querySelectorAll('.confirm-modal button:not(:disabled)'));
+        const buttons = Array.from(document.querySelectorAll('.confirm-modal :is(button, textarea, input, select):not(:disabled)'));
         if (!buttons.length) return;
         const first = buttons[0]; const last = buttons[buttons.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -44,9 +48,10 @@ export default function ConfirmModal({
       <div className={`confirm-modal-mark ${variant === 'danger' ? 'is-danger' : ''}`} aria-hidden="true">{variant === 'danger' ? '!' : '?'}</div>
       <h2 id="confirm-modal-title">{title}</h2>
       <p id="confirm-modal-message">{message}</p>
+      {children}
       <div className="confirm-modal-actions">
         <button ref={cancelRef} type="button" className="secondary-button" onClick={onCancel} disabled={isLoading}>{cancelLabel}</button>
-        <button type="button" className={`primary-button ${variant === 'danger' ? 'confirm-modal-danger-button' : ''}`} onClick={onConfirm} disabled={isLoading}>
+        <button type="button" className={`primary-button ${variant === 'danger' ? 'confirm-modal-danger-button' : ''}`} onClick={onConfirm} disabled={isLoading || confirmDisabled}>
           {isLoading ? 'Please wait…' : confirmLabel}
         </button>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../utils/api.js';
+import { serverNow } from '../utils/serverClock.js';
 
 const SEEN_KEY = 'salbarkain:seenRescueIds';
 
@@ -15,7 +16,7 @@ function persistSeenIds(ids) {
 }
 
 function formatAge(value) {
-  const elapsed = Math.max(0, Date.now() - new Date(value).getTime());
+  const elapsed = Math.max(0, serverNow() - new Date(value).getTime());
   if (!Number.isFinite(elapsed) || elapsed < 60_000) return 'just now';
   const minutes = Math.floor(elapsed / 60_000);
   if (minutes < 60) return `${minutes} min${minutes === 1 ? '' : 's'} ago`;

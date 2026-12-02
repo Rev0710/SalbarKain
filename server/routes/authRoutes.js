@@ -2,8 +2,8 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const asyncHandler = require('../middleware/asyncHandler');
 const { authLimiter } = require('../middleware/rateLimiters');
-const { kybUpload } = require('../middleware/upload');
-const { registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin } = require('../controllers/authController');
+const { kybUpload, imageUpload } = require('../middleware/upload');
+const { getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin } = require('../controllers/authController');
 const { authenticate, authorizeRoles } = require('../middleware/auth');
 const { lguOfficersEnabled } = require('../utils/features');
 
@@ -23,6 +23,12 @@ if (lguOfficersEnabled()) {
   router.get('/verify-invite/:token', asyncHandler(verifyLguInvite));
   router.post('/activate-lgu', asyncHandler(activateLguAdmin));
 }
+const profileLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, message: { success: false, code: 'PROFILE_RATE_LIMITED', message: 'Too many profile changes. Try again in 15 minutes.' } });
+// Resident profile
+router.get('/me', authenticate, authorizeRoles('user'), asyncHandler(getMyProfile));
+router.patch('/me', profileLimiter, authenticate, authorizeRoles('user'), imageUpload.single('avatar'), asyncHandler(updateMyProfile));
+router.patch('/me/email', passwordChangeLimiter, authenticate, authorizeRoles('user'), asyncHandler(changeMyEmail));
+router.patch('/me/password', passwordChangeLimiter, authenticate, authorizeRoles('user'), asyncHandler(changeMyPassword));
 router.post('/request-password-code', passwordCodeLimiter, authenticate, authorizeRoles('merchant'), asyncHandler(requestPasswordCode));
 router.patch('/confirm-password-change', passwordChangeLimiter, authenticate, authorizeRoles('merchant'), asyncHandler(confirmPasswordChange));
 router.patch('/verification', authenticate, authorizeRoles('merchant', 'ngo'), kybUpload, asyncHandler(submitVerificationUpdate));
