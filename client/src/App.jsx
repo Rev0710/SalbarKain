@@ -13,7 +13,6 @@ import Footer from './components/Footer.jsx';
 import ConfirmModal from './components/ConfirmModal.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
 import AboutPage from './pages/AboutPage.jsx';
-const ActivateLguPage = lazy(() => import('./pages/ActivateLguPage.jsx'));
 
 const PartnerDashboardPage = lazy(() => import('./pages/PartnerDashboardPage.jsx'));
 const AdminQueue = lazy(() => import('./pages/AdminQueue.jsx'));
@@ -80,7 +79,7 @@ function AppShell() {
   const [loginOpen, setLoginOpen] = useState(false); const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false); const [impactOpen, setImpactOpen] = useState(false); const [claimBatch, setClaimBatch] = useState(null); const [pickupPass, setPickupPass] = useState(null); const [savedPass, setSavedPass] = useState(readPickupPass); const [ngoPasses, setNgoPasses] = useState(readNgoPasses); const [notice, setNotice] = useState('');
   const [marketRefresh, setMarketRefresh] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/activate-lgu' ? 'activate-lgu' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : 'market';
+  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : 'market';
   if (session?.token) api.defaults.headers.common.Authorization = `Bearer ${session.token}`; else delete api.defaults.headers.common.Authorization;
   useEffect(() => { if ((location.pathname === '/login' || location.pathname === '/admin') && !session) setLoginOpen(true); }, [location.pathname, session]);
   useEffect(() => {
@@ -220,7 +219,7 @@ function AppShell() {
           <button className="text-button" onClick={() => setImpactOpen(true)}>My impact</button>
           {session ? <>
             <Link className="header-role-link" to={session.role === 'admin' ? '/admin' : '/workspace'}>
-              <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'LGU Admin' : session.role === 'merchant' ? 'Merchant' : 'Verified NGO'}</span>
+              <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'Admin' : session.role === 'merchant' ? 'Merchant' : 'Verified NGO'}</span>
               <span className="header-role-destination">{session.role === 'admin' ? 'Command center' : 'Workspace'}</span>
             </Link>
             <button className="text-button" onClick={requestLogout}>Sign out</button>
@@ -249,7 +248,7 @@ function AppShell() {
       </div>
     </header>
     <div className="app-main flex-1 pb-20">
-      {view === 'activate-lgu' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening secure activation…</p></main>}><ActivateLguPage onActivated={handleLogin} onGoToLogin={() => navigate('/login')} /></Suspense> : view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">Sign in with an administrator account to open this command center.</p><button className="primary-button" onClick={() => setLoginOpen(true)}>Sign in</button></section></main> : view === 'dashboard' && session ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'how' ? <HowItWorksPage /> : view === 'about' ? <AboutPage /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
+      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">Sign in with an administrator account to open this command center.</p><button className="primary-button" onClick={() => setLoginOpen(true)}>Sign in</button></section></main> : view === 'dashboard' && session ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'how' ? <HowItWorksPage /> : view === 'about' ? <AboutPage /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
     </div>
     <RescueToast />
     <Footer />

@@ -6,8 +6,9 @@ import MerchantBatchForm from '../components/MerchantBatchForm.jsx';
 import MerchantScanner from '../components/MerchantScanner.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
+import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 
-const ILOILO_MUNICIPALITIES = ['Iloilo City', 'Pavia', 'Santa Barbara', 'Oton', 'Leganes', 'Zarraga', 'Cabatuan', 'Pototan', 'Passi City', 'Miagao', 'Tubungan', 'Other Iloilo Municipality'];
+const ILOILO_MUNICIPALITIES = ILOILO_LOCALITIES;
 
 function VerificationUploadPanel() {
   const [document, setDocument] = useState(null);
@@ -140,7 +141,7 @@ function AccountSecurityCard({ email }) {
 }
 
 function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues, onLogoPreviewChange }) {
-  const [form, setForm] = useState({ storeName: '', category: 'bakery', municipality: 'Iloilo City', barangay: '', address: '', contactNumber: '', defaultClosingTime: '20:30', pickupInstructions: '', defaultAllergens: ['None / Allergen-Free'] });
+  const [form, setForm] = useState({ storeName: '', category: 'bakery', municipality: 'Iloilo City', barangay: '', address: '', contactNumber: '', defaultClosingTime: '20:30', defaultOpeningTime: '', pickupInstructions: '', defaultAllergens: ['None / Allergen-Free'] });
   const [photo, setPhoto] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -152,7 +153,7 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
     const municipality = typeof profile.municipality === 'string' ? profile.municipality.trim() : '';
     const barangay = typeof profile.barangay === 'string' ? profile.barangay.trim() : '';
     const address = typeof profile.address === 'string' ? profile.address.trim() : '';
-    setForm({ storeName: profile.storeName || profile.organizationName || '', category: profile.category || 'bakery', municipality: ILOILO_MUNICIPALITIES.includes(municipality) ? municipality : 'Iloilo City', barangay: /^unspecified$/i.test(barangay) ? '' : barangay, address: /^unspecified$/i.test(address) ? '' : address, contactNumber: profile.contactNumber || '', defaultClosingTime: profile.defaultClosingTime || '20:30', pickupInstructions: profile.pickupInstructions || '', defaultAllergens: profile.defaultAllergens?.length ? profile.defaultAllergens : ['None / Allergen-Free'] });
+    setForm({ storeName: profile.storeName || profile.organizationName || '', category: profile.category || 'bakery', municipality: ILOILO_MUNICIPALITIES.includes(municipality) ? municipality : 'Iloilo City', barangay: /^unspecified$/i.test(barangay) ? '' : barangay, address: /^unspecified$/i.test(address) ? '' : address, contactNumber: profile.contactNumber || '', defaultClosingTime: profile.defaultClosingTime || '20:30', defaultOpeningTime: profile.defaultOpeningTime || '', pickupInstructions: profile.pickupInstructions || '', defaultAllergens: profile.defaultAllergens?.length ? profile.defaultAllergens : ['None / Allergen-Free'] });
   }, [profile]);
   useEffect(() => {
     if (!photo) { setPhotoPreview(''); onLogoPreviewChange?.(''); return undefined; }
@@ -178,6 +179,7 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
     body.append('address', form.address.trim());
     body.append('contactNumber', form.contactNumber);
     body.append('defaultClosingTime', form.defaultClosingTime);
+    body.append('defaultOpeningTime', form.defaultOpeningTime || '');
     body.append('pickupInstructions', form.pickupInstructions);
     body.append('defaultAllergens', JSON.stringify(form.defaultAllergens));
     if (photo) body.append('storefrontPhoto', photo);
@@ -196,22 +198,23 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
   // Store name and municipality are checked against the permit, so they lock once verified.
   const identityLocked = ['verified', 'suspended'].includes(profile?.verificationStatus);
   const municipalityLocked = identityLocked && ILOILO_MUNICIPALITIES.includes(String(profile?.municipality || '').trim());
-  const verifyingOffice = profile?.verifiedBy?.municipality === 'ALL' ? 'Iloilo Province LGU' : profile?.verifiedBy?.municipality || profile?.verifiedBy?.name || 'Iloilo LGU';
+  const verifyingOffice = 'SalbarKain Admin';
   const profileMunicipality = typeof profile?.municipality === 'string' && profile.municipality.trim() && !/^unspecified$/i.test(profile.municipality.trim()) && profile.municipality !== 'Iloilo Province' ? profile.municipality.trim() : 'Iloilo City';
   const profileBarangay = typeof profile?.barangay === 'string' && profile.barangay.trim() && !/^unspecified$/i.test(profile.barangay.trim()) ? profile.barangay.trim() : '';
   return <section className="panel merchant-profile-panel" aria-labelledby="merchant-profile-title">
-    <div className="merchant-profile-heading"><div><p className="eyebrow">Store settings</p><h2 id="merchant-profile-title">Store Profile</h2><p className="panel-subtitle">Keep your pickup details current. Buyers see the contact and handoff instructions on their pass.</p></div><span className={`merchant-profile-status ${verified ? 'verified' : 'pending'}`}>{verified ? `Verified by ${verifyingOffice}` : 'Pending LGU review'}</span></div>
+    <div className="merchant-profile-heading"><div><p className="eyebrow">Store settings</p><h2 id="merchant-profile-title">Store Profile</h2><p className="panel-subtitle">Keep your pickup details current. Buyers see the contact and handoff instructions on their pass.</p></div><span className={`merchant-profile-status ${verified ? 'verified' : 'pending'}`}>{verified ? `Verified by ${verifyingOffice}` : 'Pending admin review'}</span></div>
     <div className="merchant-profile-identity">
       <div className="merchant-profile-photo">{safeImageUrl(photoPreview || profile?.storefrontPhotoUrl) ? <img src={safeImageUrl(photoPreview || profile?.storefrontPhotoUrl)} alt={profile?.organizationName || profile?.storeName || 'Store'} onError={event => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling.hidden = false; }} /> : null}<span className="storefront-icon-fallback" hidden={Boolean(safeImageUrl(photoPreview || profile?.storefrontPhotoUrl))}><StorefrontIcon /></span></div>
       <div className="merchant-profile-facts"><h3>{profile?.storeName || 'Your store'}</h3><p>{({ bakery: 'Bakery', eatery: 'Carinderia / Eatery', grocery: 'Minimart / Grocery', other: 'Other food partner' })[profile?.category] || 'Food partner'}</p><p>{[profileBarangay, profileMunicipality, 'Iloilo'].filter(Boolean).join(', ')}</p>{profile?.address && !/^\s*unspecified\s*$/i.test(profile.address) && <p>{profile.address}</p>}{profile?.verificationDocUrl && <a href={profile.verificationDocUrl} target="_blank" rel="noreferrer">View uploaded business permit ↗</a>}</div>
     </div>
     <form className="form-stack merchant-profile-form" onSubmit={save}>
-      <label className="field-label">Store name<input className="field-input" type="text" minLength="2" maxLength="120" required disabled={identityLocked} value={form.storeName} onChange={event => setForm(current => ({ ...current, storeName: event.target.value }))} />{identityLocked && <span className="form-note">Locked after LGU verification. Contact your LGU reviewer to change your store name or municipality.</span>}</label>
+      <label className="field-label">Store name<input className="field-input" type="text" minLength="2" maxLength="120" required disabled={identityLocked} value={form.storeName} onChange={event => setForm(current => ({ ...current, storeName: event.target.value }))} />{identityLocked && <span className="form-note">Locked after verification. Contact the SalbarKain admin team to change your store name or municipality.</span>}</label>
       <label className="field-label">Business category<select className="field-input" required value={form.category} onChange={event => setForm(current => ({ ...current, category: event.target.value }))}><option value="bakery">Bakery</option><option value="eatery">Carinderia / Eatery</option><option value="grocery">Minimart / Grocery</option><option value="other">Other food partner</option></select></label>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><label className="field-label">Municipality / City<select className="field-input" required disabled={municipalityLocked} value={form.municipality} onChange={event => setForm(current => ({ ...current, municipality: event.target.value }))}>{ILOILO_MUNICIPALITIES.map(municipality => <option key={municipality} value={municipality}>{municipality}</option>)}</select></label><label className="field-label">Barangay<input className="field-input" type="text" maxLength="100" value={form.barangay} onChange={event => setForm(current => ({ ...current, barangay: event.target.value }))} placeholder="e.g., Ungka, Jaro or Ungka I" /></label></div>
       <label className="field-label">Street / landmark address<input className="field-input" type="text" maxLength="300" required value={form.address} onChange={event => setForm(current => ({ ...current, address: event.target.value }))} placeholder="Street, building, or nearby landmark" /></label>
       <label className="field-label">Storefront photo<input className="field-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setPhoto(event.target.files?.[0] || null)} /><span className="form-note">JPG, PNG or WebP · up to 5 MB</span></label>
-      <div className="field-row"><label className="field-label">Store contact number<input className="field-input" type="tel" maxLength="24" value={form.contactNumber} onChange={event => setForm(current => ({ ...current, contactNumber: event.target.value }))} placeholder="09XX XXX XXXX" /></label><label className="field-label">Typical closing time<input className="field-input" type="time" required value={form.defaultClosingTime} onChange={event => setForm(current => ({ ...current, defaultClosingTime: event.target.value }))} /></label></div>
+      <div className="field-row"><label className="field-label">Store contact number<input className="field-input" type="tel" maxLength="24" value={form.contactNumber} onChange={event => setForm(current => ({ ...current, contactNumber: event.target.value }))} placeholder="09XX XXX XXXX" /></label><label className="field-label">Opens at<input className="field-input" type="time" value={form.defaultOpeningTime} onChange={event => setForm(current => ({ ...current, defaultOpeningTime: event.target.value }))} /></label><label className="field-label">Closes at<input className="field-input" type="time" required value={form.defaultClosingTime} onChange={event => setForm(current => ({ ...current, defaultClosingTime: event.target.value }))} /></label></div>
+      <p className="form-note">Buyers see “Open now” or “Closed” from these hours, and pickup cutoffs can’t be later than your closing time.</p>
       <label className="field-label">Pickup counter instructions<textarea className="field-input" rows="3" maxLength="240" value={form.pickupInstructions} onChange={event => setForm(current => ({ ...current, pickupInstructions: event.target.value }))} placeholder="e.g. Ask for the SalbarKain counter near the bread display" /></label>
       <fieldset className="allergen-picker"><legend>Default batch allergen notices</legend><div>{['None / Allergen-Free', 'Shrimp / Seafood', 'Peanuts / Tree Nuts', 'Dairy', 'Eggs', 'Gluten / Wheat', 'Pork (Non-Halal)'].map(tag => <button key={tag} type="button" aria-pressed={form.defaultAllergens.includes(tag)} className={`allergen-choice ${form.defaultAllergens.includes(tag) ? 'selected' : ''}`} onClick={() => toggleDefaultAllergen(tag)}>{tag}</button>)}</div><p className="form-note">These tags are preselected when you post a new batch.</p></fieldset>
       {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="verified-badge" role="status">{notice}</p>}
@@ -220,6 +223,44 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
     <AccountSecurityCard email={profile?.email} />
     <div className="merchant-profile-recognition"><div><strong>Zero-Waste Partner</strong><span>{completedRescues}/50 rescues · {completedRescues >= 50 ? 'Certificate unlocked' : `${Math.max(0, 50 - completedRescues)} to go`}</span></div><div className="merchant-progress" role="progressbar" aria-label="Zero-Waste Partner milestone progress" aria-valuemin="0" aria-valuemax="50" aria-valuenow={Math.min(50, completedRescues)}><span style={{ width: `${Math.min(100, completedRescues / 50 * 100)}%` }} /></div>{completedRescues >= 50 && <button type="button" className="secondary-button" onClick={() => downloadCertificate(profile?.storeName, completedRescues)}>Download Zero-Waste Storefront Certificate (PDF)</button>}</div>
   </section>;
+}
+
+function ngoArea(ngo) {
+  return [ngo.barangay, ngo.municipality].filter(Boolean).join(', ') || 'Iloilo';
+}
+
+function ngoReservation(batch, now) {
+  const until = batch?.reservedUntil ? new Date(batch.reservedUntil).getTime() : 0;
+  if (!batch?.reservedForNgoId || !until || until <= now) return null;
+  return { name: batch.reservedForNgoId.organizationName || 'the chosen NGO', until };
+}
+
+// Verified NGOs a store can donate to, nearest first, with how busy they are.
+function VerifiedNgoDirectory({ ngos, loading, error, onRetry }) {
+  return <section className="panel merchant-ngo-directory" aria-labelledby="merchant-ngo-title">
+    <div className="merchant-section-heading"><div><p className="eyebrow">Donation partners</p><h2 id="merchant-ngo-title">Verified NGOs &amp; shelters</h2><p className="panel-subtitle">Choose one when you post a donation, or tap “Donate to an NGO” on a live batch to send its remaining packs.</p></div><span className="merchant-queue-count">{ngos.length} verified</span></div>
+    {loading ? <p className="panel-subtitle">Loading verified NGOs…</p> : error ? <div className="merchant-inline-error" role="alert">{error}<button type="button" className="text-button" onClick={onRetry}>Try again</button></div> : ngos.length === 0 ? <div className="merchant-queue-empty"><strong>No verified NGOs yet</strong><span>Donation-only batches still reach every NGO once one is verified.</span></div> : <ul className="merchant-ngo-list">{ngos.map(ngo => <li key={ngo.id} className="merchant-ngo-row">
+      <div><strong>{ngo.organizationName}</strong><span>{ngoArea(ngo)}{Number.isFinite(ngo.distanceKm) ? ` · ${ngo.distanceKm} km away` : ''}</span></div>
+      <div className="merchant-ngo-meta"><span className={ngo.activePasses >= 3 ? 'is-full' : ''}>{ngo.activePasses}/3 pickups in progress</span><small>{ngo.completedPacks} packs collected</small></div>
+    </li>)}</ul>}
+  </section>;
+}
+
+function DonateBatchDialog({ batch, ngos, busy, error, onCancel, onConfirm }) {
+  const available = ngos.filter(ngo => ngo.activePasses < 3);
+  const [ngoId, setNgoId] = useState(available[0]?.id || '');
+  if (!batch) return null;
+  return <div className="overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && !busy && onCancel()}>
+    <section className="dialog merchant-donate-dialog" role="dialog" aria-modal="true" aria-labelledby="donate-title">
+      <button type="button" className="close-button" aria-label="Close" disabled={busy} onClick={onCancel}>×</button>
+      <p className="eyebrow">Donate remaining packs</p><h2 id="donate-title">{batch.itemName} · {batch.remainingQty} {batch.remainingQty === 1 ? 'pack' : 'packs'}</h2>
+      <p className="panel-subtitle">The batch becomes a free donation held for the NGO you choose for 30 minutes (or until your cutoff). They claim it and show their pickup pass at your counter. If they don’t claim it in time, any verified NGO can.</p>
+      {ngos.length === 0 ? <p className="alert-banner">No verified NGOs are available yet.</p> : <fieldset className="merchant-donate-options"><legend className="sr-only">Choose an NGO</legend>{ngos.map(ngo => <label key={ngo.id} className={`merchant-donate-option ${ngo.activePasses >= 3 ? 'is-disabled' : ''}`}><input type="radio" name="donate-ngo" value={ngo.id} checked={ngoId === ngo.id} disabled={ngo.activePasses >= 3} onChange={() => setNgoId(ngo.id)} /><span><strong>{ngo.organizationName}</strong><small>{ngoArea(ngo)}{Number.isFinite(ngo.distanceKm) ? ` · ${ngo.distanceKm} km` : ''} · {ngo.activePasses >= 3 ? 'At its 3-pickup limit' : `${ngo.activePasses}/3 pickups in progress`}</small></span></label>)}</fieldset>}
+      <p className="form-note">Buyers who already reserved packs from this batch keep their reservations.</p>
+      {error && <p className="alert-banner" role="alert">{error}</p>}
+      <div className="admin-modal-actions"><button type="button" className="primary-button" disabled={busy || !ngoId} onClick={() => onConfirm(ngoId)}>{busy ? 'Donating…' : 'Donate to this NGO'}</button><button type="button" className="secondary-button" disabled={busy} onClick={onCancel}>Cancel</button></div>
+    </section>
+  </div>;
 }
 
 export default function MerchantDashboard({ session, onBrowse, onNotice, onSessionUpdate }) {
@@ -246,6 +287,23 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [historyError, setHistoryError] = useState('');
   const [historyLoading, setHistoryLoading] = useState(false);
   const isVerified = session.verificationStatus === 'verified' || session.verified === true;
+  const [ngos, setNgos] = useState([]);
+  const [ngosLoading, setNgosLoading] = useState(false);
+  const [ngosError, setNgosError] = useState('');
+  const [donateBatch, setDonateBatch] = useState(null);
+  const [donateBusy, setDonateBusy] = useState(false);
+  const [donateError, setDonateError] = useState('');
+
+  const reloadNgos = useCallback(async () => {
+    if (!isVerified) return;
+    setNgosLoading(true);
+    try {
+      const { data } = await api.get('/merchants/ngos');
+      setNgos(Array.isArray(data?.data?.ngos) ? data.data.ngos : []);
+      setNgosError('');
+    } catch (err) { setNgosError(err.response?.data?.message || 'Verified NGOs could not load.'); }
+    finally { setNgosLoading(false); }
+  }, [isVerified]);
 
   const reloadBatches = useCallback(async () => {
     setLoadingBatches(true);
@@ -306,6 +364,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   }, []);
 
   useEffect(() => { void reloadBatches(); }, [reloadBatches]);
+  useEffect(() => { void reloadNgos(); }, [reloadNgos]);
   useEffect(() => {
     let alive = true;
     api.get('/merchants/profile').then(({ data }) => { if (alive) { setProfile(data?.data?.profile || null); setProfileError(''); } }).catch(err => { if (alive) setProfileError(err.response?.data?.message || 'Store profile could not load.'); });
@@ -344,6 +403,19 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     onNotice?.('Your surplus batch is live on the marketplace.');
   }
 
+  async function confirmDonation(ngoId) {
+    if (!donateBatch) return;
+    setDonateBusy(true); setDonateError('');
+    try {
+      const { data } = await api.post(`/batches/${encodeURIComponent(donateBatch._id)}/donate`, { ngoId });
+      const name = data?.data?.batch?.reservedForNgo?.organizationName || 'the NGO';
+      setDonateBatch(null);
+      await Promise.all([reloadBatches(), reloadNgos()]);
+      onNotice?.(`Donated to ${name}. It is held for them for up to 30 minutes.`);
+    } catch (err) { setDonateError(err.response?.data?.message || 'This batch could not be donated.'); }
+    finally { setDonateBusy(false); }
+  }
+
   function chooseRestock(batch) {
     setRestockBatch(batch);
     setPreviewUrl(typeof batch.photoUrl === 'string' ? batch.photoUrl.trim() : '');
@@ -374,7 +446,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     {dashboardTab === 'profile' ? <>
       {profileError && <div className="alert-banner" role="alert">{profileError} <button type="button" className="text-button" onClick={() => api.get('/merchants/profile').then(({ data }) => { setProfile(data?.data?.profile || null); setProfileError(''); }).catch(err => setProfileError(err.response?.data?.message || 'Store profile could not load.'))}>Try again</button></div>}
       <StoreProfilePanel profile={profile} onSaved={setProfile} onSessionUpdate={onSessionUpdate} completedRescues={completedRescues} onLogoPreviewChange={setLogoPreview} />
-    </> : dashboardTab === 'history' ? <section className="panel" aria-labelledby="merchant-handoff-history-title"><div className="merchant-queue-heading"><div><p className="eyebrow">Counter audit trail</p><h2 id="merchant-handoff-history-title">Completed handoff logs</h2><p className="panel-subtitle">A permanent record of pickups verified by your store.</p></div><div className="flex gap-2"><button type="button" className="secondary-button compact" onClick={() => void reloadHandoffHistory()}>Refresh</button><button type="button" className="primary-button compact" disabled={!handoffHistory.length} onClick={exportHandoffHistory}>Export CSV</button></div></div>{historyLoading ? <p className="panel-subtitle">Loading completed pickups…</p> : historyError ? <div className="merchant-inline-error" role="alert">{historyError}</div> : handoffHistory.length ? <div className="admin-table-wrap"><table className="admin-impact-table"><thead><tr><th>Buyer</th><th>Pickup code</th><th>Item &amp; quantity</th><th>Amount collected</th><th>Verified date &amp; time</th></tr></thead><tbody>{handoffHistory.map(row => <tr key={row.id}><td>{row.buyerName}</td><td><code>{row.pickupCodeHint}</code>{row.needsLguReview && <small className="block text-amber-700">LGU review</small>}</td><td>{row.itemName} · {row.quantity}</td><td>{row.isDonationOnly ? 'Free NGO' : formatMoney(row.totalPrice)}</td><td>{new Date(row.completedAt).toLocaleString('en-PH')}</td></tr>)}</tbody></table></div> : <div className="merchant-queue-empty"><strong>No completed pickups yet</strong><span>Verified handoffs will be recorded here.</span></div>}</section> : dashboardTab === 'reviews' ? <section className="panel merchant-customer-reviews" aria-labelledby="merchant-reviews-title">
+    </> : dashboardTab === 'history' ? <section className="panel" aria-labelledby="merchant-handoff-history-title"><div className="merchant-queue-heading"><div><p className="eyebrow">Counter audit trail</p><h2 id="merchant-handoff-history-title">Completed handoff logs</h2><p className="panel-subtitle">A permanent record of pickups verified by your store.</p></div><div className="flex gap-2"><button type="button" className="secondary-button compact" onClick={() => void reloadHandoffHistory()}>Refresh</button><button type="button" className="primary-button compact" disabled={!handoffHistory.length} onClick={exportHandoffHistory}>Export CSV</button></div></div>{historyLoading ? <p className="panel-subtitle">Loading completed pickups…</p> : historyError ? <div className="merchant-inline-error" role="alert">{historyError}</div> : handoffHistory.length ? <div className="admin-table-wrap"><table className="admin-impact-table"><thead><tr><th>Buyer</th><th>Pickup code</th><th>Item &amp; quantity</th><th>Amount collected</th><th>Verified date &amp; time</th></tr></thead><tbody>{handoffHistory.map(row => <tr key={row.id}><td>{row.buyerName}</td><td><code>{row.pickupCodeHint}</code>{row.needsLguReview && <small className="block text-amber-700">Admin review</small>}</td><td>{row.itemName} · {row.quantity}</td><td>{row.isDonationOnly ? 'Free NGO' : formatMoney(row.totalPrice)}</td><td>{new Date(row.completedAt).toLocaleString('en-PH')}</td></tr>)}</tbody></table></div> : <div className="merchant-queue-empty"><strong>No completed pickups yet</strong><span>Verified handoffs will be recorded here.</span></div>}</section> : dashboardTab === 'reviews' ? <section className="panel merchant-customer-reviews" aria-labelledby="merchant-reviews-title">
       <div className="merchant-queue-heading"><div><p className="eyebrow">Verified pickups only</p><h2 id="merchant-reviews-title">Customer reviews</h2><p className="panel-subtitle">Feedback from buyers whose pickup was confirmed at your counter.</p></div><button type="button" className="secondary-button compact" onClick={() => void reloadReviews()}>Refresh</button></div>
       <div className="merchant-reviews-summary"><strong>★ {reviewsData.averageRating.toFixed(1)}</strong><span>average from {reviewsData.totalReviews} {reviewsData.totalReviews === 1 ? 'review' : 'reviews'}</span></div>
       {reviewsLoading ? <p className="panel-subtitle">Loading customer feedback…</p> : reviewsError ? <div className="merchant-inline-error" role="alert">{reviewsError}<button className="text-button" onClick={() => void reloadReviews()}>Try again</button></div> : reviewsData.reviews.length === 0 ? <div className="merchant-queue-empty"><strong>No reviews yet</strong><span>After a verified pickup, buyers can rate their food and counter experience.</span></div> : <div className="merchant-review-list">{reviewsData.reviews.map(review => <article className="merchant-review-card" key={review.id}><div className="merchant-review-topline"><strong>{review.buyerFirstName}</strong><span className="merchant-review-stars" aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span></div><div className="merchant-review-meta">{review.itemName} · {new Date(review.reviewedAt).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })}</div><p className="merchant-review-comment">{review.reviewComment || 'Rating submitted without a written comment.'}</p></article>)}</div>}
@@ -409,7 +481,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     </section>
 
     <section className="merchant-work-grid" aria-label="Manage surplus">
-      <div id="merchant-batch-form"><MerchantBatchForm onCreated={createBatch} onNotice={onNotice} disabled={!isVerified} restockBatch={restockBatch} previewUrl={previewUrl} storeProfile={profile} /></div>
+      <div id="merchant-batch-form"><MerchantBatchForm onCreated={createBatch} onNotice={onNotice} disabled={!isVerified} restockBatch={restockBatch} previewUrl={previewUrl} storeProfile={profile} ngos={ngos} /></div>
       <section className="panel merchant-inventory-panel">
         <div className="merchant-inventory-heading"><div><h2>Your listed batches</h2><p className="panel-subtitle">Review what is live and repost a previous batch when it returns.</p></div><div className="merchant-inventory-filters" role="group" aria-label="Filter listed batches"><button type="button" className={inventoryView === 'active' ? 'active' : ''} aria-pressed={inventoryView === 'active'} onClick={() => setInventoryView('active')}>Active <span>{activeBatches.length}</span></button><button type="button" className={inventoryView === 'expired' ? 'active' : ''} aria-pressed={inventoryView === 'expired'} onClick={() => setInventoryView('expired')}>Expired / archive <span>{expiredBatches.length}</span></button></div></div>
         {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : 'No expired batches to archive'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : 'Past batches will collect here so they do not crowd your live inventory.'}</span></div> : <div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
@@ -417,9 +489,14 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
           <div><h3>{batch.itemName}</h3><p>{batch.remainingQty} of {batch.quantity} portions · {batch.isDonationOnly ? 'Free NGO donation' : formatMoney(batch.price)} · until {formatCutoff(batch.expiresAt)}</p></div>
           <span className={`status-tag ${batch.status}`}>{batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
           {inventoryView === 'expired' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)}>Repost</button>}
+          {inventoryView === 'active' && (() => { const held = ngoReservation(batch, now); return held
+            ? <span className="merchant-donation-held">Donated to {held.name} · held until {new Date(held.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+            : batch.status === 'active' && Number(batch.remainingQty) > 0 && new Date(batch.expiresAt).getTime() > now && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => { setDonateError(''); setDonateBatch(batch); }}>Donate to an NGO</button>; })()}
         </article>)}</div>}
       </section>
     </section>
+    {isVerified && <VerifiedNgoDirectory ngos={ngos} loading={ngosLoading} error={ngosError} onRetry={() => void reloadNgos()} />}
     </>}
+    {donateBatch && <DonateBatchDialog key={donateBatch._id} batch={donateBatch} ngos={ngos} busy={donateBusy} error={donateError} onCancel={() => setDonateBatch(null)} onConfirm={ngoId => void confirmDonation(ngoId)} />}
   </main>;
 }

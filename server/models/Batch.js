@@ -32,6 +32,11 @@ const schema = new Schema({
   allergens: { type: [{ type: String, enum: ALLERGENS }], required: true, validate: { validator: (values) => values.length > 0, message: 'Select at least one allergen tag.' } },
   keyIngredients: { type: String, trim: true, maxlength: 100, default: '' },
   ngoPriorityUntil: { type: Date, default: null, index: true },
+  // Direct donation: only this verified NGO can claim until reservedUntil, then
+  // the batch opens to every verified NGO (it stays donation-only).
+  reservedForNgoId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+  reservedUntil: { type: Date, default: null },
+  donatedAt: { type: Date, default: null },
   status: { type: String, enum: ['active', 'sold_out', 'expired', 'withdrawn', 'flagged'], default: 'active', required: true, index: true },
   reportCount: { type: Number, default: 0, min: 0 },
   spoilageReportCount: { type: Number, default: 0, min: 0 },

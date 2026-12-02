@@ -1387,3 +1387,34 @@ img,video,canvas,iframe,svg { max-width:100%; }
   .ngo-feed-error { align-items:flex-start; flex-direction:column; }
   .ngo-feed-error > * { width:100%; }
 }
+
+/* Direct NGO donations: merchant directory, donate dialog, NGO offers */
+.merchant-ngo-directory { margin-top: 20px; }
+.merchant-ngo-list { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.merchant-ngo-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 12px 14px; border: 1px solid #E2E8F0; border-radius: 12px; background: #FFFFFF; }
+.merchant-ngo-row strong { display: block; color: #0F172A; font-size: 14px; }
+.merchant-ngo-row span, .merchant-ngo-row small { color: #475569; font-size: 12px; }
+.merchant-ngo-meta { display: grid; justify-items: end; gap: 2px; text-align: right; }
+.merchant-ngo-meta span { color: #15803D; font-weight: 700; }
+.merchant-ngo-meta span.is-full { color: #D97706; }
+.merchant-donation-held { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px; border: 1px solid rgb(21 128 61 / 25%); border-radius: 999px; color: #15803D; background: rgb(21 128 61 / 7%); font-size: 12px; font-weight: 700; }
+.merchant-donate-dialog { max-width: 520px; }
+.merchant-donate-options { display: grid; gap: 8px; margin: 14px 0; padding: 0; border: 0; max-height: 320px; overflow-y: auto; }
+.merchant-donate-option { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; border: 1px solid #E2E8F0; border-radius: 12px; background: #FFFFFF; cursor: pointer; }
+.merchant-donate-option:has(input:checked) { border-color: #15803D; background: rgb(21 128 61 / 6%); }
+.merchant-donate-option.is-disabled { opacity: .55; cursor: not-allowed; }
+.merchant-donate-option input { margin-top: 3px; accent-color: #15803D; }
+.merchant-donate-option strong { display: block; color: #0F172A; font-size: 14px; }
+.merchant-donate-option small { color: #475569; font-size: 12px; }
+.ngo-offer-banner { margin-top: 10px; padding: 10px 12px; border: 1px solid rgb(21 128 61 / 25%); border-left: 3px solid #15803D; border-radius: 10px; color: #0F172A; background: rgb(21 128 61 / 6%); font-size: 13px; }
+.ngo-priority-badge.ngo-offer-badge { border-color: rgb(21 128 61 / 30%); color: #15803D; background: rgb(21 128 61 / 8%); }
+.ngo-priority-badge.ngo-held-badge { border-color: #E2E8F0; color: #475569; background: #F8FAFC; }
+.ngo-decline-button { width: 100%; margin-top: 8px; min-height: 44px; }
+
+/* Admin: correct a partner's location */
+.admin-location-toggle { margin-top: 8px; }
+.admin-location-form { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid #E2E8F0; border-left: 3px solid #D97706; border-radius: 12px; background: #F8FAFC; }
+
+/* Sign-up: confirm a barangay/municipality mismatch */
+.auth-mismatch-confirm { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 600; }
+.auth-mismatch-confirm input { width: 18px; height: 18px; accent-color: #15803D; }

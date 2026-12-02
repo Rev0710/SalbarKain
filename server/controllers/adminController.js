@@ -12,12 +12,13 @@ const httpError = require('../utils/httpError');
 const { invalidateBatchCache } = require('../utils/cache');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const { recordAdminAction } = require('../utils/adminAudit');
+const { isIloiloLocality, isWithinIloiloBounds } = require('../utils/iloiloPlaces');
 
 const ILOILO_CENTER = [10.7450, 122.5500];
-const MUNICIPALITIES = ['Iloilo City', 'Pavia', 'Santa Barbara', 'Oton', 'Leganes', 'Zarraga', 'Cabatuan', 'Pototan', 'Passi City', 'Miagao', 'Tubungan', 'Other Iloilo Municipality'];
+const MUNICIPALITIES = [...require('../utils/iloiloPlaces').ILOILO_LOCALITIES, ...require('../utils/iloiloPlaces').LEGACY_LOCALITIES];
 const adminScope = (req) => req.user.assignedMunicipality === 'ALL' || !req.user.assignedMunicipality ? {} : { municipality: req.user.assignedMunicipality };
 const jurisdictionName = (req) => req.user.assignedMunicipality === 'ALL' || !req.user.assignedMunicipality
-  ? 'Iloilo Province (All LGUs)' : `Municipality of ${req.user.assignedMunicipality}`;
+  ? 'All partner areas' : `Municipality of ${req.user.assignedMunicipality}`;
 const safeMongoLocation = (path, fallback) => {
   const trimmed = { $trim: { input: { $ifNull: [path, ''] } } };
   return { $cond: [
@@ -191,7 +192,7 @@ async function listVerifications(req, res) {
 
 async function getVerificationDocument(req, res) {
   const user = await User.findOne({ _id: req.params.userId, role: { $in: ['merchant', 'ngo'] }, ...adminScope(req) }).select('+verificationDocPublicId +verificationDocFormat +verificationDocDataUrl').lean();
-  if (!user || (!user.verificationDocPublicId && !user.verificationDocDataUrl)) throw httpError(404, 'DOCUMENT_NOT_FOUND', 'This applicant has no verification document in your jurisdiction.');
+  if (!user || (!user.verificationDocPublicId && !user.verificationDocDataUrl)) throw httpError(404, 'DOCUMENT_NOT_FOUND', 'This applicant has no verification document.');
   try {
     if (user.verificationDocDataUrl) return res.set('Cache-Control', 'private, no-store').json({ success: true, data: { url: user.verificationDocDataUrl, expiresInSeconds: null } });
     const url = cloudinary.utils.private_download_url(user.verificationDocPublicId, user.verificationDocFormat || 'pdf', {
@@ -212,7 +213,7 @@ async function reviewVerification(req, res) {
   const filter = { _id: req.params.userId, role: { $in: ['merchant', 'ngo'] }, ...adminScope(req) };
   if (decision === 'approve') {
     const application = await User.findOne(filter).select('+verificationDocPublicId +verificationDocDataUrl').lean();
-    if (!application) throw httpError(404, 'APPLICANT_NOT_FOUND', 'Partner application was not found in your jurisdiction.');
+    if (!application) throw httpError(404, 'APPLICANT_NOT_FOUND', 'Partner application was not found.');
     if (!application.verificationDocPublicId && !application.verificationDocDataUrl) throw httpError(409, 'VERIFICATION_DOCUMENT_REQUIRED', 'A verification image or document must be on file before approval.');
   }
   const status = decision === 'approve' ? 'verified' : decision === 'reject' ? 'rejected' : 'suspended';
@@ -225,7 +226,7 @@ async function reviewVerification(req, res) {
   else update.$unset = { rejectionReason: 1, verificationNote: 1 };
   if (decision === 'reject') update.$set.verificationNote = rejectionReason;
   const user = await User.findOneAndUpdate(filter, update, { new: true, runValidators: true }).select('+rejectionReason');
-  if (!user) throw httpError(404, 'APPLICANT_NOT_FOUND', 'Partner application was not found in your jurisdiction.');
+  if (!user) throw httpError(404, 'APPLICANT_NOT_FOUND', 'Partner application was not found.');
   if (decision === 'suspend' && user.role === 'merchant') {
     await Batch.updateMany({ merchantId: user._id, status: 'active' }, { $set: { status: 'withdrawn' } });
     const pendingNgoClaims = await Claim.aggregate([{ $match: { merchantId: user._id, status: 'pending', isNgoClaim: true, claimantUserId: { $exists: true } } }, { $group: { _id: '$claimantUserId', count: { $sum: 1 } } }]);
@@ -254,7 +255,7 @@ async function reviewFlaggedBatch(req, res) {
   const merchantIds = await scopedMerchantIds(req);
   const scope = { _id: req.params.batchId, $or: [{ status: 'flagged' }, { 'reportLogs.0': { $exists: true } }], ...(merchantIds ? { merchantId: { $in: merchantIds } } : {}) };
   const batch = await Batch.findOne(scope).select('+reportLogs merchantId expiresAt safeUntil itemName municipality').lean();
-  if (!batch) throw httpError(404, 'FLAGGED_BATCH_NOT_FOUND', 'Flagged listing was not found in your jurisdiction.');
+  if (!batch) throw httpError(404, 'FLAGGED_BATCH_NOT_FOUND', 'Flagged listing was not found.');
   if (action === 'restore' || action === 'dismiss') {
     const now = new Date();
     const restored = await Batch.findOneAndUpdate({ ...scope, expiresAt: { $gt: now }, safeUntil: { $gt: now } }, { $set: { status: 'active', reportCount: 0, reportedByDevices: [], spoilageReportCount: 0, spoilageReportedByDevices: [], verifiedSpoilageFlags: 0, verifiedTotalFlags: 0, foodSafetyFlagged: false, reportLogs: (batch.reportLogs || []).map((entry) => ({ ...entry, dismissed: true })) } }, { new: true, runValidators: true });
@@ -292,7 +293,7 @@ async function reviewFlaggedBatch(req, res) {
     return res.json({ success: true, data: { batch: { id: String(batch._id), status: 'flagged' }, recalled: true } });
   }
   const merchant = await User.findOneAndUpdate({ _id: batch.merchantId, role: 'merchant', ...adminScope(req) }, { $set: { verificationStatus: 'suspended', verified: false, verificationReviewedAt: new Date(), verifiedBy: req.user.id, verifiedAt: new Date() } }, { new: true });
-  if (!merchant) throw httpError(404, 'MERCHANT_NOT_FOUND', 'Merchant was not found in your jurisdiction.');
+  if (!merchant) throw httpError(404, 'MERCHANT_NOT_FOUND', 'Merchant was not found.');
   await Batch.updateMany({ merchantId: merchant._id, status: 'active' }, { $set: { status: 'withdrawn' } });
   const pendingNgoClaims = await Claim.aggregate([{ $match: { merchantId: merchant._id, status: 'pending', isNgoClaim: true, claimantUserId: { $exists: true } } }, { $group: { _id: '$claimantUserId', count: { $sum: 1 } } }]);
   await Claim.updateMany({ merchantId: merchant._id, status: 'pending' }, { $set: { status: 'recalled' } });
@@ -323,11 +324,11 @@ async function exportMenro(req, res) {
   const ledger = await aggregateLedger(req, municipality);
   const rows = [['municipality', 'barangay', 'rescued_meals', 'food_diverted_kg', 'co2e_prevented_kg'], ...ledger.map((row) => [row.municipality, row.barangay, row.mealsSaved, Number(row.foodDivertedKg).toFixed(2), Number(row.co2PreventedKg).toFixed(2)])];
   const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
-  res.set({ 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="salbarkain-menro-impact.csv"' }).type('text/csv').send(csv);
+  res.set({ 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="salbarkain-impact-ledger.csv"' }).type('text/csv').send(csv);
 }
 
 async function inviteLguAdmin(req, res) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the Iloilo Provincial Super-Admin can invite municipal LGU officers.');
+  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can invite municipal LGU officers.');
   const { officerName, email, assignedMunicipality } = req.body || {};
   if (typeof officerName !== 'string' || officerName.trim().length < 2 || officerName.trim().length > 100) throw httpError(400, 'INVALID_NAME', 'Enter the officer or office name.');
   if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw httpError(400, 'INVALID_EMAIL', 'Enter a valid official email address.');
@@ -387,7 +388,7 @@ async function inviteLguAdmin(req, res) {
 }
 
 async function listLguAdmins(req, res) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the Iloilo Provincial Super-Admin can view municipal LGU invitations.');
+  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can view municipal LGU invitations.');
   const officers = await User.find({ role: 'admin', assignedMunicipality: { $ne: 'ALL' } })
     .select('name email municipality assignedMunicipality verificationStatus verified createdAt inviteExpires')
     .sort({ createdAt: -1 }).limit(200).lean();
@@ -395,7 +396,7 @@ async function listLguAdmins(req, res) {
 }
 
 async function renewLguInvite(req, res, sendEmail) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the Provincial Super-Admin can manage municipal LGU invitations.');
+  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can manage municipal LGU invitations.');
   const officer = await User.findOne({ _id: req.params.officerId, role: 'admin', assignedMunicipality: { $ne: 'ALL' }, verificationStatus: 'pending' }).select('+inviteTokenHash +inviteExpires');
   if (!officer) throw httpError(404, 'PENDING_OFFICER_NOT_FOUND', 'A pending municipal LGU invitation was not found.');
   const inviteToken = crypto.randomBytes(32).toString('hex');
@@ -430,7 +431,7 @@ async function createLguActivationLink(req, res) { return renewLguInvite(req, re
 async function resendLguInvite(req, res) { return renewLguInvite(req, res, true); }
 
 async function setLguOfficerStatus(req, res) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the Provincial Super-Admin can change municipal LGU access.');
+  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can change municipal LGU access.');
   const { status } = req.body || {};
   if (!['verified', 'suspended'].includes(status)) throw httpError(400, 'INVALID_OFFICER_STATUS', 'Choose active or suspended access.');
   const officer = await User.findOne({ _id: req.params.officerId, role: 'admin', assignedMunicipality: { $ne: 'ALL' } }).select('+inviteTokenHash +inviteExpires');
@@ -496,7 +497,7 @@ async function setPartnerCertification(req, res) {
   const certified = req.body?.certified;
   if (typeof certified !== 'boolean') throw httpError(400, 'INVALID_CERTIFICATION', 'Choose whether to issue or revoke the certification.');
   const user = await User.findOne({ _id: req.params.userId, role: { $in: ['merchant', 'ngo'] }, ...adminScope(req), $or: [{ verificationStatus: 'verified' }, { verified: true }] });
-  if (!user) throw httpError(404, 'PARTNER_NOT_FOUND', 'Verified partner was not found in your jurisdiction.');
+  if (!user) throw httpError(404, 'PARTNER_NOT_FOUND', 'Verified partner was not found.');
   let eligibleRescues = null;
   if (certified) {
     if (user.role === 'merchant') {
@@ -523,6 +524,44 @@ async function setPartnerCertification(req, res) {
   res.json({ success: true, data: { id: user._id.toString(), zeroWasteCertified: user.zeroWasteCertified } });
 }
 
+// Fix a partner's location when it was entered wrongly at sign-up (for example a
+// barangay saved under the wrong municipality). Verified stores cannot change
+// their own municipality, so this is the supported way to correct it. Open
+// listings and waiting reservations follow the new location; completed pickups
+// keep the location recorded when they happened.
+async function correctPartnerLocation(req, res) {
+  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'ADMIN_REQUIRED', 'Only the SalbarKain admin can correct partner locations.');
+  const { municipality, barangay, address, latitude, longitude } = req.body || {};
+  if (!isIloiloLocality(municipality)) throw httpError(400, 'INVALID_MUNICIPALITY', 'Choose a municipality or city in Iloilo.');
+  if (typeof barangay !== 'string' || barangay.trim().length < 2 || barangay.trim().length > 100) throw httpError(400, 'INVALID_BARANGAY', 'Enter the barangay name.');
+  if (address !== undefined && (typeof address !== 'string' || address.trim().length < 3 || address.trim().length > 300)) throw httpError(400, 'INVALID_ADDRESS', 'Enter a street or landmark address up to 300 characters.');
+  const hasPin = latitude !== undefined || longitude !== undefined;
+  const lat = Number(latitude); const lng = Number(longitude);
+  if (hasPin && !isWithinIloiloBounds(lat, lng)) throw httpError(400, 'INVALID_LOCATION', 'The map pin must be inside Iloilo.');
+
+  const user = await User.findOne({ _id: req.params.userId, role: { $in: ['merchant', 'ngo'] } });
+  if (!user) throw httpError(404, 'PARTNER_NOT_FOUND', 'Partner was not found.');
+  const before = { municipality: user.municipality, barangay: user.barangay, address: user.address, coordinates: user.location?.coordinates };
+  user.municipality = municipality.trim();
+  user.barangay = barangay.trim();
+  if (address !== undefined) user.address = address.trim();
+  if (hasPin) user.location = { type: 'Point', coordinates: [lng, lat] };
+  await user.save();
+  if (user.role === 'merchant') {
+    await Promise.all([
+      Batch.updateMany({ merchantId: user._id, status: 'active' }, { $set: { municipality: user.municipality, barangay: user.barangay, address: user.address } }),
+      Claim.updateMany({ merchantId: user._id, status: 'pending' }, { $set: { municipality: user.municipality, barangay: user.barangay } }),
+    ]);
+  }
+  invalidateBatchCache();
+  await recordAdminAction(req, {
+    action: 'partner_location_corrected', targetType: 'user', target: user._id,
+    targetLabel: user.storeName || user.organizationName || user.name, targetMunicipality: user.municipality,
+    details: { before, after: { municipality: user.municipality, barangay: user.barangay, address: user.address, coordinates: user.location?.coordinates } },
+  });
+  res.json({ success: true, data: { applicant: adminSafeUser(user) } });
+}
+
 // Admin decision history. The Provincial Super-Admin sees every entry; a
 // municipal officer sees entries made in, or about partners in, their municipality.
 async function listAdminAuditLog(req, res) {
@@ -539,4 +578,4 @@ async function listAdminAuditLog(req, res) {
   })) } });
 }
 
-module.exports = { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog };
+module.exports = { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };

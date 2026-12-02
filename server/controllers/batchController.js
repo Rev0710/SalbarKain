@@ -9,6 +9,26 @@ const { hashIdentifier } = require('../utils/authAudit');
 const ReportReporter = require('../models/ReportReporter');
 const Claim = require('../models/Claim');
 const mongoose = require('mongoose');
+const { nextOccurrence, isOpenNow } = require('../utils/storeHours');
+
+const MAX_LISTING_MS = 24 * 60 * 60 * 1000;
+// How long a direct donation is held for the chosen NGO before any verified NGO can claim it.
+const DONATION_RESERVATION_MS = 30 * 60 * 1000;
+const MIN_DONATION_WINDOW_MS = 10 * 60 * 1000;
+
+function formatManilaTime(date) {
+  return new Date(date).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' });
+}
+
+async function findVerifiedNgo(ngoId) {
+  if (typeof ngoId !== 'string' || !mongoose.isValidObjectId(ngoId)) return null;
+  return User.findOne({ _id: ngoId, role: 'ngo', $or: [{ verificationStatus: 'verified' }, { verified: true }], verificationStatus: { $nin: ['suspended', 'rejected'] } })
+    .select('_id organizationName name').lean();
+}
+
+function donationReservation(expiresAt, now = new Date()) {
+  return new Date(Math.min(now.getTime() + DONATION_RESERVATION_MS, new Date(expiresAt).getTime()));
+}
 
 function normalizeDemoPhotoUrl(photoUrl) {
   if (typeof photoUrl !== 'string') return photoUrl;
@@ -103,6 +123,28 @@ async function createBatch(req, res) {
   const input = parseBatchBody(req.body);
   const ngoPriorityEnabled = input.ngoPriorityEnabled;
   delete input.ngoPriorityEnabled;
+  const now = new Date();
+
+  // A listing cannot stay open past the store's closing time or longer than a day.
+  const storeHours = await User.findById(req.user.id).select('defaultClosingTime').lean();
+  const closing = nextOccurrence(storeHours?.defaultClosingTime || '', now);
+  if (input.expiresAt.getTime() > now.getTime() + MAX_LISTING_MS) {
+    throw httpError(400, 'CUTOFF_TOO_LATE', 'Pickup cutoff must be within the next 24 hours.');
+  }
+  if (closing && input.expiresAt.getTime() > closing.getTime()) {
+    throw httpError(400, 'CUTOFF_AFTER_CLOSING', `Pickup cutoff must be at or before your closing time (${formatManilaTime(closing)}). If you are open later today, update your closing time in Store Profile.`);
+  }
+
+  // Optional direct donation to one verified NGO.
+  let donationTarget = null;
+  if (req.body?.donateToNgoId !== undefined && req.body.donateToNgoId !== '') {
+    donationTarget = await findVerifiedNgo(req.body.donateToNgoId);
+    if (!donationTarget) throw httpError(404, 'NGO_NOT_FOUND', 'Choose a verified NGO partner to receive this donation.');
+    if (input.expiresAt.getTime() - now.getTime() < MIN_DONATION_WINDOW_MS) {
+      throw httpError(400, 'DONATION_WINDOW_TOO_SHORT', 'Leave at least 10 minutes before the cutoff so the NGO can arrange a pickup.');
+    }
+    Object.assign(input, { isDonationOnly: true, price: 0, isFlashDropEnabled: false, isMagicBayong: false });
+  }
   let restockSource;
   if (!req.file && (restockBatchId || existingPhotoUrl)) {
     const sourceFilter = { merchantId: req.user.id };
@@ -119,6 +161,7 @@ async function createBatch(req, res) {
     const batch = await Batch.create({
       ...input,
       ngoPriorityUntil: ngoPriorityEnabled && !input.isDonationOnly ? new Date(Date.now() + 15 * 60 * 1000) : null,
+      ...(donationTarget ? { reservedForNgoId: donationTarget._id, reservedUntil: donationReservation(input.expiresAt, now), donatedAt: now } : {}),
       merchantId: req.user.id,
       municipality: req.user.municipality && !/^unspecified$/i.test(req.user.municipality) ? req.user.municipality : 'Iloilo City',
       barangay: req.user.barangay && !/^unspecified$/i.test(req.user.barangay) ? req.user.barangay : 'General Area',
@@ -145,6 +188,8 @@ async function createBatch(req, res) {
           consumeWithin: batch.consumeWithin,
           allergens: batch.allergens,
           ngoPriorityUntil: batch.ngoPriorityUntil,
+          reservedForNgo: donationTarget ? { _id: String(donationTarget._id), organizationName: donationTarget.organizationName || donationTarget.name } : null,
+          reservedUntil: batch.reservedUntil,
         },
       },
     });
@@ -215,7 +260,9 @@ async function listBatches(req, res) {
     }
 
     batches = await Batch.find(filter)
-      .populate('merchantId', 'storeName category address barangay municipality location verified verificationStatus storefrontPhotoUrl contactNumber pickupInstructions averageRating totalReviews')
+      .populate('merchantId', 'storeName category address barangay municipality location verified verificationStatus storefrontPhotoUrl contactNumber pickupInstructions averageRating totalReviews defaultClosingTime defaultOpeningTime')
+      .populate('reservedForNgoId', 'organizationName')
+      .select('-reportNotes')
       .sort({ expiresAt: 1 })
       .limit(hasLat ? 1000 : pageSize)
       .lean();
@@ -253,7 +300,7 @@ async function listVerifiedPartners(_req, res) {
       role: 'merchant',
       $or: [{ verificationStatus: 'verified' }, { verified: true }],
     })
-      .select('_id storeName category address barangay municipality location storefrontPhotoUrl averageRating totalReviews')
+      .select('_id storeName category address barangay municipality location storefrontPhotoUrl averageRating totalReviews defaultClosingTime defaultOpeningTime')
       .sort({ municipality: 1, barangay: 1, storeName: 1 })
       .lean();
 
@@ -295,6 +342,9 @@ async function listVerifiedPartners(_req, res) {
         activeBatchCount: summary?.activeBatchCount || 0,
         activePackCount: summary?.activePackCount || 0,
         closesAt: summary?.closesAt || null,
+        closingTime: store.defaultClosingTime || '',
+        openingTime: store.defaultOpeningTime || '',
+        openNow: isOpenNow(store.defaultOpeningTime, store.defaultClosingTime),
       };
     });
     batchCache.set(cacheKey, partners);
@@ -304,6 +354,7 @@ async function listVerifiedPartners(_req, res) {
 
 async function listMyBatches(req, res) {
   const batches = (await Batch.find({ merchantId: req.user.id })
+    .populate('reservedForNgoId', 'organizationName')
     .sort({ createdAt: -1 })
     .lean()).map((batch) => ({ ...batch, photoUrl: normalizeDemoPhotoUrl(batch.photoUrl) }));
   res.status(200).json({ success: true, data: { batches } });
@@ -406,4 +457,46 @@ async function reportBatch(req, res) {
   res.status(200).json({ success: true, data: { reportCount: batch.reportCount, spoilageReportCount: batch.spoilageReportCount, verifiedSpoilageFlags: batch.verifiedSpoilageFlags, reason, verifiedClaimer: Boolean(verifiedClaimer), hidden: batch.status === 'flagged' } });
 }
 
-module.exports = { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch };
+// A store gives the remaining packs of a live batch to one verified NGO. The
+// batch becomes a free donation held for that NGO; the NGO still claims it and
+// shows its pickup pass at the counter, so the handoff stays verified.
+async function donateBatch(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
+  const ngo = await findVerifiedNgo(req.body?.ngoId);
+  if (!ngo) throw httpError(404, 'NGO_NOT_FOUND', 'Choose a verified NGO partner to receive this donation.');
+  const now = new Date();
+  const batch = await Batch.findOne({ _id: req.params.id, merchantId: req.user.id });
+  if (!batch) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found in your store.');
+  if (batch.status !== 'active' || batch.remainingQty < 1) throw httpError(409, 'BATCH_NOT_DONATABLE', 'Only a live batch with packs remaining can be donated.');
+  const cutoff = Math.min(batch.expiresAt.getTime(), (batch.safeUntil || batch.expiresAt).getTime());
+  if (cutoff - now.getTime() < MIN_DONATION_WINDOW_MS) {
+    throw httpError(409, 'DONATION_WINDOW_TOO_SHORT', 'This batch closes in less than 10 minutes, too soon for an NGO pickup.');
+  }
+  Object.assign(batch, {
+    isDonationOnly: true, price: 0, isFlashDropEnabled: false, isMagicBayong: false, ngoPriorityUntil: null,
+    reservedForNgoId: ngo._id, reservedUntil: donationReservation(new Date(cutoff), now), donatedAt: now,
+  });
+  await batch.save();
+  invalidateBatchCache();
+  res.json({ success: true, data: { batch: {
+    id: String(batch._id), remainingQty: batch.remainingQty, isDonationOnly: true,
+    reservedForNgo: { _id: String(ngo._id), organizationName: ngo.organizationName || ngo.name },
+    reservedUntil: batch.reservedUntil,
+  } } });
+}
+
+// The chosen NGO cannot collect: release the hold so any verified NGO can claim it.
+async function declineDonation(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
+  const now = new Date();
+  const batch = await Batch.findOneAndUpdate(
+    { _id: req.params.id, reservedForNgoId: req.user.id, reservedUntil: { $gt: now } },
+    { $set: { reservedUntil: now } },
+    { new: true },
+  ).select('_id reservedUntil');
+  if (!batch) throw httpError(404, 'DONATION_OFFER_NOT_FOUND', 'This donation is no longer reserved for your organization.');
+  invalidateBatchCache();
+  res.json({ success: true, data: { batch: { id: String(batch._id), reservedUntil: batch.reservedUntil } } });
+}
+
+module.exports = { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation };

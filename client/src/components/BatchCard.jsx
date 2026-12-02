@@ -32,7 +32,7 @@ export default function BatchCard({ batch, isNgo, distanceLabel = '', onClaim, o
         <span>· {merchantLocation}</span>
         {distanceLabel && <span className="batch-distance">· {distanceLabel}</span>}
       </p></div>
-      {Number(batch.verifiedSpoilageFlags) === 1 && <p className="verified-spoilage-warning" role="status">⚠ 1 Verified Spoilage Report · LGU Reviewing</p>}
+      {Number(batch.verifiedSpoilageFlags) === 1 && <p className="verified-spoilage-warning" role="status">⚠ 1 Verified Spoilage Report · Under admin review</p>}
       <div className="batch-bottom"><div className="batch-price">{free || (flashActive && isNgo) ? <span className="free-badge">Free for NGOs</span> : <>{flashActive && <span className="flash-badge">Flash Drop · 50% off</span>}{batch.originalPrice != null && <del className="text-muted mr-1">₱{Number(batch.originalPrice).toFixed(2)}</del>}₱{shownPrice.toFixed(2)}</>}{ngoPriorityLocked && <span className="ngo-priority-badge">NGO priority until {new Date(batch.ngoPriorityUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}<span className={`batch-stock ${remaining <= 2 ? 'low-stock' : ''}`}>{remaining} of {total} remaining</span></div><div className="urgency-action"><span className="countdown" aria-label={`${time} until pickup cutoff`}>{time}</span><button className="claim-button" disabled={disabled || remaining === 0 || ngoPriorityLocked} onClick={() => onClaim(batch)}>{disabled || remaining === 0 ? 'Closed' : ngoPriorityLocked ? 'Reserved for NGOs' : free && !isNgo ? 'NGO sign-in' : 'View & Claim'}</button></div></div>
       <button className="report-link" onClick={() => onReport(batch)} aria-label={`Report ${batch.itemName}`} title="Report this listing">⚑</button>
     </div>

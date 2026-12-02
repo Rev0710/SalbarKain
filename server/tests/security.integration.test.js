@@ -6,15 +6,21 @@ const testUri = process.env.TEST_MONGODB_URI;
 if (!testUri) {
   test('security integration scenarios require TEST_MONGODB_URI', { skip: 'Set TEST_MONGODB_URI to a dedicated MongoDB database whose name includes test.' }, () => {});
 } else {
-  const databaseName = new URL(testUri).pathname.slice(1).split('?')[0];
+  // Atlas "standard" strings list several hosts (host1,host2,host3), which the
+  // WHATWG URL parser rejects, so read the database name after the host list.
+  const hostsAndPath = testUri.slice(testUri.lastIndexOf('@') + 1);
+  const pathStart = hostsAndPath.indexOf('/');
+  const databaseName = pathStart === -1 ? '' : decodeURIComponent(hostsAndPath.slice(pathStart + 1).split('?')[0]);
   if (!/(?:^|[_-])test(?:[_-]|$)/i.test(databaseName)) {
-    throw new Error('Refusing to run destructive integration scenarios: TEST_MONGODB_URI database name must include "test".');
+    throw new Error(`Refusing to run destructive integration scenarios: TEST_MONGODB_URI must name a database that includes "test" (found "${databaseName || 'none'}"). Add one before the "?", e.g. .../salbar_kain_test?ssl=true...`);
   }
 
   process.env.MONGODB_URI = testUri;
   process.env.TRUST_PROXY = '1';
   process.env.AUTH_RATE_LIMIT = '10';
   process.env.CLAIM_RATE_LIMIT = '5';
+  // Keep the dormant LGU officer routes mounted so their security logging stays covered.
+  process.env.ENABLE_LGU_OFFICERS = 'true';
   process.env.JWT_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
   process.env.AUTH_LOG_HMAC_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
 
@@ -344,6 +350,83 @@ if (!testUri) {
         const activation = await requestJson('/api/auth/activate-lgu', { method: 'POST', ip: '203.0.113.91', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: inviteToken, password: 'Integration-Officer-Password-1' }) });
         assert.equal(activation.status, 200);
         assert.ok(await AuthLog.findOne({ event: 'lgu_admin_activated', userId: officer._id }), 'activations must not be silently dropped from the log');
+      });
+
+      await t.test('stores can donate remaining packs directly to one verified NGO', async () => {
+        const merchant = await createMerchant('direct-donation');
+        const makeNgo = async (tag) => {
+          const ngo = await User.create({ role: 'ngo', name: `Donation NGO ${tag}`, email: `donation-ngo-${tag}-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, organizationName: `Donation Pantry ${tag}`, address: 'Integration NGO location, Iloilo City', location: { type: 'Point', coordinates: [122.56, 10.72] }, verified: true, verificationStatus: 'verified' });
+          createdUserIds.push(ngo._id);
+          return { user: ngo, token: signAccessToken(ngo) };
+        };
+        const chosen = await makeNgo('chosen'); const other = await makeNgo('other');
+        const directory = await requestJson('/api/merchants/ngos', { headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.100' });
+        assert.equal(directory.status, 200);
+        assert.ok(directory.body.data.ngos.some((ngo) => ngo.id === String(chosen.user._id)));
+
+        const batch = await createBatch(merchant.user, 'donate remaining', 6);
+        const donate = await requestJson(`/api/batches/${batch._id}/donate`, { method: 'POST', ip: '203.0.113.100', headers: { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ngoId: String(chosen.user._id) }) });
+        assert.equal(donate.status, 200);
+        const donated = await Batch.findById(batch._id).lean();
+        assert.equal(donated.isDonationOnly, true);
+        assert.equal(donated.price, 0);
+        assert.equal(String(donated.reservedForNgoId), String(chosen.user._id));
+
+        const ngoClaim = (ngo, ip) => requestJson('/api/claims', { method: 'POST', ip, headers: { authorization: `Bearer ${ngo.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 2, buyerName: 'Pantry volunteer', phone: '09175550000', deviceToken: `ngo-device-${Date.now()}-${ip}`, safetyAcknowledged: true }) });
+        const otherNgo = await ngoClaim(other, '203.0.113.101');
+        assert.equal(otherNgo.status, 403);
+        assert.equal(otherNgo.body.code, 'RESERVED_FOR_NGO');
+        const guest = await guestClaim(batch._id, 400, '203.0.113.102');
+        assert.equal(guest.status, 403);
+        const chosenNgo = await ngoClaim(chosen, '203.0.113.103');
+        assert.equal(chosenNgo.status, 201);
+        assert.equal(chosenNgo.body.data.claim.totalPrice, 0);
+
+        const second = await createBatch(merchant.user, 'declined donation', 4);
+        await requestJson(`/api/batches/${second._id}/donate`, { method: 'POST', ip: '203.0.113.100', headers: { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ngoId: String(chosen.user._id) }) });
+        const decline = await requestJson(`/api/batches/${second._id}/decline-donation`, { method: 'POST', ip: '203.0.113.103', headers: { authorization: `Bearer ${chosen.token}` } });
+        assert.equal(decline.status, 200);
+        const afterDecline = await requestJson('/api/claims', { method: 'POST', ip: '203.0.113.104', headers: { authorization: `Bearer ${other.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ batchId: second._id.toString(), qty: 1, buyerName: 'Other pantry', phone: '09175550001', deviceToken: `ngo-device-other-${Date.now()}`, safetyAcknowledged: true }) });
+        assert.equal(afterDecline.status, 201, 'a declined donation opens to every verified NGO');
+      });
+
+      await t.test('pickup cutoffs cannot run past the store closing time', async () => {
+        const merchant = await createMerchant('closing');
+        const manila = (offsetMinutes) => { const d = new Date(Date.now() + offsetMinutes * 60000 + 8 * 3600000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+        await User.updateOne({ _id: merchant.user._id }, { $set: { defaultClosingTime: manila(60), defaultOpeningTime: manila(-120) } });
+        const post = (expiresInMinutes) => {
+          const form = new FormData();
+          const fields = { itemName: 'Closing test bread', quantity: '3', price: '10', expiresAt: new Date(Date.now() + expiresInMinutes * 60000).toISOString(), safeUntil: new Date(Date.now() + (expiresInMinutes + 60) * 60000).toISOString(), storageType: 'room_temp_baked', consumeWithin: 'tonight', allergens: JSON.stringify(['None / Allergen-Free']), freshnessAttested: 'true' };
+          for (const [key, value] of Object.entries(fields)) form.append(key, value);
+          return fetch(`${base}/api/batches`, { method: 'POST', headers: { authorization: `Bearer ${merchant.token}`, ...ipHeader('203.0.113.110') }, body: form }).then(async (response) => ({ status: response.status, body: await response.json() }));
+        };
+        const tooLate = await post(180);
+        assert.equal(tooLate.status, 400);
+        assert.equal(tooLate.body.code, 'CUTOFF_AFTER_CLOSING');
+        const inTime = await post(40);
+        assert.equal(inTime.status, 201);
+        createdBatchIds.push(inTime.body.data.batch.id);
+        const partners = await requestJson('/api/batches/partners', { ip: '203.0.113.111' });
+        const store = partners.body.data.partners.find((partner) => String(partner._id) === String(merchant.user._id));
+        assert.equal(store.openNow, true);
+        assert.equal(store.closingTime, manila(60));
+      });
+
+      await t.test('sign-up requires a real Iloilo municipality and admins can correct a partner location', async () => {
+        const badTown = await requestJson('/api/auth/register', { method: 'POST', ip: '203.0.113.120', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role: 'merchant', name: 'Town Test', email: `town-${Date.now()}@test.invalid`, password: 'Integration-Password-1', address: 'Somewhere in Iloilo', barangay: 'Igtuble', municipality: 'Atlantis', location: { type: 'Point', coordinates: [122.43, 10.78] }, storeName: 'Town Test Store', category: 'bakery' }) });
+        assert.equal(badTown.status, 400);
+        assert.equal(badTown.body.code, 'INVALID_MUNICIPALITY');
+
+        const admin = await User.create({ role: 'admin', name: 'Integration Location Admin', email: `loc-admin-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Admin office, Iloilo', location: { type: 'Point', coordinates: [122.56, 10.72] }, assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(admin._id);
+        const merchant = await createMerchant('wrong-town');
+        await User.updateOne({ _id: merchant.user._id }, { $set: { barangay: 'Igtuble Tubungan', municipality: 'Iloilo City' } });
+        const fix = await requestJson(`/api/admin/partners/${merchant.user._id}/location`, { method: 'PATCH', ip: '203.0.113.121', headers: { authorization: `Bearer ${signAccessToken(admin)}`, 'content-type': 'application/json' }, body: JSON.stringify({ municipality: 'Tubungan', barangay: 'Igtuble', address: 'Igtuble, Tubungan, Iloilo' }) });
+        assert.equal(fix.status, 200);
+        const fixed = await User.findById(merchant.user._id).lean();
+        assert.equal(fixed.municipality, 'Tubungan');
+        assert.equal(fixed.barangay, 'Igtuble');
+        assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_location_corrected', targetId: merchant.user._id }));
       });
     } finally {
       await AdminAuditLog.deleteMany({ actorId: { $in: createdUserIds } });

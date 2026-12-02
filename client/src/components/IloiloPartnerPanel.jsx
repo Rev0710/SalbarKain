@@ -46,6 +46,8 @@ function fromBatches(batches) {
       municipality: merchant.municipality || '',
       location: merchant.location,
       storefrontPhotoUrl: merchant.storefrontPhotoUrl || '',
+      closingTime: merchant.defaultClosingTime || '',
+      openingTime: merchant.defaultOpeningTime || '',
       verificationStatus: 'verified',
       activeBatchCount: 0,
       activePackCount: 0,
@@ -57,6 +59,22 @@ function fromBatches(batches) {
     stores.set(id, current);
   }
   return [...stores.values()];
+}
+
+// "20:30" -> "8:30 PM" (store hours are saved in Philippine time).
+function formatClock(value) {
+  if (typeof value !== 'string' || !/^\d{2}:\d{2}$/.test(value)) return '';
+  const [hours, minutes] = value.split(':').map(Number);
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+// What a buyer should know about a store with nothing posted right now.
+function idleStatus(store) {
+  const closes = formatClock(store.closingTime);
+  const opens = formatClock(store.openingTime);
+  if (store.openNow === true) return closes ? `Open now · closes ${closes} · No food posted yet` : 'Open now · No food posted yet';
+  if (store.openNow === false) return opens ? `Closed · opens ${opens}` : 'Closed now';
+  return closes ? `No food posted right now · usually closes ${closes}` : 'No food posted right now';
 }
 
 function formatTime(value) {
@@ -92,17 +110,17 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
     return matching.map(store => ({ ...store, distanceKm: distanceKmFromGeoJson(userCoords, store.location) }))
       .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
   }, [directory, selectedMunicipality, userCoords, distanceKmFromGeoJson]);
+  const storesIn = municipality => directory.filter(store => municipality === 'All Iloilo' || canonicalMunicipality(store.municipality) === municipality).length;
   const activeBatchesIn = municipality => {
     const batches = Array.isArray(fallbackBatches) ? fallbackBatches : [];
     return batches.filter(batch => municipality === 'All Iloilo' || canonicalMunicipality(batch?.merchantId?.municipality) === municipality).length;
   };
-  const hasVerifiedPartner = municipality => municipality !== 'All Iloilo' && directory.some(store => canonicalMunicipality(store.municipality) === municipality && (store.verificationStatus === 'verified' || store.verified === true));
   return <aside className="partner-hub-shell" aria-label="Iloilo surplus hubs and pickup radar">
     <div className="partner-hub-header">
       <div><p className="eyebrow">Iloilo surplus hubs</p><h2>Partner storefronts &amp; barangay radar</h2><p className="partner-hub-subtitle">Verified food partners across Iloilo City and nearby municipalities.</p></div>
     </div>
     <div className="partner-municipality-row" role="group" aria-label="Filter partners by municipality">
-      {municipalities.map((town) => <button key={town} type="button" className={`partner-municipality-pill ${selectedMunicipality === town ? 'active' : ''}`} aria-pressed={selectedMunicipality === town} aria-label={`${town}, ${activeBatchesIn(town)} active batches${hasVerifiedPartner(town) ? ', verified partner' : ''}`} onClick={() => onMunicipalityChange(town)}>{town}{hasVerifiedPartner(town) && <i className="partner-municipality-dot" aria-label="Verified partner available" title="Verified partner available" />}<span>{activeBatchesIn(town)}</span></button>)}
+      {municipalities.map((town) => <button key={town} type="button" className={`partner-municipality-pill ${selectedMunicipality === town ? 'active' : ''}`} aria-pressed={selectedMunicipality === town} aria-label={`${town}, ${storesIn(town)} verified ${storesIn(town) === 1 ? 'store' : 'stores'}, ${activeBatchesIn(town)} with food posted now`} title={`${storesIn(town)} ${storesIn(town) === 1 ? 'store' : 'stores'} · ${activeBatchesIn(town)} live ${activeBatchesIn(town) === 1 ? 'listing' : 'listings'}`} onClick={() => onMunicipalityChange(town)}>{town}{activeBatchesIn(town) > 0 && <i className="partner-municipality-dot" aria-hidden="true" />}<span>{storesIn(town)}</span></button>)}
     </div>
     <div className="partner-radar-list" aria-live="polite">
       {loading && <p className="partner-radar-note" role="status">Loading verified food partners…</p>}
@@ -118,13 +136,13 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
             <div className="partner-store-name-line">{safeImageUrl(store.storefrontPhotoUrl) && <img className="partner-store-avatar" src={safeImageUrl(store.storefrontPhotoUrl)} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling.hidden = false; }} />}<span className="partner-store-avatar partner-store-avatar-fallback" aria-hidden="true" hidden={Boolean(safeImageUrl(store.storefrontPhotoUrl))}>{(store.storeName || 'S').trim().charAt(0).toUpperCase()}</span><h3 title={store.storeName}>{store.storeName || 'Verified food partner'}</h3><span className="partner-verified" title="KYB verified">✓ Verified</span></div>
             <p className="partner-store-location">{partnerLocation(store)}{Number.isFinite(store.distanceKm) && <span className="partner-distance"> · {formatDistance(store.distanceKm)}</span>}</p>
             <p className={`partner-store-status ${urgent ? 'urgent' : activeBatchCount ? 'available' : 'upcoming'}`}>
-              {activeBatchCount > 0 ? `${activePacks} ${activePacks === 1 ? 'pack' : 'packs'} active · Closes ${formatTime(store.closesAt) || 'soon'}` : 'Next drop window · 7:00–9:00 PM'}
+              {activeBatchCount > 0 ? `${activePacks} ${activePacks === 1 ? 'pack' : 'packs'} active · Pickup until ${formatTime(store.closesAt) || 'soon'}` : idleStatus(store)}
             </p>
           </div>
           <button type="button" className="partner-navigate" onClick={() => onNavigate?.(store)} aria-label={`Show ${store.storeName || 'partner store'} on the Iloilo map`}>Show on map <span aria-hidden="true">⌖</span></button>
         </article>;
       })}
-      {!loading && !error && <p className="partner-radar-footnote">Evening drop times are a guide. Check a batch’s pickup cutoff before travelling.</p>}
+      {!loading && !error && <p className="partner-radar-footnote">Numbers show verified stores in each area; a green dot means food is posted there now. Store hours are set by each store, so check a batch’s pickup cutoff before travelling.</p>}
     </div>
   </aside>;
 }

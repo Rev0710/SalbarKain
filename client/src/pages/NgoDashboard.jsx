@@ -14,6 +14,7 @@ const PASS_KEY = 'salbarkain_ngo_active_claims';
 const FINAL_PASS_STATES = new Set(['completed', 'expired', 'recalled', 'cancelled']);
 const RELIEF_FILTERS = [
   ['all', 'All relief batches'],
+  ['offers', 'Donated to you'],
   ['priority', '15-min NGO priority'],
   ['donation', 'Free bulk donations (₱0)'],
 ];
@@ -69,6 +70,16 @@ function downloadHungerHeroCertificate(organizationName, completedPacks) {
   pdf.setFont('helvetica', 'normal'); pdf.setFontSize(13); pdf.text(`for completing the rescue of ${completedPacks} food packs for community relief.`, width / 2, 111, { align: 'center' });
   pdf.setTextColor(71, 85, 105); pdf.setFontSize(10); pdf.text(`${(completedPacks * 0.5).toFixed(1)} kg food diverted · ${(completedPacks * 1.25).toFixed(1)} kg CO₂e prevented`, width / 2, 128, { align: 'center' });
   pdf.save('salbarkain-community-hunger-hero.pdf');
+}
+
+// A store can donate a batch directly to one NGO; it is held for that NGO
+// until reservedUntil, then opens to every verified NGO.
+function reservationFor(batch, sessionId, now) {
+  const until = batch?.reservedUntil ? new Date(batch.reservedUntil).getTime() : 0;
+  const ngo = batch?.reservedForNgoId;
+  if (!ngo || !until || until <= now) return null;
+  const ngoId = String(ngo._id || ngo);
+  return { mine: Boolean(sessionId) && ngoId === String(sessionId), name: ngo.organizationName || 'another NGO', until };
 }
 
 function directionsFor(pass) {
@@ -162,11 +173,25 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     return () => { alive = false; window.clearInterval(timer); };
   }, [passes, handlePassStatus]);
 
+  const sessionId = session?.id || session?._id;
   const visibleBatches = useMemo(() => batches.filter(batch => {
+    if (feedFilter === 'offers') return reservationFor(batch, sessionId, clock)?.mine;
     if (feedFilter === 'donation') return batch.isDonationOnly;
     if (feedFilter === 'priority') return batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > clock;
     return true;
-  }), [batches, feedFilter, clock]);
+  }).sort((a, b) => Number(Boolean(reservationFor(b, sessionId, clock)?.mine)) - Number(Boolean(reservationFor(a, sessionId, clock)?.mine))), [batches, feedFilter, clock, sessionId]);
+  const offersForMe = useMemo(() => batches.filter(batch => reservationFor(batch, sessionId, clock)?.mine).length, [batches, sessionId, clock]);
+  const [decliningId, setDecliningId] = useState('');
+
+  async function declineDonation(batch) {
+    setDecliningId(batch._id);
+    try {
+      await api.post(`/batches/${encodeURIComponent(batch._id)}/decline-donation`);
+      onNotice?.('Donation declined. It is now open to other verified NGOs.');
+      await reload({ silent: true });
+    } catch (err) { onNotice?.(err.response?.data?.message || 'This donation could not be declined.'); }
+    finally { setDecliningId(''); }
+  }
 
   function quantityFor(batch) {
     return Math.max(1, Math.min(Number(batch.remainingQty) || 1, Number(quantities[batch._id]) || 1));
@@ -183,8 +208,8 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
 
   if (!verified) {
     return <main className="dashboard-shell ngo-dashboard">
-      <header className="ngo-identity-card"><div className="ngo-identity-main"><StoreAvatar src={session?.storefrontPhotoUrl} name={organizationName} className="ngo-identity-avatar" /><div><p className="ngo-context-label">Relief partner workspace</p><h1>{organizationName}</h1><p className="ngo-location">{organizationLocation(session)}</p></div></div><span className="ngo-status-pill ngo-status-pill--pending">{session?.verificationStatus === 'rejected' ? 'Verification needs attention' : 'Pending LGU review'}</span></header>
-      <section className="ngo-pending-panel"><div><p className="ngo-context-label">Partner accreditation</p><h2>Your organization is awaiting verification</h2><p>Your organization can browse the marketplace. Free donations and priority claims are enabled after the LGU review is complete.</p></div><VerificationUploadPanel /></section>
+      <header className="ngo-identity-card"><div className="ngo-identity-main"><StoreAvatar src={session?.storefrontPhotoUrl} name={organizationName} className="ngo-identity-avatar" /><div><p className="ngo-context-label">Relief partner workspace</p><h1>{organizationName}</h1><p className="ngo-location">{organizationLocation(session)}</p></div></div><span className="ngo-status-pill ngo-status-pill--pending">{session?.verificationStatus === 'rejected' ? 'Verification needs attention' : 'Pending admin review'}</span></header>
+      <section className="ngo-pending-panel"><div><p className="ngo-context-label">Partner accreditation</p><h2>Your organization is awaiting verification</h2><p>Your organization can browse the marketplace. Free donations and priority claims are enabled after the admin review is complete.</p></div><VerificationUploadPanel /></section>
       <WorkspaceMap role="ngo" />
     </main>;
   }
@@ -221,21 +246,24 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     </section>}
 
     <section className="ngo-feed-section" aria-labelledby="ngo-feed-title">
-      <div className="ngo-feed-heading"><div><p className="ngo-context-label">Near closing time</p><h2 id="ngo-feed-title">Donation &amp; 15-minute priority rescue feed</h2><p>Reserve available food for your pantry, shelter, or community kitchen.</p></div><button type="button" className="ngo-refresh-button" onClick={() => void reload()} disabled={refreshing} aria-label="Refresh relief feed"><span className={refreshing ? 'is-spinning' : ''} aria-hidden="true">↻</span><span>{refreshing ? 'Refreshing' : 'Refresh'}</span></button></div>
-      <div className="ngo-feed-toolbar" role="group" aria-label="Filter relief batches">{RELIEF_FILTERS.map(([value, label]) => <button key={value} type="button" className={`ngo-filter-pill ${feedFilter === value ? 'is-active' : ''}`} aria-pressed={feedFilter === value} onClick={() => setFeedFilter(value)}>{label}{value === 'all' && <span>{batches.length}</span>}</button>)}</div>
+      <div className="ngo-feed-heading"><div><p className="ngo-context-label">Near closing time</p><h2 id="ngo-feed-title">Donation &amp; 15-minute priority rescue feed</h2><p>Reserve available food for your pantry, shelter, or community kitchen.</p>{offersForMe > 0 && <p className="ngo-offer-banner" role="status"><strong>{offersForMe} {offersForMe === 1 ? 'donation is' : 'donations are'} being held for you.</strong> Claim to get a pickup pass, or decline so other NGOs can collect.</p>}</div><button type="button" className="ngo-refresh-button" onClick={() => void reload()} disabled={refreshing} aria-label="Refresh relief feed"><span className={refreshing ? 'is-spinning' : ''} aria-hidden="true">↻</span><span>{refreshing ? 'Refreshing' : 'Refresh'}</span></button></div>
+      <div className="ngo-feed-toolbar" role="group" aria-label="Filter relief batches">{RELIEF_FILTERS.map(([value, label]) => <button key={value} type="button" className={`ngo-filter-pill ${feedFilter === value ? 'is-active' : ''}`} aria-pressed={feedFilter === value} onClick={() => setFeedFilter(value)}>{label}{value === 'all' && <span>{batches.length}</span>}{value === 'offers' && offersForMe > 0 && <span>{offersForMe}</span>}</button>)}</div>
       {loading ? <div className="ngo-feed-grid"><InventorySkeletons count={3} /></div> : error ? <div className="ngo-feed-error" role="alert"><span>{error}</span><button type="button" className="ngo-outline-button" onClick={() => void reload()}>Try again</button></div> : visibleBatches.length === 0 ? <section className="ngo-empty-state"><span className="ngo-empty-mark" aria-hidden="true">✓</span><h3>All clear — waiting for evening store drops</h3><p>Iloilo bakeries and kitchens typically release bulk donations between <strong>7:00 PM and 9:00 PM</strong>. New verified relief batches will appear here as partners post.</p><div className="ngo-empty-actions"><button type="button" className="ngo-outline-button" onClick={onBrowse}>Browse public marketplace</button><button type="button" className="ngo-primary-button" onClick={() => void reload()} disabled={refreshing}>{refreshing ? 'Refreshing feed…' : 'Refresh feed'}</button></div></section> : <div className="ngo-feed-grid">{visibleBatches.map(batch => {
         const priorityActive = batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > clock;
+        const held = reservationFor(batch, sessionId, clock);
+        const heldUntil = held ? new Date(held.until).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
         const unitPrice = getEffectiveUnitPrice(batch, clock, { verifiedNgo: true });
         const itemTitle = batch.isMagicBayong ? 'Surprise Magic Bayong' : batch.itemName;
         return <article key={batch._id} className="ngo-batch-card">
           <BatchPhoto batch={batch} />
           <div className="ngo-batch-card-body">
             <div className="ngo-batch-partner"><StoreAvatar src={batch.merchantId?.storefrontPhotoUrl} name={batch.merchantId?.storeName} className="ngo-batch-avatar" /><div><strong>{batch.merchantId?.storeName || 'Verified food partner'}</strong><span>{organizationLocation(batch.merchantId).replace(/, Iloilo$/, '')}</span></div></div>
-            <div className="ngo-batch-title-row"><h3>{itemTitle}</h3>{priorityActive && <span className="ngo-priority-badge">NGO priority window</span>}</div>
+            <div className="ngo-batch-title-row"><h3>{itemTitle}</h3>{priorityActive && <span className="ngo-priority-badge">NGO priority window</span>}{held?.mine && <span className="ngo-priority-badge ngo-offer-badge">Donated to you · held until {heldUntil}</span>}{held && !held.mine && <span className="ngo-priority-badge ngo-held-badge">Held for {held.name} until {heldUntil}</span>}</div>
             <div className="ngo-batch-stock-line"><span>{batch.remainingQty} portions available</span><strong>{batch.isDonationOnly || unitPrice === 0 ? 'Free' : `₱${unitPrice.toFixed(2)} / pack`}</strong></div>
             <div className="ngo-batch-safety"><div className="ngo-safety-label">Allergen information</div><div className="ngo-allergen-list">{(batch.allergens?.length ? batch.allergens : ['Details unavailable']).map(allergen => <span key={allergen}>{allergen}</span>)}</div><div className="ngo-batch-tags"><span>{batch.storageType === 'room_temp_baked' ? 'Room temp · baked goods' : 'Refrigerated · cooked meal'}</span><span>Consume within {String(batch.consumeWithin || 'check label').replaceAll('_', ' ')}</span></div>{batch.safeUntil && <small>Safe until {new Date(batch.safeUntil).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</small>}</div>
             <div className="ngo-claim-controls"><label htmlFor={`ngo-qty-${batch._id}`}>Bulk quantity</label><div className="ngo-quantity-stepper"><button type="button" aria-label={`Remove one pack of ${itemTitle}`} onClick={() => changeQuantity(batch, -1)} disabled={quantityFor(batch) <= 1}>−</button><input id={`ngo-qty-${batch._id}`} type="number" min="1" max={Math.max(1, Number(batch.remainingQty) || 1)} step="1" inputMode="numeric" value={quantityFor(batch)} onChange={event => setQuantities(current => ({ ...current, [batch._id]: Math.max(1, Math.min(Number(batch.remainingQty) || 1, Number(event.target.value) || 1)) }))} aria-label={`Quantity to claim for ${itemTitle}`} /><button type="button" aria-label={`Add one pack of ${itemTitle}`} onClick={() => changeQuantity(batch, 1)} disabled={quantityFor(batch) >= Number(batch.remainingQty)}>+</button></div></div>
-            <button type="button" className="ngo-claim-button" disabled={passes.length >= 3 || Number(batch.remainingQty) <= 0} onClick={() => startClaim(batch)}>{passes.length >= 3 ? '3 active passes reached' : 'Claim bulk batch'}</button>
+            <button type="button" className="ngo-claim-button" disabled={passes.length >= 3 || Number(batch.remainingQty) <= 0 || Boolean(held && !held.mine)} onClick={() => startClaim(batch)}>{held && !held.mine ? `Opens to all NGOs at ${heldUntil}` : passes.length >= 3 ? '3 active passes reached' : held?.mine ? 'Claim this donation' : 'Claim bulk batch'}</button>
+            {held?.mine && <button type="button" className="ngo-outline-button ngo-decline-button" disabled={decliningId === batch._id} onClick={() => void declineDonation(batch)}>{decliningId === batch._id ? 'Declining…' : 'Can’t collect — decline'}</button>}
           </div>
         </article>;
       })}</div>}

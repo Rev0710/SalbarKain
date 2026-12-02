@@ -8,7 +8,10 @@ const httpError = require('../utils/httpError');
 const { batchCache, invalidateBatchCache } = require('../utils/cache');
 
 const ALLERGENS = ['None / Allergen-Free', 'Shrimp / Seafood', 'Peanuts / Tree Nuts', 'Dairy', 'Eggs', 'Gluten / Wheat', 'Pork (Non-Halal)'];
-const ILOILO_MUNICIPALITIES = ['Iloilo City', 'Pavia', 'Santa Barbara', 'Oton', 'Leganes', 'Zarraga', 'Cabatuan', 'Pototan', 'Passi City', 'Miagao', 'Tubungan', 'Other Iloilo Municipality'];
+const { ILOILO_LOCALITIES, LEGACY_LOCALITIES } = require('../utils/iloiloPlaces');
+const { TIME_PATTERN } = require('../utils/storeHours');
+
+const ILOILO_MUNICIPALITIES = [...ILOILO_LOCALITIES, ...LEGACY_LOCALITIES];
 
 function cleanProfilePart(value) {
   if (typeof value !== 'string') return '';
@@ -26,6 +29,7 @@ function profileFields(user) {
     location: user.location, storefrontPhotoUrl: user.storefrontPhotoUrl || '',
     contactNumber: user.contactNumber || user.phone || '',
     defaultClosingTime: user.defaultClosingTime || '20:30',
+    defaultOpeningTime: user.defaultOpeningTime || '',
     pickupInstructions: user.pickupInstructions || '',
     defaultAllergens: Array.isArray(user.defaultAllergens) && user.defaultAllergens.length ? user.defaultAllergens : ['None / Allergen-Free'],
     verificationStatus: user.verified ? 'verified' : (user.verificationStatus || 'pending'),
@@ -53,10 +57,9 @@ async function updateMerchantProfile(req, res) {
   if (!user) throw httpError(404, 'MERCHANT_NOT_FOUND', 'Merchant account was not found.');
 
   // Store name and municipality are what the LGU checked against the business
-  // permit, and municipality decides which LGU office has jurisdiction. Once an
+  // permit, and municipality decides where the store appears and is reviewed. Once an
   // account is verified (or suspended) they can no longer be changed here;
-  // otherwise a verified store could rename itself or move away from the office
-  // that reviewed or suspended it.
+  // otherwise a verified store could rename itself or move after review.
   const accountStatus = ['suspended', 'rejected'].includes(user.verificationStatus)
     ? user.verificationStatus
     : user.verified ? 'verified' : (user.verificationStatus || 'pending');
@@ -69,7 +72,7 @@ async function updateMerchantProfile(req, res) {
     && ILOILO_MUNICIPALITIES.includes(currentMunicipality)
     && req.body.municipality.trim() !== currentMunicipality;
   if (identityLocked && (nameChanged || municipalityChanged)) {
-    throw httpError(409, 'IDENTITY_LOCKED', 'Your store name and municipality are locked after LGU verification. Contact your LGU reviewer to change them.');
+    throw httpError(409, 'IDENTITY_LOCKED', 'Your store name and municipality are locked after verification. Contact the SalbarKain admin team to change them.');
   }
 
   const update = {};
@@ -103,6 +106,10 @@ async function updateMerchantProfile(req, res) {
   if (req.body.defaultClosingTime !== undefined) {
     if (typeof req.body.defaultClosingTime !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(req.body.defaultClosingTime)) throw httpError(400, 'INVALID_CLOSING_TIME', 'Choose a valid closing time in HH:MM format.');
     update.defaultClosingTime = req.body.defaultClosingTime;
+  }
+  if (req.body.defaultOpeningTime !== undefined) {
+    if (typeof req.body.defaultOpeningTime !== 'string' || !(req.body.defaultOpeningTime === '' || TIME_PATTERN.test(req.body.defaultOpeningTime))) throw httpError(400, 'INVALID_OPENING_TIME', 'Choose a valid opening time in HH:MM format.');
+    update.defaultOpeningTime = req.body.defaultOpeningTime;
   }
   if (req.body.pickupInstructions !== undefined) {
     if (typeof req.body.pickupInstructions !== 'string' || req.body.pickupInstructions.trim().length > 240) throw httpError(400, 'INVALID_PICKUP_INSTRUCTIONS', 'Pickup instructions must be 240 characters or fewer.');
@@ -208,4 +215,41 @@ async function getPublicMerchantReviews(req, res) {
   } });
 }
 
-module.exports = { getMerchantProfile, updateMerchantProfile, merchantRecognition, getMerchantReviews, getPublicMerchantReviews };
+function distanceKm(from, to) {
+  if (!Array.isArray(from) || !Array.isArray(to) || from.length !== 2 || to.length !== 2) return null;
+  const [lng1, lat1] = from.map(Number); const [lng2, lat2] = to.map(Number);
+  if (![lng1, lat1, lng2, lat2].every(Number.isFinite)) return null;
+  const rad = (value) => value * Math.PI / 180;
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return Number((6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+}
+
+// Verified NGO partners a store can donate to, nearest first, with how busy
+// they are (active pickup passes out of 3) and how much they have collected.
+async function listVerifiedNgos(req, res) {
+  const [merchant, ngos] = await Promise.all([
+    User.findById(req.user.id).select('location').lean(),
+    User.find({ role: 'ngo', $or: [{ verificationStatus: 'verified' }, { verified: true }], verificationStatus: { $nin: ['suspended', 'rejected'] } })
+      .select('organizationName name barangay municipality location storefrontPhotoUrl activeNgoClaimCount').limit(300).lean(),
+  ]);
+  const ids = ngos.map((ngo) => ngo._id);
+  const totals = ids.length ? await Claim.aggregate([
+    { $match: { status: 'completed', claimantUserId: { $in: ids }, 'riskFlags.0': { $exists: false } } },
+    { $group: { _id: '$claimantUserId', packs: { $sum: { $ifNull: ['$quantity', '$qty'] } } } },
+  ]) : [];
+  const packsById = new Map(totals.map((row) => [String(row._id), Number(row.packs) || 0]));
+  const result = ngos.map((ngo) => ({
+    id: String(ngo._id),
+    organizationName: ngo.organizationName || ngo.name,
+    barangay: cleanProfilePart(ngo.barangay),
+    municipality: cleanProfilePart(ngo.municipality) || 'Iloilo City',
+    location: ngo.location,
+    photoUrl: ngo.storefrontPhotoUrl || '',
+    activePasses: Math.max(0, Number(ngo.activeNgoClaimCount) || 0),
+    completedPacks: packsById.get(String(ngo._id)) || 0,
+    distanceKm: distanceKm(merchant?.location?.coordinates, ngo.location?.coordinates),
+  })).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) || a.organizationName.localeCompare(b.organizationName));
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { ngos: result } });
+}
+
+module.exports = { listVerifiedNgos, getMerchantProfile, updateMerchantProfile, merchantRecognition, getMerchantReviews, getPublicMerchantReviews };

@@ -76,7 +76,7 @@ export default function MyImpactModal({ session, onClose }) {
 
   const merchantRescues = asNumber(impact?.completedRescues);
   const ngoPacks = asNumber(impact?.mealPacks);
-  const adminJurisdiction = impact?.jurisdiction?.label || (impact?.jurisdiction?.assignedMunicipality === 'ALL' ? 'Iloilo Province (All LGUs)' : impact?.jurisdiction?.assignedMunicipality || 'Assigned LGU');
+  const adminJurisdiction = 'All SalbarKain partners';
   const guestImpact = impact?.role === 'guest' ? impact : null;
 
   return <div className="overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
@@ -107,8 +107,8 @@ export default function MyImpactModal({ session, onClose }) {
           {ngoPacks >= 100 && <p className="hero-badge mt-4">Community Hunger Hero</p>}
         </>}
       </> : role === 'admin' ? <>
-        <p className="eyebrow">Jurisdiction civic impact</p><h2 id="impact-title" className="mt-2 text-2xl font-semibold">{adminJurisdiction}</h2>
-        {busy ? <p className="panel-subtitle mt-4">Loading jurisdiction totals…</p> : error ? <div className="impact-load-error" role="alert"><p>{error}</p><button type="button" className="secondary-button" onClick={retry}>Retry</button></div> : impact && <div className="impact-stat-grid">
+        <p className="eyebrow">Platform impact</p><h2 id="impact-title" className="mt-2 text-2xl font-semibold">{adminJurisdiction}</h2>
+        {busy ? <p className="panel-subtitle mt-4">Loading platform totals…</p> : error ? <div className="impact-load-error" role="alert"><p>{error}</p><button type="button" className="secondary-button" onClick={retry}>Retry</button></div> : impact && <div className="impact-stat-grid">
           <Stat value={asNumber(impact.mealsSaved)} label="Total meals rescued" />
           <Stat value={asNumber(impact.foodDivertedKg).toFixed(1) + ' kg'} label="Food diverted" />
           <Stat value={asNumber(impact.co2PreventedKg).toFixed(1) + ' kg'} label="CO₂e prevented" />

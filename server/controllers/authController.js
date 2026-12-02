@@ -7,6 +7,7 @@ const { signAccessToken, assertJwtConfigured } = require('../utils/jwt');
 const { recordAuthEvent } = require('../utils/authAudit');
 const cloudinary = require('../config/cloudinary');
 const { uploadImageBuffer } = require('../utils/uploadImage');
+const { isIloiloLocality } = require('../utils/iloiloPlaces');
 
 const PASSWORD_MIN_LENGTH = 10;
 const PASSWORD_MAX_LENGTH = 72;
@@ -50,9 +51,8 @@ function validateRegisterBody(body) {
   if (typeof address !== 'string' || address.trim().length < 5 || address.trim().length > 300) {
     throw httpError(400, 'INVALID_ADDRESS', 'Enter a valid address.');
   }
-  for (const field of ['barangay', 'municipality']) {
-    if (typeof body[field] !== 'string' || body[field].trim().length < 2 || body[field].trim().length > 100) throw httpError(400, `INVALID_${field.toUpperCase()}`, `Enter a valid ${field}.`);
-  }
+  if (typeof body.barangay !== 'string' || body.barangay.trim().length < 2 || body.barangay.trim().length > 100) throw httpError(400, 'INVALID_BARANGAY', 'Enter a valid barangay.');
+  if (!isIloiloLocality(body.municipality)) throw httpError(400, 'INVALID_MUNICIPALITY', 'Choose your municipality or city in Iloilo from the list.');
   if (!location || location.type !== 'Point' || !Array.isArray(location.coordinates)) {
     throw httpError(400, 'INVALID_LOCATION', 'Provide a GeoJSON Point with [longitude, latitude] coordinates.');
   }
@@ -184,14 +184,14 @@ async function login(req, res) {
 }
 
 function inviteDigest(token) {
-  if (typeof token !== 'string' || !/^[a-f\d]{64}$/i.test(token.trim())) throw httpError(400, 'INVALID_INVITE', 'This LGU activation link is invalid. Ask the Provincial Super-Admin for a new invite.');
+  if (typeof token !== 'string' || !/^[a-f\d]{64}$/i.test(token.trim())) throw httpError(400, 'INVALID_INVITE', 'This LGU activation link is invalid. Ask the SalbarKain admin for a new invite.');
   return createHash('sha256').update(token.trim()).digest('hex');
 }
 
 async function verifyLguInvite(req, res) {
   const digest = inviteDigest(req.params.token);
   const user = await User.findOne({ role: 'admin', inviteTokenHash: digest, inviteExpires: { $gt: new Date() }, verificationStatus: 'pending', assignedMunicipality: { $ne: 'ALL' } }).select('+inviteTokenHash +inviteExpires').lean();
-  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', 'This activation link is expired or has already been used. Ask the Provincial Super-Admin for a new invite.');
+  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', 'This activation link is expired or has already been used. Ask the SalbarKain admin for a new invite.');
   res.set('Cache-Control', 'no-store').json({ success: true, data: { officerName: user.name, email: user.email, assignedMunicipality: user.assignedMunicipality || user.municipality } });
 }
 
@@ -208,7 +208,7 @@ async function activateLguAdmin(req, res) {
     { $set: { passwordHash, verificationStatus: 'verified', verified: true }, $unset: { inviteTokenHash: 1, inviteExpires: 1 } },
     { new: true, runValidators: true },
   );
-  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', 'This activation link is expired or has already been used. Ask the Provincial Super-Admin for a new invite.');
+  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', 'This activation link is expired or has already been used. Ask the SalbarKain admin for a new invite.');
   const token = signAccessToken(user);
   const production = process.env.NODE_ENV === 'production';
   res.cookie('salbarkain_token', token, { httpOnly: true, secure: production, sameSite: production ? 'none' : 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });

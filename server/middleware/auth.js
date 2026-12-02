@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
+const { lguOfficersEnabled } = require('../utils/features');
 
 function getSecret() {
   const secret = process.env.JWT_SECRET;
@@ -78,7 +79,12 @@ function authorizeRoles(...roles) {
       return next(httpError(403, 'ROLE_FORBIDDEN', 'Your account cannot perform this action.'));
     }
     if (req.user.role === 'admin' && req.user.verificationStatus !== 'verified') {
-      return next(httpError(403, 'ADMIN_ACCESS_REVOKED', 'This LGU admin account is not currently active.'));
+      return next(httpError(403, 'ADMIN_ACCESS_REVOKED', 'This admin account is not currently active.'));
+    }
+    // While LGU officer accounts are switched off, only the platform admin team
+    // (all-area admins) can use admin tools; municipal officer logins are paused.
+    if (req.user.role === 'admin' && req.user.assignedMunicipality !== 'ALL' && !lguOfficersEnabled()) {
+      return next(httpError(403, 'ADMIN_ACCESS_PAUSED', 'Municipal admin accounts are paused. Contact the SalbarKain admin team.'));
     }
     next();
   };

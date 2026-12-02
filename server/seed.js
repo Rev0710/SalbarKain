@@ -125,16 +125,10 @@ async function seed() {
     assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified',
   });
   const provincialAdmin = await upsertDemoUser('admin@salbarkain.ph', {
-    role: 'admin', name: 'Iloilo Provincial Super-Admin', passwordHash,
+    role: 'admin', name: 'SalbarKain Admin', passwordHash,
     address: 'Iloilo City, Iloilo', barangay: 'City Proper', municipality: 'Iloilo City',
     location: { type: 'Point', coordinates: [122.55, 10.745] },
     assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified',
-  });
-  const paviaAdmin = await upsertDemoUser('pavia.lgu@salbarkain.ph', {
-    role: 'admin', name: 'Pavia Municipal LGU Admin', passwordHash,
-    address: 'Poblacion, Pavia, Iloilo', barangay: 'Poblacion', municipality: 'Pavia',
-    location: { type: 'Point', coordinates: [122.53703, 10.77197] },
-    assignedMunicipality: 'Pavia', verified: true, verificationStatus: 'verified',
   });
   const pendingApplicant = await upsertDemoUser('demo.pending@salbarkain.test', {
     role: 'merchant', name: 'Pending Demo Applicant', passwordHash,
@@ -184,8 +178,7 @@ async function seed() {
   console.log('Merchants:', demoMerchants.map(({ landmark }) => landmark.email).join(', '));
   console.log('Verified NGO:', ngo.email);
   console.log('Admin:', admin.email);
-  console.log('Provincial Super-Admin:', provincialAdmin.email);
-  console.log('Pavia Municipal Admin:', paviaAdmin.email);
+  console.log('SalbarKain Admin:', provincialAdmin.email);
   console.log('Pending applicant:', pendingApplicant.email);
   console.log('Local demo password: the value configured in SEED_PASSWORD');
 }

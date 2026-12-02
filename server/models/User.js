@@ -45,6 +45,8 @@ const userSchema = new Schema({
   storefrontPhotoPublicId: { type: String, trim: true, select: false },
   contactNumber: { type: String, trim: true, maxlength: 24, default: '' },
   defaultClosingTime: { type: String, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/, default: '20:30' },
+  // Empty until the store sets it; used for the public "Open now / Closed" label.
+  defaultOpeningTime: { type: String, match: /^$|^(?:[01]\d|2[0-3]):[0-5]\d$/, default: '' },
   pickupInstructions: { type: String, trim: true, maxlength: 240, default: '' },
   defaultAllergens: { type: [{ type: String, enum: ['None / Allergen-Free', 'Shrimp / Seafood', 'Peanuts / Tree Nuts', 'Dairy', 'Eggs', 'Gluten / Wheat', 'Pork (Non-Halal)'] }], default: ['None / Allergen-Free'] },
   verificationReviewedAt: { type: Date },

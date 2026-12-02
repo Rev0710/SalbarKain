@@ -5,7 +5,7 @@ const REPORT_TYPES = [
   {
     value: 'spoilage',
     title: 'Spoiled / Expired / Unsafe Food',
-    description: 'Food smells off, is past safe consumption time, or poses an allergen hazard. Reports from buyers who picked up this food count as verified; two verified spoilage strikes hide the listing for LGU review.',
+    description: 'Food smells off, is past safe consumption time, or poses an allergen hazard. Reports from buyers who picked up this food count as verified; two verified spoilage strikes hide the listing for admin review.',
   },
   {
     value: 'general',
@@ -71,7 +71,7 @@ export default function ReportModal({ isOpen, batch, isLoading = false, onSubmit
           <span><strong>{option.title}</strong><small>{option.description}</small></span>
         </button>)}
       </fieldset>
-      <label className="field-label report-note-label">Optional note<textarea className="field-input" value={note} onChange={event => setNote(event.target.value)} maxLength={140} rows={3} placeholder="Add brief details for LGU reviewers (optional)" /><small>{note.length}/140 characters</small></label>
+      <label className="field-label report-note-label">Optional note<textarea className="field-input" value={note} onChange={event => setNote(event.target.value)} maxLength={140} rows={3} placeholder="Add brief details for the review team (optional)" /><small>{note.length}/140 characters</small></label>
       <label className="field-label">Attach Photo Proof (optional)<input className="field-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { setPhoto(event.target.files?.[0] || null); setPhotoError(''); }} /><small>JPG, PNG or WebP · up to 5 MB</small></label>
       {photo && <p className="form-note">Selected: {photo.name}</p>}{photoError && <p className="form-error" role="alert">{photoError}</p>}
       <div className="report-modal-actions">

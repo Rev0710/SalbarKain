@@ -14,7 +14,9 @@ const { hashIdentifier } = require('../utils/authAudit');
 const PICKUP_WINDOW_MS = 45 * 60 * 1000;
 const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
 // Guests on one network may hold at most this many pending passes at once.
-const MAX_PENDING_GUEST_CLAIMS_PER_NETWORK = 2;
+// Raise GUEST_PENDING_PER_NETWORK where many people share one connection
+// (a venue's Wi-Fi during a demo, a school, or mobile carriers that share IPs).
+const MAX_PENDING_GUEST_CLAIMS_PER_NETWORK = Math.max(1, Number.parseInt(process.env.GUEST_PENDING_PER_NETWORK, 10) || 2);
 // Pending guest holds on one batch may not exceed this share of the batch
 // (never less than one full guest claim), so one person cannot lock it all.
 const GUEST_HOLD_SHARE = 0.6;
@@ -88,7 +90,7 @@ async function createClaim(req, res) {
   const quantityField = req.body?.quantity ?? req.body?.qty;
   const requestedQty = Math.max(1, Number.parseInt(quantityField, 10) || 1);
   if (req.user && ['merchant', 'admin'].includes(req.user.role)) {
-    throw httpError(403, 'PARTNER_CANNOT_RESERVE', 'Store and LGU accounts cannot reserve food. Sign out to reserve as a resident.');
+    throw httpError(403, 'PARTNER_CANNOT_RESERVE', 'Store and admin accounts cannot reserve food. Sign out to reserve as a resident.');
   }
   const verifiedNgoBuyer = req.user?.role === 'ngo' && (req.user.verificationStatus === 'verified' || req.user.verified === true);
   if (!verifiedNgoBuyer && requestedQty > 5) throw httpError(400, 'QUANTITY_LIMIT_EXCEEDED', 'Everyday buyers can reserve up to 5 packs per pickup.');
@@ -115,8 +117,8 @@ async function createClaim(req, res) {
         throw httpError(409, 'ACTIVE_CLAIM_EXISTS', 'You already have a pending pickup. Complete or wait for it to expire before claiming another batch.');
       }
 
-      const candidateBatch = await Batch.findById(input.batchId).session(session).select('merchantId quantity isDonationOnly ngoPriorityUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
-      if (candidateBatch?.status === 'flagged') throw httpError(410, 'BATCH_RECALLED', 'This listing is under an LGU safety review and cannot be claimed.');
+      const candidateBatch = await Batch.findById(input.batchId).session(session).select('merchantId quantity isDonationOnly ngoPriorityUntil reservedForNgoId reservedUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
+      if (candidateBatch?.status === 'flagged') throw httpError(410, 'BATCH_RECALLED', 'This listing is under a food safety review and cannot be claimed.');
       const merchant = candidateBatch && await User.findOne({ _id: candidateBatch.merchantId, role: 'merchant', $or: [{ verificationStatus: 'verified' }, { verified: true }] }).session(session).select('_id municipality barangay phone contactNumber').lean();
       if (!merchant) throw httpError(404, 'BATCH_UNAVAILABLE', 'This batch is not currently available.');
       if (new Date(candidateBatch.expiresAt) <= now || new Date(candidateBatch.safeUntil || candidateBatch.expiresAt) <= now) throw httpError(410, 'BATCH_EXPIRED', 'This food batch is past its safe pickup window.');
@@ -155,6 +157,11 @@ async function createClaim(req, res) {
         if (!reservedNgoSlot) throw httpError(409, 'NGO_ACTIVE_PASS_LIMIT', 'Verified NGOs can keep up to three active pickup passes at a time.');
       }
       if (candidateBatch.isDonationOnly && !verifiedNgo) throw httpError(403, 'NGO_VERIFICATION_REQUIRED', 'Only a verified NGO or shelter can claim a donation-only batch.');
+      // A direct donation is held for the NGO the store chose until reservedUntil.
+      if (candidateBatch.reservedForNgoId && candidateBatch.reservedUntil && new Date(candidateBatch.reservedUntil) > now
+        && !(verifiedNgo && String(candidateBatch.reservedForNgoId) === String(req.user.id))) {
+        throw httpError(403, 'RESERVED_FOR_NGO', `The store donated this batch to another NGO. It opens to all verified NGOs at ${new Date(candidateBatch.reservedUntil).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })} if they do not claim it.`);
+      }
       if (candidateBatch.ngoPriorityUntil && candidateBatch.ngoPriorityUntil > now && !verifiedNgo) {
         throw httpError(403, 'NGO_PRIORITY_ACTIVE', 'This batch is in its 15-minute NGO priority window. Verified NGOs can claim it first.');
       }
@@ -307,7 +314,7 @@ async function verifyClaim(req, res) {
 
   if (!(req.user.verificationStatus === 'verified' || req.user.verified)) throw httpError(403, 'VERIFICATION_REQUIRED', 'A verified merchant account is required to redeem pickup passes.');
   // A handoff confirmed from the same network that created the reservation is
-  // still allowed (a buyer may use the store Wi-Fi) but is flagged for LGU review
+  // still allowed (a buyer may use the store Wi-Fi) but is flagged for admin review
   // and excluded from partner recognition until reviewed.
   const verifierIpHash = hashIdentifier(req.ip);
   const riskFlags = claim.creatorIpHash && verifierIpHash && claim.creatorIpHash === verifierIpHash ? ['same_network_as_store'] : [];
@@ -317,7 +324,7 @@ async function verifyClaim(req, res) {
     await session.withTransaction(async () => {
       const batchState = await Batch.findById(claim.batchId).session(session).select('status').lean();
       if (batchState && ['flagged', 'withdrawn'].includes(batchState.status)) {
-        throw httpError(410, 'BATCH_RECALLED', 'This listing was withdrawn or is under an LGU safety review. Do not hand over this food.');
+        throw httpError(410, 'BATCH_RECALLED', 'This listing was withdrawn or is under a food safety review. Do not hand over this food.');
       }
       const validBatch = await Batch.findOne({ _id: claim.batchId, expiresAt: { $gt: now }, $or: [{ safeUntil: { $gt: now } }, { safeUntil: { $exists: false } }] }).session(session).select('itemName merchantId').lean();
       if (!validBatch) throw httpError(410, 'PICKUP_PASS_EXPIRED', 'This food batch is past its safe pickup window.');
