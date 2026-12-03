@@ -269,7 +269,10 @@ async function confirmPasswordChange(req, res) {
   if (!user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date()) {
     throw httpError(410, 'VERIFICATION_CODE_EXPIRED', 'The verification code has expired. Request a new code.');
   }
-  if (!(await bcrypt.compare(code.trim(), user.passwordResetCodeHash))) throw httpError(400, 'INVALID_VERIFICATION_CODE', 'That verification code is incorrect.');
+  if (!(await bcrypt.compare(code.trim(), user.passwordResetCodeHash))) {
+    await recordAuthEvent(req, 'password_change_failure', { email: user.email, userId: user._id });
+    throw httpError(400, 'INVALID_VERIFICATION_CODE', 'That verification code is incorrect.');
+  }
 
   user.passwordHash = await bcrypt.hash(newPassword, 12);
   user.passwordResetCodeHash = null;

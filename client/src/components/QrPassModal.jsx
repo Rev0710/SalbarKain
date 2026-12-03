@@ -140,7 +140,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange }) {
     if (!rating || reviewBusy) return;
     setReviewBusy(true); setReviewError('');
     try {
-      await api.post(`/claims/${encodeURIComponent(pass.qrToken)}/review`, { rating, reviewComment });
+      await api.post(`/claims/${encodeURIComponent(pass.qrToken)}/review`, { rating, reviewComment, deviceToken: getDeviceToken() });
       setReviewSubmitted(true);
       window.setTimeout(() => onClose({ status: 'completed', reviewed: true }), 1100);
     } catch (error) {

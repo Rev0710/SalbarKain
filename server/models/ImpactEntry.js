@@ -13,6 +13,11 @@ const schema = new Schema({
   foodKg: { type: Number, required: true, min: 0 },
   co2eKg: { type: Number, required: true, min: 0 },
   completedAt: { type: Date, required: true, index: true },
+  // The verified NGO account that received the packs, when it was an NGO pickup.
+  claimantUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+  // Rescues with risk flags still appear in the ledger but do not count toward
+  // partner recognition (certificates, leaderboards) until an LGU reviews them.
+  riskFlags: { type: [{ type: String, enum: ['same_network_as_store'] }], default: [] },
 }, { timestamps: true, strict: 'throw' });
 
 schema.index({ completedAt: -1, merchantId: 1 });

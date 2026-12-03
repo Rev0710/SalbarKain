@@ -15,7 +15,7 @@ function recordAuthEvent(req, event, { email, userId, signals = [] } = {}) {
   const userAgentHash = hashIdentifier(userAgent);
   return AuthLog.create({
     event,
-    result: event === 'login_success' || event === 'register_success' ? 'success' : event === 'rate_limited' ? 'blocked' : event === 'suspicious_input' ? 'suspicious' : 'failure',
+    result: AuthLog.SUCCESS_EVENTS.has(event) ? 'success' : event === 'rate_limited' ? 'blocked' : event === 'suspicious_input' ? 'suspicious' : 'failure',
     ...(userId ? { userId } : {}),
     ...(emailHash ? { emailHash } : {}),
     ...(ipHash ? { ipHash } : {}),

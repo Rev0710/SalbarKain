@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const ImpactEntry = require('../models/ImpactEntry');
 const Claim = require('../models/Claim');
 const Batch = require('../models/Batch');
@@ -41,15 +42,18 @@ async function myImpact(req, res) {
     const deviceToken = req.query?.deviceToken;
     if (typeof deviceToken !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(deviceToken) || !phone) throw httpError(400, 'IMPACT_ID_REQUIRED', 'A valid phone number and this device are required to view personal rescue stats.');
     match = { status: 'completed', phone, deviceToken };
-  } else if (req.user?.role === 'merchant') match = { merchantId: req.user.id, status: 'completed' };
-  else {
-    const rawPhone = req.user?.role === 'ngo' ? await User.findById(req.user.id).select('phone').then(user => user?.phone) : req.method === 'GET' ? req.query?.phone : req.body?.phone;
-    const phone = rawPhone ? normalizePhone(rawPhone) : null;
+  } else if (req.user?.role === 'merchant') {
+    // Handoffs flagged for LGU review do not count toward the store certificate.
+    match = { merchantId: new mongoose.Types.ObjectId(req.user.id), status: 'completed', 'riskFlags.0': { $exists: false } };
+  } else {
+    const rawPhone = req.method === 'GET' ? req.query?.phone : req.body?.phone;
     const deviceToken = req.method === 'GET' ? req.query?.deviceToken : req.body?.deviceToken;
     if (req.user?.role === 'ngo') {
-      if (!phone) throw httpError(400, 'IMPACT_ID_REQUIRED', 'Add a mobile number to your organization account to view rescue stats.');
-      match = { status: 'completed', phone };
+      // Counted from the NGO's own claims, the same way as its dashboard and the
+      // LGU leaderboard, instead of matching a phone number.
+      match = { status: 'completed', claimantUserId: new mongoose.Types.ObjectId(req.user.id), 'riskFlags.0': { $exists: false } };
     } else {
+      const phone = rawPhone ? normalizePhone(rawPhone) : null;
       if (typeof deviceToken !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(deviceToken) || !phone) throw httpError(400, 'IMPACT_ID_REQUIRED', 'A valid phone number and this device are required to view personal rescue stats.');
       match = { status: 'completed', phone, deviceToken };
     }

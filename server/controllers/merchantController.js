@@ -52,6 +52,26 @@ async function updateMerchantProfile(req, res) {
   const user = await User.findOne({ _id: req.user.id, role: 'merchant' }).select('+storefrontPhotoPublicId');
   if (!user) throw httpError(404, 'MERCHANT_NOT_FOUND', 'Merchant account was not found.');
 
+  // Store name and municipality are what the LGU checked against the business
+  // permit, and municipality decides which LGU office has jurisdiction. Once an
+  // account is verified (or suspended) they can no longer be changed here;
+  // otherwise a verified store could rename itself or move away from the office
+  // that reviewed or suspended it.
+  const accountStatus = ['suspended', 'rejected'].includes(user.verificationStatus)
+    ? user.verificationStatus
+    : user.verified ? 'verified' : (user.verificationStatus || 'pending');
+  const identityLocked = ['verified', 'suspended'].includes(accountStatus);
+  const requestedName = req.body.storeName ?? req.body.organizationName;
+  const nameChanged = typeof requestedName === 'string' && requestedName.trim() !== String(user.storeName || '').trim();
+  // Legacy accounts saved before municipality was required may still fill it in once.
+  const currentMunicipality = String(user.municipality || '').trim();
+  const municipalityChanged = typeof req.body.municipality === 'string'
+    && ILOILO_MUNICIPALITIES.includes(currentMunicipality)
+    && req.body.municipality.trim() !== currentMunicipality;
+  if (identityLocked && (nameChanged || municipalityChanged)) {
+    throw httpError(409, 'IDENTITY_LOCKED', 'Your store name and municipality are locked after LGU verification. Contact your LGU reviewer to change them.');
+  }
+
   const update = {};
   const requestedStoreName = req.body.storeName ?? req.body.organizationName;
   if (requestedStoreName !== undefined) {
@@ -114,9 +134,12 @@ async function updateMerchantProfile(req, res) {
   }
   if (locationChanged) {
     const locationUpdate = { municipality: user.municipality, barangay: user.barangay };
+    // Only listings and reservations that are still open follow the new pickup
+    // location. Completed pickups keep the location recorded when they happened,
+    // so past LGU impact reports do not change after the fact.
     await Promise.all([
-      Batch.updateMany({ merchantId: user._id }, { $set: { ...locationUpdate, address: user.address } }),
-      Claim.updateMany({ merchantId: user._id }, { $set: locationUpdate }),
+      Batch.updateMany({ merchantId: user._id, status: 'active' }, { $set: { ...locationUpdate, address: user.address } }),
+      Claim.updateMany({ merchantId: user._id, status: 'pending' }, { $set: locationUpdate }),
     ]);
   }
   if (uploadedUrl && oldPublicId) await cloudinary.uploader.destroy(oldPublicId, { resource_type: 'image' }).catch(() => {});

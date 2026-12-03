@@ -27,6 +27,8 @@ if (!testUri) {
   const Claim = require('../models/Claim');
   const AuthLog = require('../models/AuthLog');
   const ImpactEntry = require('../models/ImpactEntry');
+  const AdminAuditLog = require('../models/AdminAuditLog');
+  const crypto = require('node:crypto');
   const { signAccessToken } = require('../utils/jwt');
   const { hashIdentifier } = require('../utils/authAudit');
 
@@ -122,14 +124,13 @@ if (!testUri) {
         assert.equal(blocked.status, 403);
         assert.equal(blocked.body.code, 'NGO_VERIFICATION_REQUIRED');
 
-        const tokens = [];
         for (let index = 0; index < 3; index += 1) {
-          const response = await requestJson(`/api/batches/${donation._id}/report`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: `integration-device-${Date.now()}-${index}` }), ip: `198.51.100.${20 + index}` });
+          const response = await requestJson(`/api/batches/${donation._id}/report`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: `integration-device-${Date.now()}-${index}`, reason: 'spoilage' }), ip: `198.51.100.${20 + index}` });
           assert.equal(response.status, 200);
-          tokens.push(response.body.data);
+          assert.equal(response.body.data.verifiedClaimer, false);
+          assert.equal(response.body.data.hidden, false, 'reports from people who never collected the food must not hide it');
         }
-        assert.equal(tokens[2].hidden, true, 'the third unique report should hide the listing');
-        assert.equal((await Batch.findById(donation._id)).status, 'flagged');
+        assert.equal((await Batch.findById(donation._id)).status, 'active');
       });
 
       await t.test('NGO priority batches open to verified NGOs first, then to other buyers', async () => {
@@ -203,7 +204,149 @@ if (!testUri) {
         assert.equal(upload.status, 413);
         assert.equal(result.code, 'FILE_TOO_LARGE');
       });
+
+      await t.test('stores never receive full pickup codes and cannot reserve or review their own food', async () => {
+        const merchant = await createMerchant('codes');
+        const batch = await createBatch(merchant.user, 'codes batch', 3);
+        const selfClaim = await requestJson('/api/claims', { method: 'POST', ip: '203.0.113.40', headers: { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: 'Store Owner', phone: '09170000001', deviceToken: `store-device-${Date.now()}`, safetyAcknowledged: true }) });
+        assert.equal(selfClaim.status, 403);
+        assert.equal(selfClaim.body.code, 'PARTNER_CANNOT_RESERVE');
+
+        const buyerDevice = `buyer-device-${Date.now()}`;
+        const claim = await requestJson('/api/claims', { method: 'POST', ip: '203.0.113.41', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: 'Real Buyer', phone: '09170000002', deviceToken: buyerDevice, safetyAcknowledged: true }) });
+        assert.equal(claim.status, 201);
+        const code = claim.body.data.claim.qrToken;
+
+        const queue = await requestJson('/api/claims/merchant-active', { headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.42' });
+        assert.equal(queue.status, 200);
+        assert.equal(queue.body.data.claims.length, 1);
+        assert.equal(queue.body.data.claims[0].qrToken, undefined, 'the store queue must not reveal the pickup code');
+        assert.ok(queue.body.data.claims[0].pickupCodeHint.endsWith(code.slice(-2)));
+
+        const verified = await requestJson(`/api/claims/${code}/verify`, { method: 'PATCH', headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.42' });
+        assert.equal(verified.status, 200);
+        assert.deepEqual((await Claim.findById(claim.body.data.claim.id).lean()).riskFlags, [], 'a handoff on a different network is not flagged');
+
+        const history = await requestJson('/api/claims/merchant-history', { headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.42' });
+        assert.ok(history.body.data.claims.every((row) => row.qrToken === undefined));
+
+        const storeReview = await requestJson(`/api/claims/${code}/review`, { method: 'POST', ip: '203.0.113.42', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: 5 }) });
+        assert.equal(storeReview.status, 400);
+        const otherDeviceReview = await requestJson(`/api/claims/${code}/review`, { method: 'POST', ip: '203.0.113.42', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: 5, deviceToken: `another-device-${Date.now()}` }) });
+        assert.equal(otherDeviceReview.status, 404);
+        const buyerReview = await requestJson(`/api/claims/${code}/review`, { method: 'POST', ip: '203.0.113.41', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: 4, deviceToken: buyerDevice }) });
+        assert.equal(buyerReview.status, 201);
+      });
+
+      await t.test('handoffs verified from the reserving network are flagged and excluded from recognition', async () => {
+        const merchant = await createMerchant('same-network');
+        const batch = await createBatch(merchant.user, 'same network batch', 2);
+        const claim = await guestClaim(batch._id, 300, '203.0.113.43');
+        assert.equal(claim.status, 201);
+        const verified = await requestJson(`/api/claims/${claim.body.data.claim.qrToken}/verify`, { method: 'PATCH', headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.43' });
+        assert.equal(verified.status, 200);
+        const entry = await ImpactEntry.findOne({ claimId: claim.body.data.claim.id }).lean();
+        assert.deepEqual(entry.riskFlags, ['same_network_as_store']);
+        const impact = await requestJson('/api/claims/merchant-impact', { headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.43' });
+        assert.equal(impact.body.data.completedRescues, 0);
+        assert.equal(impact.body.data.pendingReviewRescues, 1);
+      });
+
+      await t.test('pickup passes end at the batch cutoff and very late reservations are refused', async () => {
+        const merchant = await createMerchant('cutoff');
+        const closingSoon = await createBatch(merchant.user, 'closing soon', 2);
+        const cutoff = new Date(Date.now() + 20 * 60 * 1000);
+        await Batch.updateOne({ _id: closingSoon._id }, { $set: { expiresAt: cutoff } });
+        const claim = await guestClaim(closingSoon._id, 310, '203.0.113.44');
+        assert.equal(claim.status, 201);
+        assert.ok(new Date(claim.body.data.claim.pickupDeadline).getTime() <= cutoff.getTime(), 'the pass must not outlive the batch cutoff');
+
+        const almostClosed = await createBatch(merchant.user, 'almost closed', 2);
+        await Batch.updateOne({ _id: almostClosed._id }, { $set: { expiresAt: new Date(Date.now() + 3 * 60 * 1000) } });
+        const late = await guestClaim(almostClosed._id, 311, '203.0.113.45');
+        assert.equal(late.status, 410);
+        assert.equal(late.body.code, 'PICKUP_WINDOW_TOO_SHORT');
+      });
+
+      await t.test('guest holds are capped per network and per batch', async () => {
+        const merchant = await createMerchant('holds');
+        const batch = await createBatch(merchant.user, 'network cap', 20);
+        assert.equal((await guestClaim(batch._id, 320, '203.0.113.46')).status, 201);
+        assert.equal((await guestClaim(batch._id, 321, '203.0.113.46')).status, 201);
+        const third = await guestClaim(batch._id, 322, '203.0.113.46');
+        assert.equal(third.status, 429);
+        assert.equal(third.body.code, 'NETWORK_HOLD_LIMIT');
+
+        const small = await createBatch(merchant.user, 'batch cap', 10);
+        const claimQty = (index, qty, ip) => requestJson('/api/claims', { method: 'POST', ip, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: small._id.toString(), qty, buyerName: `Hold Buyer ${index}`, phone: `0918${String(2000000 + index).padStart(7, '0')}`, deviceToken: `hold-device-${Date.now()}-${index}`, safetyAcknowledged: true }) });
+        assert.equal((await claimQty(330, 5, '203.0.113.47')).status, 201);
+        const overCap = await claimQty(331, 2, '203.0.113.48');
+        assert.equal(overCap.status, 409, 'guests may hold at most 60% of a 10-pack batch (6 packs)');
+        assert.equal(overCap.body.code, 'GUEST_HOLD_LIMIT');
+        assert.equal((await claimQty(332, 1, '203.0.113.49')).status, 201);
+      });
+
+      await t.test('only buyers who collected the food raise verified strikes, and hiding recalls waiting passes', async () => {
+        const merchant = await createMerchant('strikes');
+        const batch = await createBatch(merchant.user, 'strike batch', 5);
+        const devices = [`strike-a-${Date.now()}`, `strike-b-${Date.now()}`, `strike-c-${Date.now()}`];
+        const claims = [];
+        for (const [index, deviceToken] of devices.entries()) {
+          const response = await requestJson('/api/claims', { method: 'POST', ip: `203.0.113.${60 + index}`, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: `Strike Buyer ${index}`, phone: `0919${String(3000000 + index).padStart(7, '0')}`, deviceToken, safetyAcknowledged: true }) });
+          assert.equal(response.status, 201);
+          claims.push(response.body.data.claim);
+        }
+        for (const claim of claims.slice(0, 2)) {
+          const verified = await requestJson(`/api/claims/${claim.qrToken}/verify`, { method: 'PATCH', headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.70' });
+          assert.equal(verified.status, 200);
+        }
+        const pendingReporter = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: devices[2], reason: 'spoilage' }), ip: '203.0.113.71' });
+        assert.equal(pendingReporter.body.data.verifiedClaimer, false, 'a reservation that was never collected does not count');
+        const first = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: devices[0], reason: 'spoilage' }), ip: '203.0.113.72' });
+        assert.equal(first.body.data.verifiedClaimer, true);
+        assert.equal(first.body.data.hidden, false);
+        const second = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: devices[1], reason: 'spoilage' }), ip: '203.0.113.73' });
+        assert.equal(second.body.data.hidden, true);
+        assert.equal((await Claim.findById(claims[2].id)).status, 'recalled', 'hidden food must not be handed over');
+        const lateScan = await requestJson(`/api/claims/${claims[2].qrToken}/verify`, { method: 'PATCH', headers: { authorization: `Bearer ${merchant.token}` }, ip: '203.0.113.70' });
+        assert.equal(lateScan.status, 409);
+      });
+
+      await t.test('verified store name is locked but pickup details stay editable', async () => {
+        const merchant = await createMerchant('identity');
+        const rename = await requestJson('/api/merchants/profile', { method: 'PATCH', ip: '203.0.113.80', headers: { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ storeName: 'A Completely Different Store' }) });
+        assert.equal(rename.status, 409);
+        assert.equal(rename.body.code, 'IDENTITY_LOCKED');
+        const details = await requestJson('/api/merchants/profile', { method: 'PATCH', ip: '203.0.113.80', headers: { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ pickupInstructions: 'Use the side counter' }) });
+        assert.equal(details.status, 200);
+      });
+
+      await t.test('admin decisions are audited and NGO recognition counts only the NGO account', async () => {
+        const admin = await User.create({ role: 'admin', name: 'Integration Provincial Admin', email: `admin-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Integration admin office, Iloilo', location: { type: 'Point', coordinates: [122.56, 10.72] }, assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(admin._id);
+        const ngo = await User.create({ role: 'ngo', name: 'No Phone NGO', email: `ngo-nophone-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, organizationName: 'No Phone Pantry', address: 'Integration NGO location, Iloilo City', location: { type: 'Point', coordinates: [122.56, 10.72] }, verificationStatus: 'pending', verified: false, verificationDocDataUrl: 'data:image/png;base64,AA==' });
+        createdUserIds.push(ngo._id);
+        const adminAuth = { authorization: `Bearer ${signAccessToken(admin)}`, 'content-type': 'application/json' };
+        const approve = await requestJson(`/api/admin/verifications/${ngo._id}`, { method: 'PATCH', ip: '203.0.113.90', headers: adminAuth, body: JSON.stringify({ decision: 'approve' }) });
+        assert.equal(approve.status, 200);
+        assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_approved', targetId: ngo._id }), 'approvals must be in the admin audit trail');
+        const certify = await requestJson(`/api/admin/leaderboard/${ngo._id}/certification`, { method: 'PATCH', ip: '203.0.113.90', headers: adminAuth, body: JSON.stringify({ certified: true }) });
+        assert.equal(certify.status, 409, 'an NGO with no pickups of its own must not be certified');
+        const auditLog = await requestJson('/api/admin/audit-log', { headers: adminAuth, ip: '203.0.113.90' });
+        assert.equal(auditLog.status, 200);
+        assert.ok(auditLog.body.data.entries.some((entry) => entry.action === 'partner_approved'));
+      });
+
+      await t.test('LGU officer activation is kept in the security log', async () => {
+        const inviteToken = crypto.randomBytes(32).toString('hex');
+        const officer = await User.create({ role: 'admin', name: 'Integration Pavia Officer', email: `pavia-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Pavia, Iloilo', location: { type: 'Point', coordinates: [122.55, 10.77] }, assignedMunicipality: 'Pavia', municipality: 'Pavia', verified: false, verificationStatus: 'pending', inviteTokenHash: crypto.createHash('sha256').update(inviteToken).digest('hex'), inviteExpires: new Date(Date.now() + 60 * 60 * 1000) });
+        createdUserIds.push(officer._id);
+        const activation = await requestJson('/api/auth/activate-lgu', { method: 'POST', ip: '203.0.113.91', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: inviteToken, password: 'Integration-Officer-Password-1' }) });
+        assert.equal(activation.status, 200);
+        assert.ok(await AuthLog.findOne({ event: 'lgu_admin_activated', userId: officer._id }), 'activations must not be silently dropped from the log');
+      });
     } finally {
+      await AdminAuditLog.deleteMany({ actorId: { $in: createdUserIds } });
       await Claim.deleteMany({ merchantId: { $in: createdUserIds } });
       await ImpactEntry.deleteMany({ merchantId: { $in: createdUserIds } });
       await Batch.deleteMany({ _id: { $in: createdBatchIds } });

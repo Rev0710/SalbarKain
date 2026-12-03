@@ -10,7 +10,8 @@ const ReportReporter = require('../models/ReportReporter');
 const ImpactEntry = require('../models/ImpactEntry');
 const httpError = require('../utils/httpError');
 const { invalidateBatchCache } = require('../utils/cache');
-const normalizePhone = require('../utils/phone');
+const AdminAuditLog = require('../models/AdminAuditLog');
+const { recordAdminAction } = require('../utils/adminAudit');
 
 const ILOILO_CENTER = [10.7450, 122.5500];
 const MUNICIPALITIES = ['Iloilo City', 'Pavia', 'Santa Barbara', 'Oton', 'Leganes', 'Zarraga', 'Cabatuan', 'Pototan', 'Passi City', 'Miagao', 'Tubungan', 'Other Iloilo Municipality'];
@@ -25,6 +26,9 @@ const safeMongoLocation = (path, fallback) => {
     fallback,
   ] };
 };
+// Completed pickups with no risk flags; only these count toward recognition.
+const COUNTS_FOR_RECOGNITION = { 'riskFlags.0': { $exists: false } };
+const isPlaceholderBarangay = (path) => ({ $in: [{ $toLower: { $trim: { input: { $ifNull: [path, ''] } } } }, ['', 'unspecified', 'general area']] });
 const safeLocationValue = (value, fallback) => typeof value === 'string' && value.trim() && !/^unspecified$/i.test(value.trim()) && !/^iloilo province$/i.test(value.trim()) ? value.trim() : fallback;
 
 async function scopedMerchantIds(req) {
@@ -81,9 +85,12 @@ async function aggregateLedger(req, municipality = 'all') {
   const pipeline = [
     { $lookup: { from: User.collection.name, localField: 'merchantId', foreignField: '_id', as: 'merchant' } },
     { $unwind: { path: '$merchant', preserveNullAndEmptyArrays: true } },
+    // Each rescue is counted where it happened: the municipality and barangay
+    // recorded on the impact entry at pickup time. The store's current profile is
+    // used only for old entries saved with a placeholder location.
     { $addFields: {
-      resolvedMunicipality: safeMongoLocation('$merchant.municipality', 'Iloilo City'),
-      resolvedBarangay: safeMongoLocation('$merchant.barangay', 'General Area'),
+      resolvedMunicipality: safeMongoLocation('$municipality', safeMongoLocation('$merchant.municipality', 'Iloilo City')),
+      resolvedBarangay: { $cond: [isPlaceholderBarangay('$barangay'), safeMongoLocation('$merchant.barangay', 'General Area'), { $trim: { input: '$barangay' } }] },
     } },
   ];
   if (req.user.assignedMunicipality && req.user.assignedMunicipality !== 'ALL') {
@@ -163,24 +170,20 @@ async function listVerifications(req, res) {
   ]);
   const merchantIds = users.filter((user) => user.role === 'merchant').map((user) => user._id);
   const merchantRescues = merchantIds.length ? await ImpactEntry.aggregate([
-    { $match: { merchantId: { $in: merchantIds } } },
+    { $match: { merchantId: { $in: merchantIds }, ...COUNTS_FOR_RECOGNITION } },
     { $group: { _id: '$merchantId', rescues: { $sum: '$quantity' } } },
   ]) : [];
   const rescuesByMerchant = new Map(merchantRescues.map((entry) => [String(entry._id), Number(entry.rescues) || 0]));
-  const ngoUsers = users.filter((user) => user.role === 'ngo' && user.phone);
-  const normalizedNgoPhones = new Set();
-  for (const ngo of ngoUsers) { try { normalizedNgoPhones.add(normalizePhone(ngo.phone)); } catch { /* ignore malformed legacy contacts */ } }
-  const ngoRescues = new Map();
-  if (normalizedNgoPhones.size) {
-    const claims = await Claim.find({ status: 'completed', phone: { $in: [...normalizedNgoPhones] } }).select('+phone qty').lean();
-    for (const claim of claims) {
-      try { const phone = normalizePhone(claim.phone); if (normalizedNgoPhones.has(phone)) ngoRescues.set(phone, (ngoRescues.get(phone) || 0) + Number(claim.qty || 0)); } catch { /* ignore malformed legacy contacts */ }
-    }
-  }
+  const ngoIds = users.filter((user) => user.role === 'ngo').map((user) => user._id);
+  const ngoRescueRows = ngoIds.length ? await Claim.aggregate([
+    { $match: { status: 'completed', claimantUserId: { $in: ngoIds }, ...COUNTS_FOR_RECOGNITION } },
+    { $group: { _id: '$claimantUserId', rescues: { $sum: { $ifNull: ['$quantity', '$qty'] } } } },
+  ]) : [];
+  const ngoRescues = new Map(ngoRescueRows.map((row) => [String(row._id), Number(row.rescues) || 0]));
   const applicants = users.map((user) => {
     const output = adminSafeUser(user);
     if (user.role === 'merchant') output.totalRescuesCompleted = rescuesByMerchant.get(String(user._id)) || 0;
-    else { try { output.totalRescuesCompleted = ngoRescues.get(normalizePhone(user.phone)) || 0; } catch { output.totalRescuesCompleted = 0; } }
+    else output.totalRescuesCompleted = ngoRescues.get(String(user._id)) || 0;
     return output;
   });
   res.set('Cache-Control', 'no-store').json({ success: true, data: { applicants, counts: { pending: pendingCount, verified: verifiedCount, rejected: rejectedCount, all: allCount } } });
@@ -230,6 +233,11 @@ async function reviewVerification(req, res) {
     await Promise.all(pendingNgoClaims.map((row) => User.updateOne({ _id: row._id, role: 'ngo' }, { $inc: { activeNgoClaimCount: -row.count } })));
   }
   invalidateBatchCache();
+  await recordAdminAction(req, {
+    action: { approve: 'partner_approved', reject: 'partner_rejected', suspend: 'partner_suspended' }[decision],
+    targetType: 'user', target: user._id, targetLabel: user.storeName || user.organizationName || user.name,
+    targetMunicipality: user.municipality, reason, details: { role: user.role },
+  });
   res.json({ success: true, data: { applicant: adminSafeUser(user) } });
 }
 
@@ -245,7 +253,7 @@ async function reviewFlaggedBatch(req, res) {
   if (!['restore', 'dismiss', 'recall', 'suspend'].includes(action)) throw httpError(400, 'INVALID_FLAGGED_ACTION', 'Choose dismiss, recall, restore, or suspend.');
   const merchantIds = await scopedMerchantIds(req);
   const scope = { _id: req.params.batchId, $or: [{ status: 'flagged' }, { 'reportLogs.0': { $exists: true } }], ...(merchantIds ? { merchantId: { $in: merchantIds } } : {}) };
-  const batch = await Batch.findOne(scope).select('+reportLogs merchantId expiresAt safeUntil').lean();
+  const batch = await Batch.findOne(scope).select('+reportLogs merchantId expiresAt safeUntil itemName municipality').lean();
   if (!batch) throw httpError(404, 'FLAGGED_BATCH_NOT_FOUND', 'Flagged listing was not found in your jurisdiction.');
   if (action === 'restore' || action === 'dismiss') {
     const now = new Date();
@@ -259,6 +267,11 @@ async function reviewFlaggedBatch(req, res) {
       }
     }
     invalidateBatchCache();
+    await recordAdminAction(req, {
+      action: action === 'dismiss' ? 'batch_dismissed' : 'batch_restored', targetType: 'batch', target: restored._id,
+      targetLabel: restored.itemName, targetMunicipality: restored.municipality,
+      details: { reportsCleared: (batch.reportLogs || []).filter((entry) => !entry.dismissed).length },
+    });
     return res.json({ success: true, data: { batch: { id: restored._id.toString(), status: restored.status } } });
   }
   if (action === 'recall') {
@@ -272,6 +285,10 @@ async function reviewFlaggedBatch(req, res) {
       });
     } finally { await session.endSession(); }
     invalidateBatchCache();
+    await recordAdminAction(req, {
+      action: 'batch_recalled', targetType: 'batch', target: batch._id, targetLabel: batch.itemName,
+      targetMunicipality: batch.municipality, details: { reports: (batch.reportLogs || []).length },
+    });
     return res.json({ success: true, data: { batch: { id: String(batch._id), status: 'flagged' }, recalled: true } });
   }
   const merchant = await User.findOneAndUpdate({ _id: batch.merchantId, role: 'merchant', ...adminScope(req) }, { $set: { verificationStatus: 'suspended', verified: false, verificationReviewedAt: new Date(), verifiedBy: req.user.id, verifiedAt: new Date() } }, { new: true });
@@ -281,6 +298,10 @@ async function reviewFlaggedBatch(req, res) {
   await Claim.updateMany({ merchantId: merchant._id, status: 'pending' }, { $set: { status: 'recalled' } });
   await Promise.all(pendingNgoClaims.map((row) => User.updateOne({ _id: row._id, role: 'ngo' }, { $inc: { activeNgoClaimCount: -row.count } })));
   invalidateBatchCache();
+  await recordAdminAction(req, {
+    action: 'merchant_suspended_from_report', targetType: 'user', target: merchant._id, targetLabel: merchant.storeName,
+    targetMunicipality: merchant.municipality, details: { batchId: String(batch._id) },
+  });
   res.json({ success: true, data: { merchant: { id: merchant._id.toString(), verificationStatus: merchant.verificationStatus } } });
 }
 
@@ -358,6 +379,10 @@ async function inviteLguAdmin(req, res) {
     }
   }
   if (!emailSent) console.info(`[LGU INVITE LINK for ${emailValue}]: ${inviteUrl}`);
+  await recordAdminAction(req, {
+    action: 'lgu_officer_invited', targetType: 'user', target: user._id, targetLabel: user.name,
+    targetMunicipality: assignedMunicipality, details: { emailSent, reinvite: !isNewOfficer },
+  });
   res.status(isNewOfficer ? 201 : 200).json({ success: true, data: { officer: { id: user._id.toString(), officerName: user.name, email: user.email, assignedMunicipality, verificationStatus: 'pending', inviteExpires }, inviteUrl, emailSent, message: emailSent ? 'Invite email sent via SMTP.' : 'Email is not available right now. Copy this secure activation link and share it with the officer.' } });
 }
 
@@ -394,6 +419,10 @@ async function renewLguInvite(req, res, sendEmail) {
       emailSent = true;
     } catch (error) { console.error('LGU invite resend failed:', { code: error.code || 'SMTP_SEND_FAILED' }); }
   }
+  await recordAdminAction(req, {
+    action: 'lgu_invite_renewed', targetType: 'user', target: officer._id, targetLabel: officer.name,
+    targetMunicipality: officer.assignedMunicipality, details: { emailSent, viaEmail: Boolean(sendEmail) },
+  });
   res.set('Cache-Control', 'no-store').json({ success: true, data: { officer: { id: String(officer._id), officerName: officer.name, email: officer.email, assignedMunicipality: officer.assignedMunicipality, inviteExpires: officer.inviteExpires }, inviteUrl, emailSent, message: emailSent ? 'A fresh activation link was emailed.' : 'SMTP is unavailable. Copy and share this fresh activation link.' } });
 }
 
@@ -407,6 +436,7 @@ async function setLguOfficerStatus(req, res) {
   const officer = await User.findOne({ _id: req.params.officerId, role: 'admin', assignedMunicipality: { $ne: 'ALL' } }).select('+inviteTokenHash +inviteExpires');
   if (!officer) throw httpError(404, 'OFFICER_NOT_FOUND', 'Municipal LGU admin was not found.');
   if (officer.verificationStatus === 'pending' && status === 'verified') throw httpError(409, 'INVITE_NOT_ACTIVATED', 'This officer must activate their account from the secure invitation first.');
+  const previousStatus = officer.verificationStatus;
   officer.verificationStatus = status;
   officer.verified = status === 'verified';
   officer.verificationReviewedAt = new Date();
@@ -414,7 +444,27 @@ async function setLguOfficerStatus(req, res) {
   officer.verifiedAt = new Date();
   if (status === 'suspended') { officer.inviteTokenHash = null; officer.inviteExpires = null; }
   await officer.save();
+  await recordAdminAction(req, {
+    action: 'lgu_officer_status_changed', targetType: 'user', target: officer._id, targetLabel: officer.name,
+    targetMunicipality: officer.assignedMunicipality, details: { from: previousStatus, to: status },
+  });
   res.set('Cache-Control', 'no-store').json({ success: true, data: { officer: { id: String(officer._id), officerName: officer.name, assignedMunicipality: officer.assignedMunicipality, verificationStatus: officer.verificationStatus, verified: officer.verified } } });
+}
+
+// Completed packs per verified NGO account, counted from the NGO's own claims
+// (not by matching phone numbers), optionally limited to stores in scope.
+async function ngoRescueTotals(ngoIds, merchantIds) {
+  if (!ngoIds.length) return new Map();
+  const rows = await Claim.aggregate([
+    { $match: {
+      status: 'completed',
+      claimantUserId: { $in: ngoIds },
+      ...COUNTS_FOR_RECOGNITION,
+      ...(merchantIds ? { merchantId: { $in: merchantIds } } : {}),
+    } },
+    { $group: { _id: '$claimantUserId', rescues: { $sum: { $ifNull: ['$quantity', '$qty'] } } } },
+  ]);
+  return new Map(rows.map((row) => [String(row._id), Number(row.rescues) || 0]));
 }
 
 async function leaderboard(req, res) {
@@ -422,11 +472,11 @@ async function leaderboard(req, res) {
   const scope = adminScope(req);
   const [merchantUsers, ngoUsers] = await Promise.all([
     User.find({ role: 'merchant', ...scope, $or: [{ verificationStatus: 'verified' }, { verified: true }] }).select('storeName municipality barangay zeroWasteCertified').lean(),
-    User.find({ role: 'ngo', ...scope, $or: [{ verificationStatus: 'verified' }, { verified: true }] }).select('name organizationName phone municipality barangay zeroWasteCertified').lean(),
+    User.find({ role: 'ngo', ...scope, $or: [{ verificationStatus: 'verified' }, { verified: true }] }).select('name organizationName municipality barangay zeroWasteCertified').lean(),
   ]);
   const merchantIds = merchantUsers.map((user) => user._id);
   const merchantTotals = merchantIds.length ? await ImpactEntry.aggregate([
-    { $match: { merchantId: { $in: merchantIds } } },
+    { $match: { merchantId: { $in: merchantIds }, ...COUNTS_FOR_RECOGNITION } },
     { $group: { _id: '$merchantId', rescues: { $sum: '$quantity' } } },
   ]) : [];
   const merchantRescues = new Map(merchantTotals.map((row) => [String(row._id), Number(row.rescues) || 0]));
@@ -434,25 +484,9 @@ async function leaderboard(req, res) {
     const rescues = merchantRescues.get(String(merchant._id)) || 0;
     return { id: String(merchant._id), storeName: merchant.storeName, municipality: safeLocationValue(merchant.municipality, 'Iloilo City'), barangay: safeLocationValue(merchant.barangay, 'General Area'), rescues, foodDivertedKg: Number((rescues * 0.5).toFixed(2)), target: 50, zeroWasteCertified: merchant.zeroWasteCertified === true };
   }).sort((a, b) => b.rescues - a.rescues || a.storeName.localeCompare(b.storeName));
-  const phoneToNgos = new Map();
-  for (const ngo of ngoUsers) {
-    if (!ngo.phone) continue;
-    try { const normalized = normalizePhone(ngo.phone); phoneToNgos.set(normalized, [...(phoneToNgos.get(normalized) || []), ngo]); } catch { /* ignore invalid legacy contact values */ }
-  }
-  const normalizedPhones = [...phoneToNgos.keys()];
-  const ngoRescues = new Map();
-  if (normalizedPhones.length) {
-    const merchantIds = await scopedMerchantIds(req);
-    const match = { status: 'completed', phone: { $in: normalizedPhones } };
-    if (merchantIds) match.merchantId = { $in: merchantIds };
-    const claims = await Claim.find(match).select('+phone qty').lean();
-    for (const claim of claims) {
-      try { const normalized = normalizePhone(claim.phone); if (phoneToNgos.has(normalized)) ngoRescues.set(normalized, (ngoRescues.get(normalized) || 0) + Number(claim.qty || 0)); } catch { /* skip malformed historical contact values */ }
-    }
-  }
+  const ngoRescues = await ngoRescueTotals(ngoUsers.map((ngo) => ngo._id), await scopedMerchantIds(req));
   const ngos = ngoUsers.map((ngo) => {
-    let rescues = 0;
-    try { rescues = ngoRescues.get(normalizePhone(ngo.phone)) || 0; } catch { /* leave this NGO at zero */ }
+    const rescues = ngoRescues.get(String(ngo._id)) || 0;
     return { id: String(ngo._id), name: ngo.organizationName || ngo.name, municipality: safeLocationValue(ngo.municipality, 'Iloilo City'), barangay: safeLocationValue(ngo.barangay, 'General Area'), rescues, foodDivertedKg: Number((rescues * 0.5).toFixed(2)), target: 100, zeroWasteCertified: ngo.zeroWasteCertified === true };
   }).sort((a, b) => b.rescues - a.rescues || a.name.localeCompare(b.name));
   res.set('Cache-Control', 'no-store').json({ success: true, data: { merchants, ngos } });
@@ -463,22 +497,46 @@ async function setPartnerCertification(req, res) {
   if (typeof certified !== 'boolean') throw httpError(400, 'INVALID_CERTIFICATION', 'Choose whether to issue or revoke the certification.');
   const user = await User.findOne({ _id: req.params.userId, role: { $in: ['merchant', 'ngo'] }, ...adminScope(req), $or: [{ verificationStatus: 'verified' }, { verified: true }] });
   if (!user) throw httpError(404, 'PARTNER_NOT_FOUND', 'Verified partner was not found in your jurisdiction.');
+  let eligibleRescues = null;
   if (certified) {
-    const rescues = await ImpactEntry.aggregate([{ $match: user.role === 'merchant' ? { merchantId: user._id } : { ...adminScope(req) } }, { $group: { _id: null, quantity: { $sum: '$quantity' } } }]);
-    let eligibleRescues = Number(rescues[0]?.quantity || 0);
-    if (user.role === 'ngo' && user.phone) {
-      const normalized = normalizePhone(user.phone);
-      const merchantIds = await scopedMerchantIds(req);
-      const match = { status: 'completed', phone: normalized, ...(merchantIds ? { merchantId: { $in: merchantIds } } : {}) };
-      const claims = await Claim.find(match).select('+phone qty').lean();
-      eligibleRescues = claims.reduce((sum, claim) => { try { return normalizePhone(claim.phone) === normalized ? sum + Number(claim.qty || 0) : sum; } catch { return sum; } }, 0);
+    if (user.role === 'merchant') {
+      const [row] = await ImpactEntry.aggregate([
+        { $match: { merchantId: user._id, ...COUNTS_FOR_RECOGNITION } },
+        { $group: { _id: null, quantity: { $sum: '$quantity' } } },
+      ]);
+      eligibleRescues = Number(row?.quantity || 0);
+    } else {
+      // Counted from this NGO's own completed claims only. (Previously an NGO with
+      // no phone number was credited with every rescue in the jurisdiction.)
+      eligibleRescues = (await ngoRescueTotals([user._id], await scopedMerchantIds(req))).get(String(user._id)) || 0;
     }
     const threshold = user.role === 'merchant' ? 50 : 100;
     if (eligibleRescues < threshold) throw httpError(409, 'RECOGNITION_THRESHOLD_NOT_MET', `This partner needs at least ${threshold} completed rescue packs.`);
   }
   user.zeroWasteCertified = certified;
   await user.save();
+  await recordAdminAction(req, {
+    action: 'partner_certification_changed', targetType: 'user', target: user._id,
+    targetLabel: user.storeName || user.organizationName || user.name, targetMunicipality: user.municipality,
+    details: { certified, eligibleRescues },
+  });
   res.json({ success: true, data: { id: user._id.toString(), zeroWasteCertified: user.zeroWasteCertified } });
 }
 
-module.exports = { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification };
+// Admin decision history. The Provincial Super-Admin sees every entry; a
+// municipal officer sees entries made in, or about partners in, their municipality.
+async function listAdminAuditLog(req, res) {
+  const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const jurisdiction = req.user.assignedMunicipality || 'ALL';
+  const filter = jurisdiction === 'ALL' ? {} : { $or: [{ actorJurisdiction: jurisdiction }, { targetMunicipality: jurisdiction }] };
+  if (typeof req.query.action === 'string' && AdminAuditLog.ADMIN_ACTIONS.includes(req.query.action)) filter.action = req.query.action;
+  const entries = await AdminAuditLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { entries: entries.map((entry) => ({
+    id: String(entry._id), createdAt: entry.createdAt, action: entry.action,
+    actorName: entry.actorName, actorJurisdiction: entry.actorJurisdiction,
+    targetType: entry.targetType, targetId: String(entry.targetId), targetLabel: entry.targetLabel,
+    targetMunicipality: entry.targetMunicipality, reason: entry.reason, details: entry.details,
+  })) } });
+}
+
+module.exports = { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog };

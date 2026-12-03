@@ -1,8 +1,16 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
+// Every event name passed to recordAuthEvent must be listed here: the schema is
+// strict, so an unlisted name is rejected and the audit entry is silently lost.
+const AUTH_EVENTS = [
+  'login_success', 'login_failure', 'register_success', 'register_failure', 'rate_limited', 'suspicious_input',
+  'lgu_admin_activated', 'password_change_success', 'password_change_failure',
+];
+const SUCCESS_EVENTS = new Set(['login_success', 'register_success', 'lgu_admin_activated', 'password_change_success']);
+
 const authLogSchema = new Schema({
-  event: { type: String, enum: ['login_success', 'login_failure', 'register_success', 'register_failure', 'rate_limited', 'suspicious_input'], required: true, index: true },
+  event: { type: String, enum: AUTH_EVENTS, required: true, index: true },
   result: { type: String, enum: ['success', 'failure', 'blocked', 'suspicious'], required: true },
   userId: { type: Schema.Types.ObjectId, ref: 'User' },
   emailHash: { type: String, index: true },
@@ -17,3 +25,5 @@ authLogSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 authLogSchema.index({ event: 1, createdAt: -1 });
 
 module.exports = mongoose.model('AuthLog', authLogSchema);
+module.exports.AUTH_EVENTS = AUTH_EVENTS;
+module.exports.SUCCESS_EVENTS = SUCCESS_EVENTS;

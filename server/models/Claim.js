@@ -18,6 +18,12 @@ const claimSchema = new Schema({
   deviceToken: { type: String, required: true, trim: true, maxlength: 100, select: false },
   phone: { type: String, required: true, trim: true, maxlength: 24, select: false },
   safetyAcknowledged: { type: Boolean, required: true, default: false },
+  // Pseudonymized (HMAC) network of the device that created the reservation.
+  // Used to cap guest holds per network and to flag handoffs verified from the
+  // same network that created the claim. Never returned to clients.
+  creatorIpHash: { type: String, trim: true, maxlength: 64, select: false, index: true },
+  // Reasons an LGU reviewer should double-check this rescue (e.g. same_network_as_store).
+  riskFlags: { type: [{ type: String, enum: ['same_network_as_store'] }], default: [] },
   pickupDeadline: { type: Date, required: true, index: true },
   completedAt: { type: Date, default: null, index: true },
   status: { type: String, enum: ['pending', 'completed', 'expired', 'cancelled', 'recalled'], default: 'pending', required: true, index: true },

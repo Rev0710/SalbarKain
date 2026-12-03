@@ -5,12 +5,12 @@ const REPORT_TYPES = [
   {
     value: 'spoilage',
     title: 'Spoiled / Expired / Unsafe Food',
-    description: 'Food smells off, is past safe consumption time, or poses an allergen hazard. Two verified spoilage strikes hide the listing for LGU review.',
+    description: 'Food smells off, is past safe consumption time, or poses an allergen hazard. Reports from buyers who picked up this food count as verified; two verified spoilage strikes hide the listing for LGU review.',
   },
   {
     value: 'general',
     title: 'Misleading Listing / Store Closed',
-    description: 'Wrong price, inaccurate quantity, or storefront is already closed. Three verified reports hide the listing for review.',
+    description: 'Wrong price, inaccurate quantity, or storefront is already closed. Three reports from verified buyers hide the listing for review.',
   },
 ];
 

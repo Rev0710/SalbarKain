@@ -8,7 +8,7 @@ const { batchCache, BATCH_CACHE_PREFIX, invalidateBatchCache } = require('../uti
 const { hashIdentifier } = require('../utils/authAudit');
 const ReportReporter = require('../models/ReportReporter');
 const Claim = require('../models/Claim');
-const normalizePhone = require('../utils/phone');
+const mongoose = require('mongoose');
 
 function normalizeDemoPhotoUrl(photoUrl) {
   if (typeof photoUrl !== 'string') return photoUrl;
@@ -317,7 +317,22 @@ async function listMyHistory(req, res) {
   res.status(200).json({ success: true, data: { batches } });
 }
 
+// Hidden food must not be handed over: cancel its waiting pickup passes and
+// release the NGO pass slots they were holding.
+async function recallPendingClaims(batchId) {
+  const pendingNgoClaims = await Claim.aggregate([
+    { $match: { batchId, status: 'pending', isNgoClaim: true, claimantUserId: { $exists: true } } },
+    { $group: { _id: '$claimantUserId', count: { $sum: 1 } } },
+  ]);
+  await Claim.updateMany({ batchId, status: 'pending' }, { $set: { status: 'recalled' } });
+  await Promise.all(pendingNgoClaims.map((row) => User.updateOne(
+    { _id: row._id, role: 'ngo' },
+    [{ $set: { activeNgoClaimCount: { $max: [0, { $subtract: ['$activeNgoClaimCount', row.count] }] } } }],
+  )));
+}
+
 async function reportBatch(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
   const deviceToken = req.body?.deviceToken;
   if (typeof deviceToken !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(deviceToken)) {
     throw httpError(400, 'INVALID_REPORTER', 'A valid device token is required to report a batch.');
@@ -333,20 +348,18 @@ async function reportBatch(req, res) {
   if (reporter?.shadowMuted) throw httpError(429, 'REPORTER_MUTED', 'Reports from this device are temporarily unavailable.');
   const recentReports = (reporter?.reportTimes || []).filter((time) => new Date(time) > windowStart);
   if (recentReports.length >= 2) throw httpError(429, 'REPORT_LIMIT_REACHED', 'This device can submit up to two reports every 24 hours.');
+  if (!(await Batch.exists({ _id: req.params.id }))) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
   if (await Batch.exists({ _id: req.params.id, 'reportLogs.deviceToken': reporterHash })) throw httpError(409, 'ALREADY_REPORTED', 'You already reported this listing.');
   let photoUrl = '';
   if (req.file) {
     try { photoUrl = await uploadImageBuffer(req.file, { folder: 'salbarkain/report-proof' }); }
     catch { throw httpError(503, 'REPORT_PHOTO_UPLOAD_FAILED', 'The attached photo could not be uploaded. Try again without the photo.'); }
   }
-  let normalizedPhone = '';
-  if (typeof req.body?.phone === 'string' && req.body.phone.trim()) {
-    try { normalizedPhone = normalizePhone(req.body.phone); } catch { normalizedPhone = ''; }
-  }
-  const verifiedClaimer = await Claim.exists({
-    batchId: req.params.id,
-    $or: [{ deviceToken }, ...(normalizedPhone ? [{ phone: normalizedPhone }] : [])],
-  });
+  // A report counts as "verified" only when this same device actually collected
+  // food from this batch (a completed, store-verified pickup). Pending, cancelled
+  // or expired reservations, and typed-in phone numbers, do not qualify: those
+  // let anyone manufacture strikes against a rival listing.
+  const verifiedClaimer = await Claim.exists({ batchId: req.params.id, status: 'completed', deviceToken });
   await ReportReporter.updateOne({ deviceTokenHash: reporterHash }, { $setOnInsert: { deviceTokenHash: reporterHash, reportTimes: [], falseFlags: 0, shadowMuted: false } }, { upsert: true });
   const recentReportTimes = {
     $filter: {
@@ -383,7 +396,10 @@ async function reportBatch(req, res) {
   const shouldHide = batch.verifiedSpoilageFlags >= 2 || batch.verifiedTotalFlags >= 3;
   if (shouldHide || verifiedSpoilageIncrement && batch.verifiedSpoilageFlags === 1) {
     await Batch.updateOne({ _id: batch._id }, { $set: { ...(shouldHide ? { status: 'flagged' } : {}), foodSafetyFlagged: true } });
-    if (shouldHide) batch.status = 'flagged';
+    if (shouldHide) {
+      batch.status = 'flagged';
+      await recallPendingClaims(batch._id);
+    }
     batch.foodSafetyFlagged = true;
   }
   invalidateBatchCache();

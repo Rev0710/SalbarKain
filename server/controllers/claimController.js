@@ -9,6 +9,32 @@ const normalizePhone = require('../utils/phone');
 const { batchCache, invalidateBatchCache } = require('../utils/cache');
 const { expireClaimAndRestore } = require('../utils/claimExpiry');
 const { getEffectiveUnitPrice, isFlashDropActive } = require('../utils/pricing');
+const { hashIdentifier } = require('../utils/authAudit');
+
+const PICKUP_WINDOW_MS = 45 * 60 * 1000;
+const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
+// Guests on one network may hold at most this many pending passes at once.
+const MAX_PENDING_GUEST_CLAIMS_PER_NETWORK = 2;
+// Pending guest holds on one batch may not exceed this share of the batch
+// (never less than one full guest claim), so one person cannot lock it all.
+const GUEST_HOLD_SHARE = 0.6;
+// Completed pickups with no risk flags; only these count toward certificates.
+const COUNTS_FOR_RECOGNITION = { 'riskFlags.0': { $exists: false } };
+
+function guestHoldCap(quantity) {
+  return Math.max(5, Math.ceil((Number(quantity) || 0) * GUEST_HOLD_SHARE));
+}
+
+// Stores see only the last two characters of a pickup code, so they cannot
+// complete a handoff without the buyer presenting the full code or QR.
+function pickupCodeHint(qrToken) {
+  return typeof qrToken === 'string' && qrToken.length >= 2 ? `••••${qrToken.slice(-2)}` : '••••••';
+}
+
+function samePhone(left, right) {
+  if (!left || !right) return false;
+  try { return normalizePhone(left) === normalizePhone(right); } catch { return false; }
+}
 
 function validateClaimBody(body, requestedQty) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -61,13 +87,17 @@ async function generateUniquePickupCode() {
 async function createClaim(req, res) {
   const quantityField = req.body?.quantity ?? req.body?.qty;
   const requestedQty = Math.max(1, Number.parseInt(quantityField, 10) || 1);
+  if (req.user && ['merchant', 'admin'].includes(req.user.role)) {
+    throw httpError(403, 'PARTNER_CANNOT_RESERVE', 'Store and LGU accounts cannot reserve food. Sign out to reserve as a resident.');
+  }
   const verifiedNgoBuyer = req.user?.role === 'ngo' && (req.user.verificationStatus === 'verified' || req.user.verified === true);
   if (!verifiedNgoBuyer && requestedQty > 5) throw httpError(400, 'QUANTITY_LIMIT_EXCEEDED', 'Everyday buyers can reserve up to 5 packs per pickup.');
   const input = validateClaimBody(req.body, requestedQty);
+  const creatorIpHash = hashIdentifier(req.ip);
   const session = await mongoose.startSession();
   const qrToken = await generateUniquePickupCode();
   const now = new Date();
-  const pickupDeadline = new Date(now.getTime() + 45 * 60 * 1000);
+  let pickupDeadline = new Date(now.getTime() + PICKUP_WINDOW_MS);
   let createdClaim;
 
   try {
@@ -85,12 +115,37 @@ async function createClaim(req, res) {
         throw httpError(409, 'ACTIVE_CLAIM_EXISTS', 'You already have a pending pickup. Complete or wait for it to expire before claiming another batch.');
       }
 
-      const candidateBatch = await Batch.findById(input.batchId).session(session).select('merchantId isDonationOnly ngoPriorityUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
+      const candidateBatch = await Batch.findById(input.batchId).session(session).select('merchantId quantity isDonationOnly ngoPriorityUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
       if (candidateBatch?.status === 'flagged') throw httpError(410, 'BATCH_RECALLED', 'This listing is under an LGU safety review and cannot be claimed.');
-      const merchant = candidateBatch && await User.findOne({ _id: candidateBatch.merchantId, role: 'merchant', $or: [{ verificationStatus: 'verified' }, { verified: true }] }).session(session).select('_id municipality barangay').lean();
+      const merchant = candidateBatch && await User.findOne({ _id: candidateBatch.merchantId, role: 'merchant', $or: [{ verificationStatus: 'verified' }, { verified: true }] }).session(session).select('_id municipality barangay phone contactNumber').lean();
       if (!merchant) throw httpError(404, 'BATCH_UNAVAILABLE', 'This batch is not currently available.');
       if (new Date(candidateBatch.expiresAt) <= now || new Date(candidateBatch.safeUntil || candidateBatch.expiresAt) <= now) throw httpError(410, 'BATCH_EXPIRED', 'This food batch is past its safe pickup window.');
+      // A store cannot reserve its own food with its own registered number.
+      if (samePhone(input.phone, merchant.phone) || samePhone(input.phone, merchant.contactNumber)) {
+        throw httpError(403, 'STORE_CANNOT_RESERVE_OWN', 'This mobile number belongs to the store. Stores cannot reserve their own listings.');
+      }
+      // The pass never outlives the batch's pickup cutoff or food-safety time.
+      const batchCutoff = Math.min(new Date(candidateBatch.expiresAt).getTime(), new Date(candidateBatch.safeUntil || candidateBatch.expiresAt).getTime());
+      pickupDeadline = new Date(Math.min(now.getTime() + PICKUP_WINDOW_MS, batchCutoff));
+      if (pickupDeadline.getTime() - now.getTime() < MIN_PICKUP_WINDOW_MS) {
+        throw httpError(410, 'PICKUP_WINDOW_TOO_SHORT', 'This batch closes in less than 5 minutes, so there is not enough time to reserve and pick it up.');
+      }
       const verifiedNgo = req.user?.role === 'ngo' && (req.user.verificationStatus === 'verified' || req.user.verified);
+      if (!verifiedNgo) {
+        if (creatorIpHash) {
+          const pendingOnNetwork = await Claim.countDocuments({ status: 'pending', isNgoClaim: false, creatorIpHash, pickupDeadline: { $gt: now } }).session(session);
+          if (pendingOnNetwork >= MAX_PENDING_GUEST_CLAIMS_PER_NETWORK) {
+            throw httpError(429, 'NETWORK_HOLD_LIMIT', 'Too many active pickups were reserved from this network. Complete or cancel one before reserving another.');
+          }
+        }
+        const [held] = await Claim.aggregate([
+          { $match: { batchId: input.batchId, status: 'pending', isNgoClaim: false, pickupDeadline: { $gt: now } } },
+          { $group: { _id: null, qty: { $sum: { $ifNull: ['$quantity', '$qty'] } } } },
+        ]).session(session);
+        if ((Number(held?.qty) || 0) + requestedQty > guestHoldCap(candidateBatch.quantity)) {
+          throw httpError(409, 'GUEST_HOLD_LIMIT', 'The remaining packs are already reserved by other neighbors. Check again after their pickup window.');
+        }
+      }
       if (verifiedNgo) {
         const reservedNgoSlot = await User.findOneAndUpdate(
           { _id: req.user.id, role: 'ngo', $or: [{ verificationStatus: 'verified' }, { verified: true }], activeNgoClaimCount: { $lt: 3 } },
@@ -139,6 +194,7 @@ async function createClaim(req, res) {
         phone: input.phone,
         ...(verifiedNgo ? { claimantUserId: req.user.id, isNgoClaim: true } : {}),
         safetyAcknowledged: true,
+        ...(creatorIpHash ? { creatorIpHash } : {}),
         priceAtClaim,
         totalPrice,
         estimatedSavings: Number((unitSavings * requestedQty).toFixed(2)),
@@ -235,7 +291,7 @@ async function verifyClaim(req, res) {
     throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
   }
 
-  const claim = await Claim.findOne({ qrToken }).select('+qrToken');
+  const claim = await Claim.findOne({ qrToken }).select('+qrToken +creatorIpHash');
   if (!claim || claim.merchantId.toString() !== req.user.id) {
     throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
   }
@@ -250,15 +306,24 @@ async function verifyClaim(req, res) {
   }
 
   if (!(req.user.verificationStatus === 'verified' || req.user.verified)) throw httpError(403, 'VERIFICATION_REQUIRED', 'A verified merchant account is required to redeem pickup passes.');
+  // A handoff confirmed from the same network that created the reservation is
+  // still allowed (a buyer may use the store Wi-Fi) but is flagged for LGU review
+  // and excluded from partner recognition until reviewed.
+  const verifierIpHash = hashIdentifier(req.ip);
+  const riskFlags = claim.creatorIpHash && verifierIpHash && claim.creatorIpHash === verifierIpHash ? ['same_network_as_store'] : [];
   const session = await mongoose.startSession();
   let completed;
   try {
     await session.withTransaction(async () => {
+      const batchState = await Batch.findById(claim.batchId).session(session).select('status').lean();
+      if (batchState && ['flagged', 'withdrawn'].includes(batchState.status)) {
+        throw httpError(410, 'BATCH_RECALLED', 'This listing was withdrawn or is under an LGU safety review. Do not hand over this food.');
+      }
       const validBatch = await Batch.findOne({ _id: claim.batchId, expiresAt: { $gt: now }, $or: [{ safeUntil: { $gt: now } }, { safeUntil: { $exists: false } }] }).session(session).select('itemName merchantId').lean();
       if (!validBatch) throw httpError(410, 'PICKUP_PASS_EXPIRED', 'This food batch is past its safe pickup window.');
       completed = await Claim.findOneAndUpdate(
         { _id: claim._id, merchantId: req.user.id, status: 'pending', pickupDeadline: { $gt: now } },
-        { $set: { status: 'completed', completedAt: now } },
+        { $set: { status: 'completed', completedAt: now, riskFlags } },
         { session, returnDocument: 'after' },
       );
       if (!completed) throw httpError(409, 'CLAIM_NOT_PENDING', 'This pickup pass is no longer pending.');
@@ -278,6 +343,8 @@ async function verifyClaim(req, res) {
         foodKg: Number((completed.qty * 0.5).toFixed(2)),
         co2eKg: Number((completed.qty * 1.25).toFixed(2)),
         completedAt: now,
+        claimantUserId: completed.claimantUserId || null,
+        riskFlags,
       }], { session });
     });
   } catch (error) {
@@ -310,13 +377,19 @@ async function reviewClaim(req, res) {
   if (req.body?.reviewComment !== undefined && typeof req.body.reviewComment !== 'string') throw httpError(400, 'INVALID_REVIEW_COMMENT', 'Review comment must be text.');
   const reviewComment = (req.body?.reviewComment || '').trim();
   if (reviewComment.length > 240) throw httpError(400, 'INVALID_REVIEW_COMMENT', 'Review comment must be 240 characters or fewer.');
+  // Only the device that reserved the food can rate it, so a store that knows a
+  // pickup code cannot review its own handoffs.
+  const deviceToken = req.body?.deviceToken;
+  if (typeof deviceToken !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(deviceToken)) {
+    throw httpError(400, 'INVALID_DEVICE_TOKEN', 'Rate this pickup from the phone or browser that reserved it.');
+  }
 
   const session = await mongoose.startSession();
   let summary;
   try {
     await session.withTransaction(async () => {
-      const claim = await Claim.findOne({ qrToken }).session(session).select('+qrToken status rating merchantId').lean();
-      if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
+      const claim = await Claim.findOne({ qrToken, deviceToken }).session(session).select('+qrToken status rating merchantId').lean();
+      if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'This pickup was not reserved on this device.');
       if (claim.status !== 'completed') throw httpError(403, 'PICKUP_NOT_VERIFIED', 'Only a pickup verified by the store can be reviewed.');
       if (claim.rating != null) throw httpError(409, 'REVIEW_ALREADY_SUBMITTED', 'A rating has already been submitted for this pickup.');
 
@@ -351,6 +424,7 @@ async function listMerchantActiveClaims(req, res) {
   })
     .select('+qrToken buyerName qty priceAtClaim pickupDeadline batchId')
     .populate({ path: 'batchId', select: 'itemName photoUrl isDonationOnly' })
+    // qrToken is read only to build a hint; the full code is never sent to the store.
     .sort({ pickupDeadline: 1 })
     .lean();
 
@@ -359,7 +433,7 @@ async function listMerchantActiveClaims(req, res) {
     data: {
       claims: claims.map((claim) => ({
         id: claim._id.toString(),
-        qrToken: claim.qrToken,
+        pickupCodeHint: pickupCodeHint(claim.qrToken),
         buyerName: claim.buyerName,
         qty: claim.qty,
         priceAtClaim: claim.priceAtClaim,
@@ -375,11 +449,12 @@ async function listMerchantActiveClaims(req, res) {
 
 async function listMerchantHistory(req, res) {
   const claims = await Claim.find({ merchantId: req.user.id, status: 'completed' })
-    .select('+qrToken buyerName qty quantity priceAtClaim totalPrice completedAt updatedAt batchId')
+    .select('+qrToken buyerName qty quantity priceAtClaim totalPrice completedAt updatedAt batchId riskFlags')
     .populate({ path: 'batchId', select: 'itemName isDonationOnly' })
     .sort({ completedAt: -1, updatedAt: -1 }).lean();
   res.set('Cache-Control', 'no-store').json({ success: true, data: { claims: claims.map((claim) => ({
-    id: String(claim._id), buyerName: claim.buyerName, qrToken: claim.qrToken,
+    id: String(claim._id), buyerName: claim.buyerName, pickupCodeHint: pickupCodeHint(claim.qrToken),
+    needsLguReview: Array.isArray(claim.riskFlags) && claim.riskFlags.length > 0,
     quantity: Number(claim.quantity || claim.qty || 1), itemName: claim.batchId?.itemName || 'Surplus batch',
     totalPrice: Number(claim.totalPrice ?? (Number(claim.priceAtClaim || 0) * Number(claim.qty || 1))),
     isDonationOnly: Boolean(claim.batchId?.isDonationOnly || Number(claim.totalPrice || 0) === 0),
@@ -390,7 +465,7 @@ async function listMerchantHistory(req, res) {
 async function ngoImpact(req, res) {
   const ngo = await User.findById(req.user.id).select('activeNgoClaimCount').lean();
   const [totals] = await Claim.aggregate([
-    { $match: { claimantUserId: new mongoose.Types.ObjectId(req.user.id), status: 'completed' } },
+    { $match: { claimantUserId: new mongoose.Types.ObjectId(req.user.id), status: 'completed', ...COUNTS_FOR_RECOGNITION } },
     { $group: { _id: null, completedPickups: { $sum: 1 }, rescuedPacks: { $sum: { $ifNull: ['$quantity', '$qty'] } } } },
   ]);
   const packs = Number(totals?.rescuedPacks || 0);
@@ -404,10 +479,13 @@ async function ngoImpact(req, res) {
 async function merchantImpact(req, res) {
   const [totals] = await Claim.aggregate([
     { $match: { merchantId: new mongoose.Types.ObjectId(req.user.id), status: 'completed' } },
+    { $addFields: { flagged: { $gt: [{ $size: { $ifNull: ['$riskFlags', []] } }, 0] } } },
     { $group: {
       _id: null,
-      completedRescues: { $sum: 1 },
-      rescuedPacks: { $sum: '$qty' },
+      // Flagged handoffs still count as revenue but not toward the certificate.
+      completedRescues: { $sum: { $cond: ['$flagged', 0, 1] } },
+      rescuedPacks: { $sum: { $cond: ['$flagged', 0, '$qty'] } },
+      pendingReviewRescues: { $sum: { $cond: ['$flagged', 1, 0] } },
       revenueRecovered: { $sum: { $multiply: ['$priceAtClaim', '$qty'] } },
     } },
   ]);
@@ -417,6 +495,7 @@ async function merchantImpact(req, res) {
     data: {
       completedRescues,
       rescuedPacks: Number(totals?.rescuedPacks || 0),
+      pendingReviewRescues: Number(totals?.pendingReviewRescues || 0),
       foodDivertedKg: Number((completedRescues * 0.5).toFixed(1)),
       revenueRecovered: Number((totals?.revenueRecovered || 0).toFixed(2)),
     },
