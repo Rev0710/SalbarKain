@@ -111,18 +111,18 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
   const organizationName = session?.organizationName || 'Community relief partner';
 
   const reload = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
-    setRefreshing(true);
+    if (!silent) { setLoading(true); setRefreshing(true); }
     try {
       const { data } = await api.get('/batches', { params: { limit: 100 } });
       const rows = Array.isArray(data?.data?.batches) ? data.data.batches : [];
       setBatches(rows.filter(batch => batch.isDonationOnly || (batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > serverNow())));
       setError('');
     } catch (err) {
-      setError(err.response?.data?.message || 'Relief batches could not load just now.');
+      // A failed background check keeps the current feed on screen.
+      if (!silent) setError(err.response?.data?.message || 'Relief batches could not load just now.');
     } finally {
       setLoading(false);
-      setRefreshing(false);
+      if (!silent) setRefreshing(false);
     }
   }, []);
 
@@ -139,6 +139,13 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
   }, []);
 
   useEffect(() => { void reload(); void refreshStats(); }, [reload, refreshStats]);
+  // Pick up donations that merchants post or remove without a manual refresh.
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible' && navigator.onLine) void reload({ silent: true }); };
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [reload]);
   useEffect(() => {
     const timer = window.setInterval(() => setClock(serverNow()), 1000);
     return () => window.clearInterval(timer);

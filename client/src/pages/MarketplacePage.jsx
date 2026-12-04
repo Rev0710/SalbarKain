@@ -65,11 +65,11 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
   const [reportBusy, setReportBusy] = useState(false);
   const hasLoadedBatches = useRef(false);
   const origin = useMemo(() => userCoords ? { lng: userCoords[0], lat: userCoords[1] } : null, [userCoords]);
-  const refresh = useCallback(async (signal, point) => {
+  const refresh = useCallback(async (signal, point, { quiet = false } = {}) => {
     if (!hasLoadedBatches.current) setLoading(true);
-    setError('');
+    if (!quiet) setError('');
     try { const params = point ? { lat: point.lat, lng: point.lng, radius: 50000, limit: 100 } : { limit: 100 }; const { data } = await api.get('/batches', { params, signal }); setBatches(Array.isArray(data?.data?.batches) ? data.data.batches : []); hasLoadedBatches.current = true; }
-    catch (err) { if (err.code !== 'ERR_CANCELED') setError(err.response?.data?.message || 'The live marketplace is unavailable. Try again shortly.'); }
+    catch (err) { if (err.code !== 'ERR_CANCELED' && !quiet) setError(err.response?.data?.message || 'The live marketplace is unavailable. Try again shortly.'); }
     finally { hasLoadedBatches.current = true; setLoading(false); }
   }, []);
   useEffect(() => {
@@ -84,6 +84,14 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
   useEffect(() => { const c = new AbortController(); refresh(c.signal, origin); return () => c.abort(); }, [refresh, refreshTrigger, session?.token, origin]);
   useEffect(() => { const online = () => setOffline(false); const offlineEvent = () => setOffline(true); window.addEventListener('online', online); window.addEventListener('offline', offlineEvent); return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offlineEvent); }; }, []);
   useEffect(() => { const timer = window.setInterval(() => setNow(serverNow()), 15_000); return () => window.clearInterval(timer); }, []);
+  // Pick up batches that merchants post or remove without a manual refresh.
+  // Quiet: a failed background check never replaces the list with an error.
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible' && navigator.onLine) void refresh(undefined, origin, { quiet: true }); };
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [refresh, origin]);
 
   function locateMe() {
     if (locationStatus === 'locating') return;

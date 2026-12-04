@@ -7,6 +7,7 @@ import { api } from '../utils/api.js';
 import { ILOILO_CENTER, ILOILO_MAP_OPTIONS, isWithinIloilo } from '../utils/iloiloMap.js';
 import ReliableTileLayer from '../components/ReliableTileLayer.jsx';
 import OfflineIloiloLayer from '../components/OfflineIloiloLayer.jsx';
+import { leafletPinOptions } from '../utils/mapPin.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
@@ -94,7 +95,7 @@ function MapPins({ features }) {
     const lng = Number(coordinates[0]); const lat = Number(coordinates[1]);
     if (!isWithinIloilo(lat, lng)) return null;
     const info = asObject(feature?.properties);
-    const icon = L.divIcon({ className: 'iloilo-map-pin-wrap', html: '<span class="iloilo-map-pin" aria-hidden="true"><svg viewBox="0 0 28 36"><path d="M14 1C6.82 1 1 6.82 1 14c0 9.25 13 21 13 21s13-11.75 13-21C27 6.82 21.18 1 14 1Z"/><circle cx="14" cy="14" r="5"/></svg></span>', iconSize: [30, 40], iconAnchor: [15, 38], popupAnchor: [0, -35] });
+    const icon = L.divIcon(leafletPinOptions());
     return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon}><Popup>{asText(info.storeName, 'Food partner')} · {asText(info.barangay, '')}, {asText(info.municipality, '')}</Popup></Marker>;
   });
 }

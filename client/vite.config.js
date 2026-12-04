@@ -4,6 +4,9 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // Web workers (MapLibre's tile worker) are built as ES modules, which is how
+  // MapLibre starts them.
+  worker: { format: 'es' },
   plugins: [
     react(),
     tailwindcss(),

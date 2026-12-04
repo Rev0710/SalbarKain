@@ -501,6 +501,28 @@ async function donateBatch(req, res) {
   } } });
 }
 
+// The merchant takes a live listing down (posted by mistake, food no longer
+// good). It disappears from the marketplace and maps at once, and any waiting
+// pickup passes are cancelled. The record stays for the merchant's archive and
+// for pickups that already happened.
+async function removeBatch(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
+  const batch = await Batch.findOneAndUpdate(
+    { _id: req.params.id, merchantId: req.user.id, status: { $in: ['active', 'sold_out'] } },
+    { $set: { status: 'withdrawn', withdrawnAt: new Date(), reservedForNgoId: null, reservedUntil: null } },
+    { new: true },
+  ).select('_id status withdrawnAt');
+  if (!batch) {
+    const exists = await Batch.exists({ _id: req.params.id, merchantId: req.user.id });
+    if (!exists) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found in your store.');
+    throw httpError(409, 'BATCH_NOT_REMOVABLE', 'Only live or sold-out batches can be removed. This one has already closed or is under review.');
+  }
+  const cancelledPasses = await Claim.countDocuments({ batchId: batch._id, status: 'pending' });
+  await recallPendingClaims(batch._id);
+  invalidateBatchCache();
+  res.json({ success: true, data: { batch: { id: String(batch._id), status: batch.status, withdrawnAt: batch.withdrawnAt }, cancelledPasses } });
+}
+
 // The chosen NGO cannot collect: release the hold so any verified NGO can claim it.
 async function declineDonation(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
@@ -515,4 +537,4 @@ async function declineDonation(req, res) {
   res.json({ success: true, data: { batch: { id: String(batch._id), reservedUntil: batch.reservedUntil } } });
 }
 
-module.exports = { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation };
+module.exports = { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation, removeBatch };

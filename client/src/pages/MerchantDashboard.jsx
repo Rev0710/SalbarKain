@@ -4,6 +4,7 @@ import { api } from '../utils/api.js';
 import { formatCutoff } from '../utils/time.js';
 import MerchantBatchForm from '../components/MerchantBatchForm.jsx';
 import MerchantScanner from '../components/MerchantScanner.jsx';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
@@ -298,6 +299,9 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [ngosLoading, setNgosLoading] = useState(false);
   const [ngosError, setNgosError] = useState('');
   const [donateBatch, setDonateBatch] = useState(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState('');
   const [donateBusy, setDonateBusy] = useState(false);
   const [donateError, setDonateError] = useState('');
 
@@ -396,7 +400,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     && new Date(batch.safeUntil || batch.expiresAt).getTime() > now,
   ), [batches, now]);
   const expiredBatches = useMemo(() => batches.filter(batch =>
-    batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now || new Date(batch.safeUntil || batch.expiresAt).getTime() <= now,
+    ['expired', 'withdrawn'].includes(batch.status) || new Date(batch.expiresAt).getTime() <= now || new Date(batch.safeUntil || batch.expiresAt).getTime() <= now,
   ), [batches, now]);
   const activePacks = activeBatches.reduce((total, batch) => total + Math.max(0, Number(batch.remainingQty) || 0), 0);
   const listedBatches = inventoryView === 'active' ? activeBatches : expiredBatches;
@@ -408,6 +412,21 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     setPreviewUrl('');
     await reloadBatches();
     onNotice?.('Your surplus batch is live on the marketplace.');
+  }
+
+  async function confirmRemoval() {
+    if (!removeTarget) return;
+    setRemoveBusy(true); setRemoveError('');
+    try {
+      const { data } = await api.delete(`/batches/${encodeURIComponent(removeTarget._id)}`);
+      const cancelled = Number(data?.data?.cancelledPasses) || 0;
+      setRemoveTarget(null);
+      await reloadBatches();
+      onNotice?.(cancelled > 0
+        ? `${removeTarget.itemName} was removed. ${cancelled} waiting pickup ${cancelled === 1 ? 'pass was' : 'passes were'} cancelled.`
+        : `${removeTarget.itemName} was removed from the marketplace.`);
+    } catch (err) { setRemoveError(err.response?.data?.message || 'This batch could not be removed. Try again.'); }
+    finally { setRemoveBusy(false); }
   }
 
   async function confirmDonation(ngoId) {
@@ -491,19 +510,21 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
       <div id="merchant-batch-form"><MerchantBatchForm onCreated={createBatch} onNotice={onNotice} disabled={!isVerified} restockBatch={restockBatch} previewUrl={previewUrl} storeProfile={profile} ngos={ngos} /></div>
       <section className="panel merchant-inventory-panel">
         <div className="merchant-inventory-heading"><div><h2>Your listed batches</h2><p className="panel-subtitle">Review what is live and repost a previous batch when it returns.</p></div><div className="merchant-inventory-filters" role="group" aria-label="Filter listed batches"><button type="button" className={inventoryView === 'active' ? 'active' : ''} aria-pressed={inventoryView === 'active'} onClick={() => setInventoryView('active')}>Active <span>{activeBatches.length}</span></button><button type="button" className={inventoryView === 'expired' ? 'active' : ''} aria-pressed={inventoryView === 'expired'} onClick={() => setInventoryView('expired')}>Expired / archive <span>{expiredBatches.length}</span></button></div></div>
-        {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : 'No expired batches to archive'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : 'Past batches will collect here so they do not crowd your live inventory.'}</span></div> : <div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
+        {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : 'No expired or removed batches yet'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : 'Past batches will collect here so they do not crowd your live inventory.'}</span></div> : <div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
           <img src={safeImageUrl(batch.photoUrl) || '/demo-images/pandesal.svg'} alt={batch.itemName} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/demo-images/pandesal.svg'; }} />
           <div><h3>{batch.itemName}</h3><p>{batch.remainingQty} of {batch.quantity} portions · {batch.isDonationOnly ? 'Free NGO donation' : formatMoney(batch.price)} · until {formatCutoff(batch.expiresAt)}</p></div>
-          <span className={`status-tag ${batch.status}`}>{batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
+          <span className={`status-tag ${batch.status}`}>{batch.status === 'withdrawn' ? 'Removed' : batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
           {(() => {
             const held = inventoryView === 'active' ? ngoReservation(batch, now) : null;
             const canDonate = inventoryView === 'active' && !held && batch.status === 'active' && Number(batch.remainingQty) > 0 && new Date(batch.expiresAt).getTime() > now;
             const openDonation = inventoryView === 'active' && !held && batch.isDonationOnly;
-            if (inventoryView !== 'expired' && !held && !canDonate && !openDonation) return null;
+            const canRemove = inventoryView === 'active' && ['active', 'sold_out'].includes(batch.status);
+            if (inventoryView !== 'expired' && !held && !canDonate && !openDonation && !canRemove) return null;
             return <div className="merchant-inventory-actions">
               {inventoryView === 'expired' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)}>Repost</button>}
               {held && <span className="merchant-donation-held"><span aria-hidden="true">✓</span> Donated to {held.name} · held until {new Date(held.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
               {openDonation && <span className="merchant-donation-held is-open">Open to all verified NGOs</span>}
+              {canRemove && <button type="button" className="secondary-button compact merchant-remove-button" onClick={() => { setRemoveError(''); setRemoveTarget(batch); }}>Remove</button>}
               {canDonate && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => { setDonateError(''); setDonateBatch(batch); }}>Donate to an NGO</button>}
             </div>;
           })()}
@@ -512,6 +533,10 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     </section>
     {isVerified && <VerifiedNgoDirectory ngos={ngos} loading={ngosLoading} error={ngosError} onRetry={() => void reloadNgos()} />}
     </>}
+    <ConfirmModal isOpen={Boolean(removeTarget)} title={`Remove ${removeTarget?.itemName || 'this batch'}?`} message="It disappears from the marketplace and the maps right away. Anyone holding a pickup pass for it will see that pass cancelled, so only remove food you will not hand over." confirmLabel="Remove batch" variant="danger" isLoading={removeBusy} onConfirm={() => void confirmRemoval()} onCancel={() => { if (!removeBusy) setRemoveTarget(null); }}>
+      {removeTarget && Number(removeTarget.quantity) > Number(removeTarget.remainingQty) && <p className="merchant-remove-note">{Number(removeTarget.quantity) - Number(removeTarget.remainingQty)} of {removeTarget.quantity} portions are already reserved or picked up. Pickups that already happened stay in your records.</p>}
+      {removeError && <p className="merchant-remove-error" role="alert">{removeError}</p>}
+    </ConfirmModal>
     {donateBatch && <DonateBatchDialog key={donateBatch._id} batch={donateBatch} ngos={ngos} busy={donateBusy} error={donateError} onCancel={() => setDonateBatch(null)} onConfirm={ngoId => void confirmDonation(ngoId)} />}
   </main>;
 }

@@ -302,13 +302,13 @@ input[type="checkbox"] { accent-color:#15803D; }
 .pass-impact span { font-size:11px; }
 .location-picker-map { height:240px; border:1px solid #E2E8F0; border-radius:7px; z-index:0; }
 .iloilo-map-pin-wrap { background:transparent; border:0; }
-.iloilo-map-pin { display:block; width:30px; height:40px; filter:drop-shadow(0 2px 2px rgb(15 23 42 / 30%)); }
-.iloilo-map-pin svg { display:block; width:100%; height:100%; overflow:visible; }
-.iloilo-map-pin svg path { fill:#15803D; stroke:#FFFFFF; stroke-width:1.5; }
-.iloilo-map-pin svg circle { fill:#FFFFFF; }
-.iloilo-map-pin.is-free svg path { fill:#D97706; }
-.iloilo-map-pin.is-focused { transform:scale(1.28) translateY(-3px); transform-origin:50% 100%; filter:drop-shadow(0 3px 5px rgb(15 23 42 / 35%)); }
-.iloilo-map-pin.is-focused svg path { fill:#0F172A; stroke:#4ADE80; stroke-width:2; }
+/* SalbarKain pin (drawing in utils/mapPin.js), shared by the 2D and 3D maps. */
+.salbar-pin { display:block; width:32px; height:42px; transform-origin:50% 97%; filter:drop-shadow(0 2px 3px rgb(18 53 36 / 35%)); transition:transform .15s ease; }
+.salbar-pin svg { display:block; width:100%; height:100%; overflow:visible; }
+.salbar-pin.is-quiet { transform:scale(.78); opacity:.8; }
+.salbar-pin.is-focused { transform:scale(1.25) translateY(-2px); filter:drop-shadow(0 4px 6px rgb(18 53 36 / 45%)); }
+.leaflet-marker-icon:hover .salbar-pin, .leaflet-marker-icon:focus-visible .salbar-pin { transform:scale(1.12); }
+@media (prefers-reduced-motion: reduce) { .salbar-pin { transition:none; } }
 .buyer-location-icon { display:grid; place-items:center; border:0; background:transparent; }
 .buyer-location-pulse { position:relative; display:grid; width:20px; height:20px; place-items:center; border:2px solid #FFFFFF; border-radius:50%; background:#15803D; box-shadow:0 1px 5px rgb(15 23 42 / 35%); }
 .buyer-location-pulse::before { position:absolute; inset:-7px; border:2px solid rgb(21 128 61 / 55%); border-radius:50%; content:""; animation:buyer-location-ping 1.8s ease-out infinite; }
@@ -1452,11 +1452,8 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .map3d-panel { position:relative; }
 .map3d-canvas { position:absolute; inset:0; }
 .map3d-panel .maplibregl-canvas:focus-visible { outline:3px solid #F59E0B; outline-offset:-3px; }
-.map3d-pin { display:block; width:30px; height:40px; padding:0; border:0; background:none; cursor:pointer; filter:drop-shadow(0 2px 2px rgb(15 23 42 / 30%)); }
-.map3d-pin svg { display:block; width:100%; height:100%; overflow:visible; }
-.map3d-pin svg path { fill:#15803D; stroke:#FFFFFF; stroke-width:1.5; }
-.map3d-pin svg circle { fill:#FFFFFF; }
-.map3d-pin.is-focused svg path { fill:#D97706; }
+.map3d-pin { display:block; padding:0; border:0; background:none; cursor:pointer; }
+.map3d-pin:hover .salbar-pin { transform:scale(1.12); }
 .map3d-pin:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; border-radius:6px; }
 .map3d-hint { position:absolute; z-index:2; left:50%; bottom:14px; transform:translateX(-50%); margin:0; padding:8px 12px; border-radius:999px; background:rgb(15 23 42 / 88%); color:#FFFFFF; font-size:12px; font-weight:600; white-space:nowrap; pointer-events:none; }
 .map3d-message { display:grid; place-content:center; gap:6px; height:100%; min-height:inherit; padding:24px; text-align:center; color:#334155; font-size:14px; line-height:1.5; }
@@ -1480,3 +1477,10 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .confirm-modal-reason textarea { min-height:84px; padding:10px 12px; resize:vertical; line-height:1.45; }
 .confirm-modal-reason small { color:#64748B; font-size:12px; font-weight:500; }
 @media (max-width: 980px) { .admin-account-columns { grid-template-columns:minmax(0, 1fr); } }
+
+/* Remove a listed batch */
+.merchant-inventory-actions .merchant-remove-button { border-color: #FCD34D; color: #92400E; }
+.merchant-inventory-actions .merchant-remove-button:hover { border-color: #F59E0B; background: #FFFBEB; }
+.status-tag.withdrawn { color: #92400E; background: #FFFBEB; }
+.merchant-remove-note { margin: 0; color: #475569; font-size: 13px; line-height: 1.45; }
+.merchant-remove-error { margin: 8px 0 0; color: #B91C1C; font-size: 13px; }

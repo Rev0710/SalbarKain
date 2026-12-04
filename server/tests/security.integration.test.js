@@ -410,6 +410,37 @@ if (!testUri) {
         assert.equal(afterDecline.status, 201, 'a declined donation opens to every verified NGO');
       });
 
+      await t.test('a store can remove its own live batch, which cancels waiting pickup passes', async () => {
+        const merchant = await createMerchant('remove-owner');
+        const stranger = await createMerchant('remove-stranger');
+        const batch = await createBatch(merchant.user, 'remove me', 5);
+        const reserved = await guestClaim(batch._id, 501, '203.0.113.190');
+        assert.equal(reserved.status, 201);
+
+        const removeAs = (who, id = batch._id) => requestJson(`/api/batches/${id}`, { method: 'DELETE', ip: '203.0.113.191', headers: { authorization: `Bearer ${who.token}` } });
+        const notMine = await removeAs(stranger);
+        assert.equal(notMine.status, 404, 'another store cannot remove this batch');
+        assert.equal((await Batch.findById(batch._id).lean()).status, 'active');
+        const guestDelete = await requestJson(`/api/batches/${batch._id}`, { method: 'DELETE', ip: '203.0.113.192' });
+        assert.equal(guestDelete.status, 401);
+
+        const removed = await removeAs(merchant);
+        assert.equal(removed.status, 200);
+        assert.equal(removed.body.data.cancelledPasses, 1);
+        const stored = await Batch.findById(batch._id).lean();
+        assert.equal(stored.status, 'withdrawn');
+        assert.ok(stored.withdrawnAt);
+        assert.equal((await Claim.findOne({ batchId: batch._id }).lean()).status, 'recalled', 'the waiting pickup pass is cancelled');
+
+        const publicList = await requestJson('/api/batches?limit=100', { ip: '203.0.113.193' });
+        assert.ok(!publicList.body.data.batches.some((listed) => listed._id === batch._id.toString()), 'a removed batch leaves the marketplace');
+        const lateClaim = await guestClaim(batch._id, 502, '203.0.113.194');
+        assert.equal(lateClaim.status, 409);
+        const again = await removeAs(merchant);
+        assert.equal(again.status, 409);
+        assert.equal(again.body.code, 'BATCH_NOT_REMOVABLE');
+      });
+
       await t.test('pickup cutoffs cannot run past the store closing time', async () => {
         const merchant = await createMerchant('closing');
         const manila = (offsetMinutes) => { const d = new Date(Date.now() + offsetMinutes * 60000 + 8 * 3600000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
