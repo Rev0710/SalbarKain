@@ -454,7 +454,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
             const urgent = new Date(claim.pickupDeadline).getTime() - now <= 10 * 60 * 1000;
             return <article className="merchant-reservation" key={claim.id}>
               <div className="merchant-reservation-main"><strong>{claim.buyerName}</strong><span>{claim.itemName} · {claim.qty} {claim.qty === 1 ? 'portion' : 'portions'}</span></div>
-              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod === 'online' ? 'Paying online · check receipt' : 'Collect at counter'}</small></div>
+              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod !== 'online' ? 'Collect at counter' : claim.paymentStatus === 'awaiting_proof' ? 'Waiting for online payment' : `Online receipt sent${claim.paymentReference ? ` · Ref ${claim.paymentReference}` : ''}`}</small></div>
               <span className="merchant-awaiting-scan" role="status">Awaiting QR scan</span>
             </article>;
           })}</div>}

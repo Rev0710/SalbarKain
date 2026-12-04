@@ -1521,16 +1521,33 @@ img,video,canvas,iframe,svg { max-width:100%; }
 @media (max-width:420px) { .claim-payment-options { grid-template-columns:1fr; } }
 
 /* Online payment on the pickup pass (QrPassModal) */
-.pass-payment { display:grid; justify-items:center; gap:10px; margin:14px 0 4px; padding:14px; border:1px solid #BBF7D0; border-radius:14px; background:#F0FDF4; }
-.pass-payment-title { margin:0; color:#14532D; font-size:15px; font-weight:750; }
-.pass-payment-qr { display:block; width:180px; max-width:100%; padding:6px; border-radius:12px; background:#FFFFFF; box-shadow:0 1px 3px rgb(15 23 42 / 12%); }
-.pass-payment-qr img { display:block; width:100%; height:auto; border-radius:8px; }
-.pass-payment-details { display:grid; gap:4px; margin:0; width:100%; }
-.pass-payment-details div { display:flex; justify-content:center; gap:8px; font-size:13px; }
-.pass-payment-details dt { color:#64748B; }
-.pass-payment-details dd { margin:0; color:#0F172A; font-weight:650; }
-.pass-payment-details .text-button { margin-left:6px; font-size:12px; }
-.pass-payment-note { margin:0; color:#334155; font-size:12px; line-height:1.5; }
+.pass-step-label { margin:0; color:#15803D; font-size:11px; font-weight:750; letter-spacing:.06em; text-transform:uppercase; }
+.pass-countdown-label { margin:10px 0 0; color:#64748B; font-size:12px; }
+.pass-payment { display:grid; justify-items:center; gap:10px; margin:14px 0 4px; padding:16px; border:1px solid #BBF7D0; border-radius:14px; background:#F0FDF4; }
+.pass-payment-title { margin:0; color:#14532D; font-size:16px; font-weight:750; }
+/* A fixed square frame: any image shape (portrait screenshot, square QR) fits without stretching. */
+.pass-payment-qr { display:grid; place-items:center; width:200px; height:200px; max-width:100%; padding:8px; border-radius:12px; background:#FFFFFF; box-shadow:0 1px 3px rgb(15 23 42 / 12%); }
+.pass-payment-qr img { display:block; width:100%; height:100%; object-fit:contain; }
+/* Label / value pairs in two aligned columns. */
+.pass-payment-details { display:grid; grid-template-columns:max-content minmax(0, auto); justify-content:center; align-items:center; column-gap:14px; row-gap:6px; margin:4px 0 0; font-size:13px; text-align:left; }
+.pass-payment-details dt { color:#64748B; text-align:right; }
+.pass-payment-details dd { display:flex; align-items:center; gap:8px; margin:0; color:#0F172A; font-weight:650; overflow-wrap:anywhere; }
+.pass-copy-button { padding:2px 8px; border:1px solid #BBF7D0; border-radius:999px; color:#15803D; background:#FFFFFF; font-size:11px; font-weight:700; cursor:pointer; }
+.pass-copy-button:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; }
+.pass-payment-note { margin:0; max-width:34ch; color:#334155; font-size:12px; line-height:1.5; }
+.pass-proof { display:grid; gap:10px; margin:12px 0 0; padding:16px; border:1px solid #E2E8F0; border-radius:14px; background:#FFFFFF; text-align:left; }
+.pass-proof .pass-step-label { text-align:center; }
+.pass-proof-title { margin:0; color:#0F172A; font-size:13px; line-height:1.5; text-align:center; }
+.pass-proof-drop { display:grid; place-items:center; min-height:110px; padding:10px; border:2px dashed #CBD5E1; border-radius:12px; background:#F8FAFC; color:#15803D; font-size:14px; font-weight:700; cursor:pointer; }
+.pass-proof-drop.has-file { border-style:solid; border-color:#15803D; }
+.pass-proof-drop img { max-width:100%; max-height:220px; border-radius:8px; object-fit:contain; }
+.pass-proof-drop:focus-within { outline:3px solid #F59E0B; outline-offset:2px; }
+.pass-proof-hint { margin:-4px 0 0; color:#64748B; font-size:11px; text-align:center; }
+.pass-proof-reference { display:grid; gap:4px; color:#334155; font-size:12px; font-weight:650; }
+.pass-proof-reference span { color:#94A3B8; font-weight:500; }
+.pass-proof-footnote { margin:10px 0 0; color:#64748B; font-size:11px; line-height:1.5; }
+.pass-paid-note { margin:10px 0 0; padding:8px 12px; border-radius:10px; background:#F0FDF4; color:#14532D; font-size:12px; font-weight:600; }
+.pass-paid-note span { margin-right:4px; }
 
 /* Store scanner: buyer paying online */
 .scanner-payment-online dd { color:#15803D; font-weight:650; }
@@ -1551,3 +1568,12 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .merchant-ngo-about { color:#475569; font-size:12px; line-height:1.45; }
 .merchant-ngo-contact { width:max-content; color:#15803D; font-size:12px; font-weight:650; }
 .merchant-ngo-row > div:first-child { display:grid; gap:2px; min-width:0; flex:1 1 220px; }
+
+/* Store scanner: receipt and blocked handover */
+.handoff-receipt { display:flex; align-items:center; gap:12px; margin:12px 0 0; padding:8px; border:1px solid #E2E8F0; border-radius:10px; color:#15803D; font-size:13px; font-weight:650; text-decoration:none; }
+.handoff-receipt img { width:64px; height:64px; border-radius:8px; object-fit:cover; background:#F8FAFC; }
+.handoff-blocked { margin:12px 0 0; padding:10px 12px; border-radius:10px; background:#FFFBEB; color:#92400E; font-size:13px; line-height:1.5; }
+/* Store payment settings: image without a QR code */
+.payment-qr-warning { display:grid; gap:6px; max-width:420px; padding:10px 12px; border-radius:10px; background:#FFFBEB; color:#92400E; font-size:12px; line-height:1.5; }
+.payment-qr-warning p { margin:0; }
+.payment-qr-warning label { display:flex; align-items:center; gap:8px; font-weight:650; }

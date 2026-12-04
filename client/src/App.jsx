@@ -211,7 +211,7 @@ function AppShell() {
       const claim = data.data.claim;
       const coordinates = claimBatch.merchantId?.location?.coordinates || null;
       const claimQuantity = Number(claim.quantity || claim.qty || requestedQty);
-      const pass = { paymentMethod: claim.paymentMethod || 'store', payment: claim.payment || null, id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claimQuantity, quantity: claimQuantity, priceAtClaim: claim.priceAtClaim, totalPrice: Number(claim.totalPrice ?? (Number(claim.priceAtClaim || 0) * claimQuantity)), pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: claimBatch.itemName, storeName: claimBatch.merchantId?.storeName || 'Local food partner', storeAddress: claimBatch.merchantId?.address || '', storeContactNumber: claimBatch.merchantId?.contactNumber || '', pickupInstructions: claimBatch.merchantId?.pickupInstructions || '', storeLogoUrl: claimBatch.merchantId?.storefrontPhotoUrl || '', coordinates, batch: claimBatch };
+      const pass = { paymentMethod: claim.paymentMethod || 'store', paymentStatus: claim.paymentStatus || 'not_required', payment: claim.payment || null, canPayAtStore: claim.canPayAtStore !== false, id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claimQuantity, quantity: claimQuantity, priceAtClaim: claim.priceAtClaim, totalPrice: Number(claim.totalPrice ?? (Number(claim.priceAtClaim || 0) * claimQuantity)), pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: claimBatch.itemName, storeName: claimBatch.merchantId?.storeName || 'Local food partner', storeAddress: claimBatch.merchantId?.address || '', storeContactNumber: claimBatch.merchantId?.contactNumber || '', pickupInstructions: claimBatch.merchantId?.pickupInstructions || '', storeLogoUrl: claimBatch.merchantId?.storefrontPhotoUrl || '', coordinates, batch: claimBatch };
       savePass(pass); setClaimBatch(null); setPickupPass(pass); setMarketRefresh(value => value + 1);
     } catch (error) {
       if (['BATCH_UNAVAILABLE', 'PICKUP_PASS_EXPIRED', 'BATCH_EXPIRED'].includes(error.response?.data?.code)) {
@@ -226,7 +226,10 @@ function AppShell() {
   const showActivePass = Boolean(savedPass?.qrToken && savedPass.status === 'pending' && Number.isFinite(new Date(savedPass.pickupDeadline).getTime()) && new Date(savedPass.pickupDeadline).getTime() > serverNow());
   const showNgoPasses = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified) && ngoPasses.length > 0;
   const activeNavPass = showActivePass ? savedPass : showNgoPasses ? ngoPasses[0] : null;
-  const activeNavPassLabel = showNgoPasses && !showActivePass ? `Active QR Pass (${ngoPasses.length}) · ${activeNavPass?.qrToken}` : `Active QR Pass · ${activeNavPass?.qrToken}`;
+  // An unpaid online reservation has no usable pickup code yet, so the shortcut
+  // must not show one; it leads back to the payment step instead.
+  const navPassUnpaid = activeNavPass?.paymentStatus === 'awaiting_proof';
+  const activeNavPassLabel = showNgoPasses && !showActivePass ? `Active QR Pass (${ngoPasses.length}) · ${activeNavPass?.qrToken}` : navPassUnpaid ? 'Finish payment for your reservation' : `Active QR Pass · ${activeNavPass?.qrToken}`;
   const openSavedPass = () => { if (activeNavPass) setPickupPass(activeNavPass); };
   return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}`}>
     <header className="site-header">
@@ -239,7 +242,7 @@ function AppShell() {
         </nav>
         <div className="header-actions">
           <MealsSavedCounter />
-          {activeNavPass && <button type="button" className="active-pass-nav" onClick={openSavedPass} aria-label={`Reopen active pickup pass ${activeNavPass.qrToken}`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span>{activeNavPassLabel}</span></button>}
+          {activeNavPass && <button type="button" className="active-pass-nav" onClick={openSavedPass} aria-label={navPassUnpaid ? 'Finish payment for your reservation' : `Reopen active pickup pass ${activeNavPass.qrToken}`} title={navPassUnpaid ? 'Pay and upload your receipt to get your pickup code' : 'Reopen your active pickup QR pass'}><QrCodeIcon /><span>{activeNavPassLabel}</span></button>}
           {session && <button className="text-button" onClick={() => setImpactOpen(true)}>My impact</button>}
           {session?.role === 'user' ? <>
             <Link className={`header-profile-pill ${view === 'profile' ? 'is-current' : ''}`} to="/profile" aria-label={`${session.name || 'Your'} profile (resident account)`} title="Your profile">
@@ -257,7 +260,7 @@ function AppShell() {
         </div>
         <div className="mobile-count">
           <MealsSavedCounter className={showActivePass ? 'mobile-impact-hidden-when-pass' : ''} />
-          {activeNavPass && <button type="button" className="active-pass-nav active-pass-nav-mobile" onClick={openSavedPass} aria-label={`${activeNavPassLabel}. Reopen pickup pass`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span className="active-pass-label-long">{activeNavPassLabel}</span><span className="active-pass-label-short">Active QR · {activeNavPass.qrToken}</span></button>}
+          {activeNavPass && <button type="button" className="active-pass-nav active-pass-nav-mobile" onClick={openSavedPass} aria-label={`${activeNavPassLabel}. Reopen pickup pass`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span className="active-pass-label-long">{activeNavPassLabel}</span><span className="active-pass-label-short">{navPassUnpaid ? 'Finish payment' : `Active QR · ${activeNavPass.qrToken}`}</span></button>}
           <button type="button" className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} onClick={() => setMobileMenuOpen(open => !open)}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={mobileMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M4 6h16M4 12h16M4 18h16'} /></svg>
           </button>
@@ -286,7 +289,7 @@ function AppShell() {
     <ConfirmModal isOpen={logoutConfirmOpen} title="Sign out of SalbarKain?" message="You will need to sign back in to manage batches or verify pickups." confirmLabel="Sign out" cancelLabel="Stay signed in" onConfirm={logout} onCancel={() => setLogoutConfirmOpen(false)} />
     {impactOpen && <MyImpactModal session={session} onClose={() => setImpactOpen(false)} />}
     {claimBatch && <ClaimDrawer batch={claimBatch} account={session?.role === 'user' ? session : null} verifiedNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} onClose={() => setClaimBatch(null)} onSubmit={submitClaim} />}
-    {pickupPass && <QrPassModal pass={pickupPass} onStatusChange={handlePickupStatusChange} onClose={(result) => { setPickupPass(null); if (result?.cancelled) { localStorage.removeItem(PICKUP_PASS_KEY); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(null); setMarketRefresh(value => value + 1); setNotice('Pickup cancelled. The portions are back in the marketplace.'); } else if (result?.status) { localStorage.removeItem(PICKUP_PASS_KEY); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(null); } }} />}
+    {pickupPass && <QrPassModal pass={pickupPass} onPassChange={savePass} onStatusChange={handlePickupStatusChange} onClose={(result) => { setPickupPass(null); if (result?.cancelled) { localStorage.removeItem(PICKUP_PASS_KEY); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(null); setMarketRefresh(value => value + 1); setNotice('Pickup cancelled. The portions are back in the marketplace.'); } else if (result?.status) { localStorage.removeItem(PICKUP_PASS_KEY); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(null); } }} />}
     <Toast message={notice} onDismiss={() => setNotice('')} />
   </div>;
 }

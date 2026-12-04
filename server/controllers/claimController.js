@@ -12,9 +12,12 @@ const { getEffectiveUnitPrice, isFlashDropActive } = require('../utils/pricing')
 const { hashIdentifier } = require('../utils/authAudit');
 const { guestReservationsAllowed } = require('../utils/features');
 const { paymentOptions, onlinePaymentDetails } = require('../utils/payment');
+const { uploadPrivateImage, privateImageUrl } = require('../utils/uploadImage');
 
 const PICKUP_WINDOW_MS = 45 * 60 * 1000;
 const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
+// Online payment: time to pay and upload proof before the hold is released.
+const PAYMENT_WINDOW_MS = 15 * 60 * 1000;
 // Guests on one network may hold at most this many pending passes at once.
 // Raise GUEST_PENDING_PER_NETWORK where many people share one connection
 // (a venue's Wi-Fi during a demo, a school, or mobile carriers that share IPs).
@@ -113,6 +116,7 @@ async function createClaim(req, res) {
   let pickupDeadline = new Date(now.getTime() + PICKUP_WINDOW_MS);
   let createdClaim;
   let createdPayment = null;
+  let canPayAtStore = true;
 
   try {
     if (verifiedNgoBuyer) {
@@ -190,6 +194,11 @@ async function createClaim(req, res) {
         if (paymentMethod === 'store' && !options.payAtStore) throw httpError(400, 'PAYMENT_METHOD_UNAVAILABLE', 'This store only accepts online payment before pickup.');
       }
       createdPayment = paymentMethod === 'online' ? onlinePaymentDetails(merchant) : null;
+      canPayAtStore = options.payAtStore;
+      // Paying online: the pass first shows the store's QR. The hold lasts
+      // only the payment window; uploading proof extends it to the full window.
+      const fullPickupDeadline = pickupDeadline;
+      if (paymentMethod === 'online') pickupDeadline = new Date(Math.min(now.getTime() + PAYMENT_WINDOW_MS, fullPickupDeadline.getTime()));
 
       const batch = await Batch.findOneAndUpdate(
         {
@@ -230,6 +239,8 @@ async function createClaim(req, res) {
         priceAtClaim,
         totalPrice,
         paymentMethod,
+        paymentStatus: paymentMethod === 'online' ? 'awaiting_proof' : 'not_required',
+        fullPickupDeadline,
         estimatedSavings: Number((unitSavings * requestedQty).toFixed(2)),
         pickupDeadline,
         status: 'pending',
@@ -262,8 +273,9 @@ async function createClaim(req, res) {
         priceAtClaim: createdClaim.priceAtClaim,
         totalPrice: createdClaim.totalPrice,
         paymentMethod: createdClaim.paymentMethod,
+        paymentStatus: createdClaim.paymentStatus,
         // The store's QR and account, only for a buyer who chose to pay online.
-        ...(createdPayment ? { payment: createdPayment } : {}),
+        ...(createdPayment ? { payment: createdPayment, canPayAtStore } : {}),
       },
     },
   });
@@ -322,6 +334,69 @@ async function cancelClaim(req, res) {
   res.json({ success: true, data: result });
 }
 
+// The buyer's own pending online-payment reservation, found by pickup code
+// plus this device (or their resident account), still inside its payment window.
+async function findAwaitingPayment(req) {
+  const qrToken = normalizeQrToken(req.params.qrToken);
+  const deviceToken = req.body?.deviceToken;
+  if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
+  if (typeof deviceToken !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(deviceToken)) {
+    throw httpError(400, 'INVALID_DEVICE_TOKEN', 'This device could not verify the pickup pass.');
+  }
+  const owner = req.user?.role === 'user'
+    ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] }
+    : { deviceToken };
+  const claim = await Claim.findOne({ qrToken, ...owner }).select('status paymentMethod paymentStatus pickupDeadline fullPickupDeadline merchantId').lean();
+  if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found on this device.');
+  const now = new Date();
+  if (claim.status === 'pending' && claim.pickupDeadline <= now) {
+    await expireClaimAndRestore(claim._id, now);
+    throw httpError(410, 'PAYMENT_WINDOW_ENDED', 'The time to pay for this reservation ran out, so the food went back on sale. Reserve again if it is still available.');
+  }
+  if (claim.status !== 'pending') throw httpError(409, 'CLAIM_NOT_PENDING', 'This reservation is no longer active.');
+  if (claim.paymentStatus !== 'awaiting_proof') throw httpError(409, 'PAYMENT_ALREADY_SETTLED', 'This reservation does not need a payment proof any more.');
+  return { claim, now, owner, qrToken };
+}
+
+// Paid online: the buyer uploads the receipt, which unlocks their pickup code
+// and extends the hold to the normal pickup window.
+async function submitPaymentProof(req, res) {
+  if (!req.file) throw httpError(400, 'PAYMENT_PROOF_REQUIRED', 'Attach a screenshot of your payment receipt.');
+  const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim() : '';
+  if (reference.length > 40 || (reference && !/^[A-Za-z0-9 \-]+$/.test(reference))) {
+    throw httpError(400, 'INVALID_PAYMENT_REFERENCE', 'The reference number can only have letters, numbers, spaces and dashes (up to 40).');
+  }
+  const { claim, now, owner, qrToken } = await findAwaitingPayment(req);
+  const proof = await uploadPrivateImage(req.file, 'salbarkain/payment-proofs');
+  const updated = await Claim.findOneAndUpdate(
+    { _id: claim._id, ...owner, status: 'pending', paymentStatus: 'awaiting_proof', pickupDeadline: { $gt: now } },
+    { $set: {
+      paymentStatus: 'proof_submitted', paymentProof: proof, paymentReference: reference, paymentSubmittedAt: now,
+      pickupDeadline: claim.fullPickupDeadline && claim.fullPickupDeadline > claim.pickupDeadline ? claim.fullPickupDeadline : claim.pickupDeadline,
+    } },
+    { returnDocument: 'after' },
+  ).select('status paymentStatus paymentReference pickupDeadline').lean();
+  if (!updated) throw httpError(409, 'CLAIM_NOT_PENDING', 'This reservation changed while uploading. Check your pickup pass.');
+  res.json({ success: true, data: { qrToken, status: updated.status, paymentStatus: updated.paymentStatus, paymentReference: updated.paymentReference, pickupDeadline: updated.pickupDeadline } });
+}
+
+// Chose online but would rather pay at the counter (only if the store accepts it).
+async function payAtStoreInstead(req, res) {
+  const { claim, now, owner, qrToken } = await findAwaitingPayment(req);
+  const merchant = await User.findById(claim.merchantId).select('paymentSettings').lean();
+  if (!paymentOptions(merchant).payAtStore) throw httpError(409, 'PAYMENT_METHOD_UNAVAILABLE', 'This store only accepts online payment before pickup.');
+  const updated = await Claim.findOneAndUpdate(
+    { _id: claim._id, ...owner, status: 'pending', paymentStatus: 'awaiting_proof', pickupDeadline: { $gt: now } },
+    { $set: {
+      paymentMethod: 'store', paymentStatus: 'not_required',
+      pickupDeadline: claim.fullPickupDeadline && claim.fullPickupDeadline > claim.pickupDeadline ? claim.fullPickupDeadline : claim.pickupDeadline,
+    } },
+    { returnDocument: 'after' },
+  ).select('status paymentMethod paymentStatus pickupDeadline').lean();
+  if (!updated) throw httpError(409, 'CLAIM_NOT_PENDING', 'This reservation changed. Check your pickup pass.');
+  res.json({ success: true, data: { qrToken, status: updated.status, paymentMethod: updated.paymentMethod, paymentStatus: updated.paymentStatus, pickupDeadline: updated.pickupDeadline } });
+}
+
 async function verifyClaim(req, res) {
   const qrToken = normalizeQrToken(req.params.qrToken);
   if (!qrToken) {
@@ -343,6 +418,11 @@ async function verifyClaim(req, res) {
   }
 
   if (!(req.user.verificationStatus === 'verified' || req.user.verified)) throw httpError(403, 'VERIFICATION_REQUIRED', 'A verified merchant account is required to redeem pickup passes.');
+  // The pickup code alone is not enough for an online payment: the buyer must
+  // have uploaded proof (or switched to paying at the store).
+  if (claim.paymentStatus === 'awaiting_proof') {
+    throw httpError(409, 'PAYMENT_PROOF_REQUIRED', 'This buyer chose to pay online but has not uploaded proof of payment yet. Ask them to pay and upload the receipt, or to switch to paying at the store.');
+  }
   // A handoff confirmed from the same network that created the reservation is
   // still allowed (a buyer may use the store Wi-Fi) but is flagged for admin review
   // and excluded from partner recognition until reviewed.
@@ -359,7 +439,7 @@ async function verifyClaim(req, res) {
       const validBatch = await Batch.findOne({ _id: claim.batchId, expiresAt: { $gt: now }, $or: [{ safeUntil: { $gt: now } }, { safeUntil: { $exists: false } }] }).session(session).select('itemName merchantId').lean();
       if (!validBatch) throw httpError(410, 'PICKUP_PASS_EXPIRED', 'This food batch is past its safe pickup window.');
       completed = await Claim.findOneAndUpdate(
-        { _id: claim._id, merchantId: req.user.id, status: 'pending', pickupDeadline: { $gt: now } },
+        { _id: claim._id, merchantId: req.user.id, status: 'pending', pickupDeadline: { $gt: now }, paymentStatus: { $ne: 'awaiting_proof' } },
         { $set: { status: 'completed', completedAt: now, riskFlags } },
         { session, returnDocument: 'after' },
       );
@@ -460,7 +540,7 @@ async function listMerchantActiveClaims(req, res) {
     status: 'pending',
     pickupDeadline: { $gt: now },
   })
-    .select('+qrToken buyerName qty priceAtClaim paymentMethod pickupDeadline batchId')
+    .select('+qrToken buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline batchId')
     .populate({ path: 'batchId', select: 'itemName photoUrl isDonationOnly' })
     // qrToken is read only to build a hint; the full code is never sent to the store.
     .sort({ pickupDeadline: 1 })
@@ -478,6 +558,8 @@ async function listMerchantActiveClaims(req, res) {
         totalToCollect: Number((Number(claim.priceAtClaim || 0) * claim.qty).toFixed(2)),
         isFreeNgo: Boolean(claim.batchId?.isDonationOnly || Number(claim.priceAtClaim || 0) === 0),
         paymentMethod: claim.paymentMethod || 'store',
+        paymentStatus: claim.paymentStatus || 'not_required',
+        paymentReference: claim.paymentReference || '',
         pickupDeadline: claim.pickupDeadline,
         itemName: claim.batchId?.itemName || 'Surplus batch',
         photoUrl: claim.batchId?.photoUrl || '',
@@ -545,7 +627,7 @@ async function getClaimStatus(req, res) {
   const qrToken = normalizeQrToken(req.params.qrToken);
   if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
   const claim = await Claim.findOne({ qrToken })
-    .select('+qrToken status qty pickupDeadline batchId merchantId')
+    .select('+qrToken status qty pickupDeadline paymentMethod paymentStatus batchId merchantId')
     .populate({ path: 'batchId', select: 'itemName' })
     .populate({ path: 'merchantId', select: 'storeName' });
   if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
@@ -560,6 +642,8 @@ async function getClaimStatus(req, res) {
     data: {
       status: claim.status,
       quantity: claim.qty,
+      paymentStatus: claim.paymentStatus || 'not_required',
+      pickupDeadline: claim.pickupDeadline,
       itemName: claim.batchId?.itemName || 'Surplus batch',
       storeName: claim.merchantId?.storeName || 'Food partner',
     },
@@ -570,7 +654,7 @@ async function previewClaim(req, res) {
   const qrToken = normalizeQrToken(req.params.qrToken);
   if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
   const claim = await Claim.findOne({ qrToken })
-    .select('+qrToken buyerName qty priceAtClaim paymentMethod pickupDeadline status merchantId batchId')
+    .select('+qrToken +paymentProof buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline status merchantId batchId')
     .populate({ path: 'batchId', select: 'itemName' })
     .populate({ path: 'merchantId', select: 'storeName' })
     .lean();
@@ -594,6 +678,9 @@ async function previewClaim(req, res) {
         storeName: claim.merchantId?.storeName || 'Food partner',
         totalToCollect: Number((Number(claim.priceAtClaim || 0) * claim.qty).toFixed(2)),
         paymentMethod: claim.paymentMethod || 'store',
+        paymentStatus: claim.paymentStatus || 'not_required',
+        paymentReference: claim.paymentReference || '',
+        paymentProofUrl: privateImageUrl(claim.paymentProof),
         pickupDeadline: claim.pickupDeadline,
       },
     },
@@ -622,4 +709,4 @@ async function listRecentRescues(_req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { rescues } });
 }
 
-module.exports = { createClaim, cancelClaim, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };
+module.exports = { createClaim, cancelClaim, submitPaymentProof, payAtStoreInstead, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };

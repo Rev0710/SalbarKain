@@ -15,6 +15,15 @@ const claimSchema = new Schema({
   totalPrice: { type: Number, min: 0, default: 0 },
   // How the buyer said they will pay: at the store, online to the store's QR, or free (NGO / donation).
   paymentMethod: { type: String, enum: ['store', 'online', 'free'], default: 'store' },
+  // Online payments: the buyer pays the store's QR, then uploads proof. Until then
+  // the pickup code cannot be redeemed and pickupDeadline is the short payment
+  // window; once proof arrives it moves to fullPickupDeadline.
+  paymentStatus: { type: String, enum: ['not_required', 'awaiting_proof', 'proof_submitted'], default: 'not_required' },
+  fullPickupDeadline: { type: Date, default: null },
+  paymentReference: { type: String, trim: true, maxlength: 40, default: '' },
+  paymentSubmittedAt: { type: Date, default: null },
+  // Receipt screenshot: private (only the store sees it), never in public responses.
+  paymentProof: { type: new Schema({ publicId: String, format: String, dataUrl: String }, { _id: false }), default: undefined, select: false },
   estimatedSavings: { type: Number, min: 0, default: 0 },
   buyerName: { type: String, required: true, trim: true, maxlength: 100 },
   deviceToken: { type: String, required: true, trim: true, maxlength: 100, select: false },

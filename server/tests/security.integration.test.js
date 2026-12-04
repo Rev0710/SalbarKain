@@ -467,6 +467,24 @@ if (!testUri) {
         assert.equal((await Claim.findById(online.body.data.claim.id).lean()).paymentMethod, 'online');
         const preview = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/preview`, { ip: '203.0.113.204', headers: { authorization: `Bearer ${merchant.token}` } });
         assert.equal(preview.body.data.claim.paymentMethod, 'online', 'the store sees the buyer chose to pay online');
+        assert.equal(online.body.data.claim.paymentStatus, 'awaiting_proof');
+        assert.ok(new Date(online.body.data.claim.pickupDeadline).getTime() - Date.now() <= 15 * 60 * 1000 + 5000, 'an unpaid online hold lasts only the payment window');
+        const tooEarly = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/verify`, { method: 'PATCH', ip: '203.0.113.206', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(tooEarly.status, 409);
+        assert.equal(tooEarly.body.code, 'PAYMENT_PROOF_REQUIRED', 'the pickup code alone cannot complete an unpaid online reservation');
+        const proofForm = (deviceToken) => { const form = new FormData(); form.append('deviceToken', deviceToken); form.append('reference', '1029 384 756'); form.append('proof', new Blob([Buffer.from('/9j/4AAQSkZJRgABAQ', 'base64')], { type: 'image/jpeg' }), 'receipt.jpg'); return form; };
+        const postProof = (deviceToken) => fetch(`${base}/api/claims/${online.body.data.claim.qrToken}/payment-proof`, { method: 'POST', headers: ipHeader('203.0.113.207'), body: proofForm(deviceToken) }).then(async (response) => ({ status: response.status, body: await response.json() }));
+        const stranger = await postProof('someone-else-device-0000001');
+        assert.equal(stranger.status, 404, 'only the device that reserved can upload the proof');
+        const onlineDevice = JSON.parse(JSON.stringify((await Claim.findById(online.body.data.claim.id).select('+deviceToken').lean()).deviceToken));
+        const proof = await postProof(onlineDevice);
+        assert.equal(proof.status, 200);
+        assert.equal(proof.body.data.paymentStatus, 'proof_submitted');
+        const withProof = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/preview`, { ip: '203.0.113.208', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(withProof.body.data.claim.paymentReference, '1029 384 756');
+        assert.ok(withProof.body.data.claim.paymentProofUrl, 'the store can open the receipt');
+        const handover = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/verify`, { method: 'PATCH', ip: '203.0.113.209', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(handover.status, 200, 'with proof uploaded the store can complete the pickup');
 
         await User.updateOne({ _id: merchant.user._id }, { $set: { 'paymentSettings.payAtStore': true, 'paymentSettings.payOnline': false } });
         const second = await createBatch(merchant.user, 'store only', 4);
