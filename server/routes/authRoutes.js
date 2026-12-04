@@ -3,7 +3,7 @@ const { rateLimit } = require('express-rate-limit');
 const asyncHandler = require('../middleware/asyncHandler');
 const { authLimiter } = require('../middleware/rateLimiters');
 const { kybUpload, imageUpload } = require('../middleware/upload');
-const { getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin } = require('../controllers/authController');
+const { googleSignIn, getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin } = require('../controllers/authController');
 const { authenticate, authorizeRoles } = require('../middleware/auth');
 const { lguOfficersEnabled } = require('../utils/features');
 
@@ -15,6 +15,7 @@ const resetPasswordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, st
 router.use(authLimiter);
 router.post('/register', kybUpload, asyncHandler(register));
 router.post('/login', asyncHandler(login));
+router.post('/google', asyncHandler(googleSignIn));
 router.post('/register-user', asyncHandler(registerUser));
 router.post('/forgot-password', forgotPasswordLimiter, asyncHandler(forgotPassword));
 router.post('/reset-password', resetPasswordLimiter, asyncHandler(resetPassword));

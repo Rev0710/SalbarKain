@@ -25,6 +25,14 @@ if (!testUri) {
   process.env.ALLOW_GUEST_RESERVATIONS = 'true';
   process.env.JWT_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
   process.env.AUTH_LOG_HMAC_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
+  // Sign in with Google: the test stands in for Google by treating the credential as the token's JSON payload.
+  process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
+  require('google-auth-library').OAuth2Client.prototype.verifyIdToken = async function ({ idToken, audience }) {
+    if (audience !== process.env.GOOGLE_CLIENT_ID) throw new Error('wrong audience');
+    const payload = JSON.parse(idToken);
+    if (payload.bad) throw new Error('bad signature');
+    return { getPayload: () => payload };
+  };
 
   const mongoose = require('mongoose');
   const bcrypt = require('bcryptjs');
@@ -554,6 +562,34 @@ if (!testUri) {
         assert.equal(oldSession.status, 401, 'other sessions are signed out after a password change');
         const newSession = await requestJson('/api/auth/me', { ip: '203.0.113.162', headers: { authorization: `Bearer ${password.body.data.token}` } });
         assert.equal(newSession.status, 200);
+      });
+
+      await t.test('Sign in with Google creates or links residents only, and needs a verified Google email', async () => {
+        const google = (payload, ip) => requestJson('/api/auth/google', { method: 'POST', ip, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential: JSON.stringify(payload) }) });
+        const stamp = Date.now();
+        const fresh = await google({ sub: `g-new-${stamp}`, email: `google-new-${stamp}@test.invalid`, email_verified: true, name: 'Google Resident' }, '203.0.113.180');
+        assert.equal(fresh.status, 201);
+        assert.equal(fresh.body.data.user.role, 'user');
+        assert.ok(fresh.body.data.token);
+        const created = await User.findOne({ email: `google-new-${stamp}@test.invalid` }).lean();
+        createdUserIds.push(created._id);
+        assert.equal(created.googleId, `g-new-${stamp}`);
+        const again = await google({ sub: `g-new-${stamp}`, email: `google-new-${stamp}@test.invalid`, email_verified: true }, '203.0.113.180');
+        assert.equal(again.status, 200, 'the same Google account signs back in');
+
+        const resident = await User.create({ role: 'user', name: 'Existing Resident', email: `google-link-${stamp}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(resident._id);
+        const linked = await google({ sub: `g-link-${stamp}`, email: `google-link-${stamp}@test.invalid`, email_verified: true }, '203.0.113.181');
+        assert.equal(linked.status, 200);
+        assert.equal((await User.findById(resident._id).lean()).googleId, `g-link-${stamp}`);
+
+        const merchant = await createMerchant('google-partner');
+        const partner = await google({ sub: `g-partner-${stamp}`, email: merchant.user.email, email_verified: true }, '203.0.113.182');
+        assert.equal(partner.status, 409, 'partner and admin accounts cannot be taken over through Google');
+        const unverified = await google({ sub: `g-unverified-${stamp}`, email: `google-unverified-${stamp}@test.invalid`, email_verified: false }, '203.0.113.183');
+        assert.equal(unverified.status, 401);
+        const forged = await google({ bad: true }, '203.0.113.184');
+        assert.equal(forged.status, 401);
       });
 
       await t.test('suspending needs a reason, and only suspended or rejected partners can be deleted', async () => {

@@ -51,6 +51,8 @@ const userSchema = new Schema({
   storefrontPhotoUrl: { type: String, trim: true },
   // Resident profile photo (Cloudinary/ImgBB URL, or a small data URL fallback).
   avatarUrl: { type: String, trim: true, default: '' },
+  // Google account id (the ID token's "sub") for residents who use Sign in with Google.
+  googleId: { type: String, trim: true, index: { unique: true, sparse: true } },
   storefrontPhotoPublicId: { type: String, trim: true, select: false },
   contactNumber: { type: String, trim: true, maxlength: 24, default: '' },
   defaultClosingTime: { type: String, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/, default: '20:30' },

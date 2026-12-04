@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { isWithinIloilo } from '../utils/iloiloMap.js';
 import LocationPicker from '../components/LocationPicker.jsx';
+import GoogleSignInButton from '../components/GoogleSignInButton.jsx';
 import { ILOILO_LOCALITIES, mismatchedLocality } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
 import './AuthPage.css';
@@ -92,6 +93,15 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
     sendResetCode();
   }
 
+  async function signInWithGoogle(credential) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { data } = await api.post('/auth/google', { credential });
+      onLogin(data.data);
+    } catch (requestError) { setError(requestError.response?.data?.message || 'Google sign-in did not complete. Try again.'); }
+    finally { setBusy(false); }
+  }
+
   async function submitNewPassword(event) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
@@ -177,6 +187,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
             {notice && <p className="auth-success-note" role="status">{notice}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Please wait…' : role === 'user' ? 'Sign in' : 'Sign in to your workspace'}<span aria-hidden="true">→</span></button>
+            {role === 'user' && <GoogleSignInButton text="signin_with" onCredential={signInWithGoogle} disabled={busy} />}
             {SHOW_DEMO_LOGINS && <div className="auth-demo-bar"><div><strong>Hackathon Demo Quick-Fill</strong><small>Fills the account email and role; enter the stage password privately.</small></div><div className="auth-demo-buttons">{DEMO_EMAILS.map(demo => <button type="button" key={demo.email} onClick={() => fillDemo(demo.email, demo.role)}>{demo.label}</button>)}</div></div>}
           </form>
         </> : mode === 'forgot' ? (resetStep === 'request'
@@ -225,6 +236,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           </section></>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="auth-submit" type="submit" disabled={busy}>{busy ? (role === 'user' ? 'Creating account…' : 'Submitting application…') : role === 'user' ? 'Create resident account' : 'Submit verification application'}<span aria-hidden="true">→</span></button>
+          {role === 'user' && <GoogleSignInButton text="signup_with" onCredential={signInWithGoogle} disabled={busy} />}
         </form>}
         <p className="auth-workspace-footnote">Secure sign-in · Your password is never stored in readable form.</p>
       </div>

@@ -154,3 +154,10 @@
 .auth-code-timer strong { color: #0F172A; font-variant-numeric: tabular-nums; }
 .auth-code-timer.is-expired { color: #B45309; font-weight: 600; }
 .auth-wait-note { margin: 0; color: #475569; font-size: 13px; line-height: 1.45; }
+
+/* Sign in with Google */
+.auth-google { display: grid; gap: 12px; }
+.auth-google.is-busy { opacity: .6; pointer-events: none; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: #64748B; font-size: 12px; font-weight: 600; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: #E2E8F0; }
+.auth-google-button { display: flex; justify-content: center; min-height: 44px; }

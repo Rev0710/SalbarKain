@@ -1,5 +1,7 @@
 const bcrypt = require('bcryptjs');
-const { createHash } = require('crypto');
+const crypto = require('crypto');
+const { createHash } = crypto;
+const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
 const { signAccessToken, assertJwtConfigured } = require('../utils/jwt');
@@ -479,4 +481,69 @@ async function changeMyPassword(req, res) {
   res.status(200).json({ success: true, message: 'Password updated.', data: { token: signAccessToken(user) } });
 }
 
-module.exports = { getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };
+// ---------------------------------------------------------------------------
+// Sign in with Google (residents). The browser gets a signed ID token from
+// Google; we check its signature, audience and expiry with Google's library.
+// ---------------------------------------------------------------------------
+let googleClient = null;
+function googleIdClient() {
+  if (!googleClient) googleClient = new OAuth2Client();
+  return googleClient;
+}
+
+async function googleSignIn(req, res) {
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  if (!clientId) throw httpError(503, 'GOOGLE_SIGN_IN_DISABLED', 'Sign in with Google is not set up on this server yet.');
+  const credential = typeof req.body?.credential === 'string' ? req.body.credential.trim() : '';
+  if (!credential || credential.length > 4096) throw httpError(400, 'INVALID_GOOGLE_CREDENTIAL', 'Google sign-in did not complete. Try again.');
+
+  let payload;
+  try {
+    const ticket = await googleIdClient().verifyIdToken({ idToken: credential, audience: clientId });
+    payload = ticket.getPayload();
+  } catch {
+    await recordAuthEvent(req, 'google_login_failure', {});
+    throw httpError(401, 'INVALID_GOOGLE_CREDENTIAL', 'Google sign-in could not be verified. Try again.');
+  }
+  const email = typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  if (!payload?.sub || !email || payload.email_verified !== true) {
+    await recordAuthEvent(req, 'google_login_failure', { email });
+    throw httpError(401, 'GOOGLE_EMAIL_NOT_VERIFIED', 'Your Google account email is not verified. Verify it with Google, or sign up with email and password.');
+  }
+
+  let user = await User.findOne({ googleId: payload.sub });
+  let created = false;
+  if (!user) {
+    const existing = await User.findOne({ email });
+    if (existing && existing.role !== 'user') {
+      // Partner and admin accounts keep email-and-password sign-in only.
+      await recordAuthEvent(req, 'google_login_failure', { email, userId: existing._id });
+      throw httpError(409, 'GOOGLE_PARTNER_ACCOUNT', 'This email belongs to a partner or admin account. Sign in with your email and password.');
+    }
+    if (existing) {
+      // Google has verified this person owns the email, so link it to their resident account.
+      existing.googleId = payload.sub;
+      if (!existing.avatarUrl && typeof payload.picture === 'string' && payload.picture.startsWith('https://')) existing.avatarUrl = payload.picture;
+      await existing.save();
+      user = existing;
+    } else {
+      const name = (typeof payload.name === 'string' && payload.name.trim().length >= 2 ? payload.name.trim() : email.split('@')[0]).slice(0, 100);
+      // No password yet: a random one nobody knows. "Forgot password" can set a real one later.
+      user = await User.create({
+        role: 'user', name, email, googleId: payload.sub,
+        passwordHash: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10),
+        avatarUrl: typeof payload.picture === 'string' && payload.picture.startsWith('https://') ? payload.picture : '',
+        verified: true, verificationStatus: 'verified',
+      });
+      created = true;
+    }
+  }
+  if (user.role !== 'user' || user.verificationStatus === 'deleted') {
+    await recordAuthEvent(req, 'google_login_failure', { email, userId: user._id });
+    throw httpError(403, 'ACCOUNT_UNAVAILABLE', 'This account cannot sign in with Google.');
+  }
+  await recordAuthEvent(req, 'google_login_success', { email: user.email, userId: user._id });
+  res.status(created ? 201 : 200).json({ success: true, data: { user: publicUser(user), token: signAccessToken(user), created } });
+}
+
+module.exports = { googleSignIn, getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };
