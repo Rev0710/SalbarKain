@@ -6,6 +6,7 @@ import { ILOILO_CENTER, ILOILO_MAP_OPTIONS, isWithinIloilo } from '../utils/iloi
 import ReliableTileLayer from './ReliableTileLayer.jsx';
 import OfflineIloiloLayer from './OfflineIloiloLayer.jsx';
 import { leafletPinOptions } from '../utils/mapPin.js';
+import DirectionsLink from './DirectionsLink.jsx';
 
 const buyerLocationIcon = L.divIcon({
   className: 'buyer-location-icon',
@@ -58,7 +59,7 @@ function BatchPin({ batch, onSelect }) {
   const coordinates = coordinatesToLatLng(batch.merchantId?.location?.coordinates);
   if (!coordinates) return null;
   return <Marker position={coordinates} icon={icon} eventHandlers={{ click: () => onSelect(batch) }}>
-    <Popup><p className="map-popup-title">{batch.itemName}</p><p className="map-popup-price">{batch.merchantId?.storeName} · {batch.merchantId?.barangay || 'Barangay unspecified'}, {batch.merchantId?.municipality || ''}</p><p className="map-popup-price">{batch.isDonationOnly ? 'Free for verified NGOs' : `₱${Number(batch.price).toFixed(2)}`}</p></Popup>
+    <Popup><p className="map-popup-title">{batch.itemName}</p><p className="map-popup-place">{batch.merchantId?.storeName} · {batch.merchantId?.barangay || 'Barangay unspecified'}, {batch.merchantId?.municipality || ''}</p><p className="map-popup-price">{batch.isDonationOnly ? 'Free for verified NGOs' : `₱${Number(batch.price).toFixed(2)}`}</p><DirectionsLink lat={coordinates[0]} lng={coordinates[1]} storeName={batch.merchantId?.storeName} /></Popup>
   </Marker>;
 }
 
@@ -67,7 +68,7 @@ function PartnerPin({ partner, focused = false }) {
   const icon = useMemo(() => L.divIcon(leafletPinOptions(focused ? 'is-focused' : 'is-quiet')), [focused]);
   const position = coordinatesToLatLng(partner?.location?.coordinates);
   if (!position) return null;
-  return <Marker position={position} icon={icon}><Popup><p className="map-popup-title">{partner.storeName || 'Verified food partner'}</p><p className="map-popup-price">{[partner.barangay, partner.municipality].filter(Boolean).join(' · ')}</p><p className="map-popup-price">{focused ? 'Selected partner' : 'No food posted right now'}</p></Popup></Marker>;
+  return <Marker position={position} icon={icon}><Popup><p className="map-popup-title">{partner.storeName || 'Verified food partner'}</p><p className="map-popup-place">{[partner.barangay, partner.municipality].filter(Boolean).join(', ')}</p><p className="map-popup-note">{focused ? 'Selected partner' : 'No food posted right now'}</p><DirectionsLink lat={position[0]} lng={position[1]} storeName={partner.storeName} /></Popup></Marker>;
 }
 
 function FocusMapView({ partner }) {

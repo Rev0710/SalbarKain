@@ -231,7 +231,8 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     } catch (err) { onNotice(err.response?.data?.message || 'This listing could not be reported right now.'); }
     finally { setReportBusy(false); }
   }
-  const selectOnMap = useCallback(batch => { setSelected(batch._id); document.querySelector(`[data-batch="${batch._id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, []);
+  // Tapping a pin highlights its card but keeps the map in view, so the pin's popup (with Get directions) stays on screen.
+  const selectOnMap = useCallback(batch => { setSelected(batch._id); }, []);
   const navigateToPartner = useCallback(partner => {
     setFocusedPartner(partner || null);
     document.querySelector('.buyer-map-showcase')?.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -8,6 +8,7 @@ import { ILOILO_CENTER, ILOILO_MAP_OPTIONS, isWithinIloilo } from '../utils/iloi
 import ReliableTileLayer from '../components/ReliableTileLayer.jsx';
 import OfflineIloiloLayer from '../components/OfflineIloiloLayer.jsx';
 import { leafletPinOptions } from '../utils/mapPin.js';
+import DirectionsLink from '../components/DirectionsLink.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
@@ -97,7 +98,7 @@ function MapPins({ features }) {
     if (!isWithinIloilo(lat, lng)) return null;
     const info = asObject(feature?.properties);
     const icon = L.divIcon(leafletPinOptions());
-    return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon}><Popup>{asText(info.storeName, 'Food partner')} · {asText(info.barangay, '')}, {asText(info.municipality, '')}</Popup></Marker>;
+    return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon}><Popup><p className="map-popup-title">{asText(info.storeName, 'Food partner')}</p><p className="map-popup-place">{[asText(info.barangay, ''), asText(info.municipality, '')].filter(Boolean).join(', ')}</p><DirectionsLink lat={lat} lng={lng} storeName={asText(info.storeName, 'Food partner')} /></Popup></Marker>;
   });
 }
 

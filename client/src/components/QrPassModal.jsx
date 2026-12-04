@@ -14,24 +14,42 @@ function rankFor(rescues) {
 }
 
 // Step 1 for online payment: the store's own QR and account, and the amount.
+// 11-digit PH numbers read better in groups: 0962 705 0824.
+function groupNumber(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  return /^09\d{9}$/.test(digits) ? `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}` : String(value || '');
+}
+
 function OnlinePayment({ payment, amount, storeName }) {
   const qr = safeImageUrl(payment.qrUrl);
   const [copied, setCopied] = useState(false);
+  const total = `₱${amount.toFixed(2)}`;
   async function copyNumber() {
-    try { await navigator.clipboard.writeText(payment.accountNumber); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { setCopied(false); }
+    try { await navigator.clipboard.writeText(String(payment.accountNumber).replace(/\s/g, '')); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { setCopied(false); }
   }
-  return <section className="pass-payment" aria-labelledby="pass-payment-title">
-    <p className="pass-step-label">Step 1 · Pay the store</p>
-    <p id="pass-payment-title" className="pass-payment-title">Send ₱{amount.toFixed(2)} to {storeName}</p>
-    {qr && <a className="pass-payment-qr" href={qr} target="_blank" rel="noreferrer" aria-label={`Open ${storeName}'s ${payment.provider} QR code full size`}><img src={qr} alt={`${storeName} ${payment.provider} payment QR code`} /></a>}
-    <dl className="pass-payment-details">
-      <dt>Pay with</dt><dd>{payment.provider}</dd>
-      <dt>Account name</dt><dd>{payment.accountName}</dd>
-      {payment.accountNumber && <><dt>Number</dt><dd><span>{payment.accountNumber}</span><button type="button" className="pass-copy-button" onClick={copyNumber}>{copied ? 'Copied' : 'Copy'}</button></dd></>}
-      <dt>Amount</dt><dd>₱{amount.toFixed(2)}</dd>
-    </dl>
-    <p className="pass-payment-note">Scan the QR in your {payment.provider} app, or tap it to open full size and save it. Pay the exact amount.</p>
-    <p className="no-refund-inline"><strong>No refunds through SalbarKain.</strong> Once you pay, cancelling or missing the pickup will not refund you. Refunds are only at the store’s discretion.</p>
+  return <section className="pay-card" aria-labelledby="pass-payment-title">
+    <header className="pay-card-head">
+      <span className="pay-step" aria-hidden="true">1</span>
+      <div className="pay-card-heading"><p className="pay-card-kicker">Step 1 of 2</p><h3 id="pass-payment-title">Pay {storeName}</h3></div>
+      <p className="pay-amount"><span>Amount</span><strong>{total}</strong></p>
+    </header>
+    <div className="pay-card-body">
+      {qr && <a className="pay-qr" href={qr} target="_blank" rel="noreferrer" aria-label={`Open ${storeName}'s ${payment.provider} QR code full size`}>
+        <img src={qr} alt={`${storeName} ${payment.provider} payment QR code`} />
+        <span>Tap to enlarge</span>
+      </a>}
+      <dl className="pay-details">
+        <div><dt>Pay with</dt><dd>{payment.provider}</dd></div>
+        <div><dt>Account name</dt><dd>{payment.accountName}</dd></div>
+        {payment.accountNumber && <div><dt>Number</dt><dd className="pay-number"><span>{groupNumber(payment.accountNumber)}</span><button type="button" className="pay-copy" onClick={copyNumber} aria-live="polite">{copied ? 'Copied' : 'Copy'}</button></dd></div>}
+      </dl>
+    </div>
+    <ol className="pay-howto">
+      <li><span>Open {payment.provider} and scan the QR, or tap it to save the image.</span></li>
+      <li><span>Send exactly <strong>{total}</strong> to {payment.accountName}.</span></li>
+      <li><span>Screenshot the receipt for step 2.</span></li>
+    </ol>
+    <p className="pay-refund" role="note"><strong>No refunds through SalbarKain.</strong> Cancelling or missing the pickup after paying won’t refund you. Any refund is up to the store.</p>
   </section>;
 }
 
@@ -93,14 +111,17 @@ function PaymentProofForm({ qrToken, canPayAtStore, onSettled }) {
   }
 
   return <form className="pass-proof" onSubmit={submit} aria-labelledby="pass-proof-title">
-    <p className="pass-step-label">Step 2 · Upload your receipt</p>
-    <p id="pass-proof-title" className="pass-proof-title">After paying, upload a screenshot of the receipt to get your pickup QR and code.</p>
+    <header className="pay-card-head">
+      <span className="pay-step" aria-hidden="true">2</span>
+      <div className="pay-card-heading"><p className="pay-card-kicker">Step 2 of 2</p><h3 id="pass-proof-title">Upload your receipt</h3></div>
+    </header>
+    <p className="pass-proof-intro">Your pickup QR and code appear as soon as the receipt is uploaded.</p>
     <label className={`pass-proof-drop${preview ? ' has-file' : ''}`}>
       {preview ? <img src={preview} alt="Your payment receipt" /> : <span>Choose receipt screenshot</span>}
       <input className="sr-only" type="file" accept={PROOF_TYPES.join(',')} onChange={choose} disabled={Boolean(busy)} />
     </label>
     {preview && <p className="pass-proof-hint">Tap the image to choose a different one.</p>}
-    <label className="pass-proof-reference">Reference number <span>Optional</span><input className="field-input" type="text" inputMode="numeric" maxLength="40" value={reference} onChange={event => setReference(event.target.value.replace(/[^A-Za-z0-9 -]/g, ''))} placeholder="e.g. 1029 384 756" /></label>
+    <label className="pass-proof-reference"><span className="pass-proof-label">Reference number <em>Optional</em></span><input className="field-input" type="text" inputMode="numeric" maxLength="40" value={reference} onChange={event => setReference(event.target.value.replace(/[^A-Za-z0-9 -]/g, ''))} placeholder="e.g. 1029 384 756" /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
     <button type="submit" className="primary-button w-full" disabled={Boolean(busy) || !file}>{busy === 'upload' ? 'Uploading receipt…' : 'Upload receipt & get pickup code'}</button>
     {canPayAtStore && <button type="button" className="secondary-button w-full" disabled={Boolean(busy)} onClick={payAtStore}>{busy === 'store' ? 'Switching…' : 'Pay at the store instead'}</button>}
