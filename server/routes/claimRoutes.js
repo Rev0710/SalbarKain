@@ -4,12 +4,15 @@ const asyncHandler = require('../middleware/asyncHandler');
 const { claimLimiter } = require('../middleware/rateLimiters');
 const { imageUpload } = require('../middleware/upload');
 const { authenticate, authorizeRoles, optionalAuth, requireVerified } = require('../middleware/auth');
-const { createClaim, cancelClaim, submitPaymentProof, payAtStoreInstead, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim } = require('../controllers/claimController');
+const { createClaim, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim } = require('../controllers/claimController');
 const { myImpact } = require('../controllers/impactController');
 
 const router = express.Router();
 router.get('/my-impact', rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false }), optionalAuth, asyncHandler(myImpact));
 router.get('/merchant-active', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(listMerchantActiveClaims));
+// Online payments: receipts the store checks, and its record for refund requests.
+router.get('/merchant-payments', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(listMerchantPayments));
+router.patch('/merchant-payments/:claimId/review', rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false }), authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(reviewPayment));
 router.get('/merchant-history', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(listMerchantHistory));
 router.get('/merchant-impact', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(merchantImpact));
 router.get('/ngo-impact', authenticate, authorizeRoles('ngo'), requireVerified, asyncHandler(ngoImpact));

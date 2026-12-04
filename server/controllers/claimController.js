@@ -18,6 +18,11 @@ const PICKUP_WINDOW_MS = 45 * 60 * 1000;
 const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
 // Online payment: time to pay and upload proof before the hold is released.
 const PAYMENT_WINDOW_MS = 15 * 60 * 1000;
+// Payment states in which the buyer has sent money (receipt uploaded).
+const PAID_STATUSES = ['proof_submitted', 'payment_confirmed', 'proof_rejected'];
+// States in which the buyer can (re)upload a receipt or switch to paying at the store.
+const PROOF_NEEDED_STATUSES = ['awaiting_proof', 'proof_rejected'];
+const NO_REFUND_MESSAGE = 'Online payments are not refunded through SalbarKain. If you cancel after paying, any refund is up to the store: visit or contact the store directly.';
 // Guests on one network may hold at most this many pending passes at once.
 // Raise GUEST_PENDING_PER_NETWORK where many people share one connection
 // (a venue's Wi-Fi during a demo, a school, or mobile carriers that share IPs).
@@ -191,6 +196,7 @@ async function createClaim(req, res) {
       if (!freePickup) {
         paymentMethod = requestedPayment || (options.payAtStore ? 'store' : 'online');
         if (paymentMethod === 'online' && !options.payOnline) throw httpError(400, 'PAYMENT_METHOD_UNAVAILABLE', 'This store does not accept online payment. Choose to pay at the store.');
+        if (paymentMethod === 'online' && req.body?.refundPolicyAccepted !== true) throw httpError(400, 'REFUND_POLICY_REQUIRED', `Confirm that you understand the no-refund policy before paying online. ${NO_REFUND_MESSAGE}`);
         if (paymentMethod === 'store' && !options.payAtStore) throw httpError(400, 'PAYMENT_METHOD_UNAVAILABLE', 'This store only accepts online payment before pickup.');
       }
       createdPayment = paymentMethod === 'online' ? onlinePaymentDetails(merchant) : null;
@@ -240,6 +246,7 @@ async function createClaim(req, res) {
         totalPrice,
         paymentMethod,
         paymentStatus: paymentMethod === 'online' ? 'awaiting_proof' : 'not_required',
+        refundPolicyAcceptedAt: paymentMethod === 'online' ? now : null,
         fullPickupDeadline,
         estimatedSavings: Number((unitSavings * requestedQty).toFixed(2)),
         pickupDeadline,
@@ -295,16 +302,21 @@ async function cancelClaim(req, res) {
   try {
     await session.withTransaction(async () => {
       const owner = req.user?.role === 'user' ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] } : { deviceToken };
+      // After paying online, cancelling needs an explicit "no refund" confirmation.
+      const acknowledgedNoRefund = req.body?.acknowledgeNoRefund === true;
       const claim = await Claim.findOneAndUpdate(
-        { qrToken, ...owner, status: 'pending', pickupDeadline: { $gt: now } },
-        { $set: { status: 'cancelled' } },
+        { qrToken, ...owner, status: 'pending', pickupDeadline: { $gt: now }, ...(acknowledgedNoRefund ? {} : { paymentStatus: { $nin: PAID_STATUSES } }) },
+        [{ $set: { status: 'cancelled', cancelledAfterPayment: { $in: [{ $ifNull: ['$paymentStatus', 'not_required'] }, PAID_STATUSES] } } }],
         { session, returnDocument: 'after' },
       ).select('+qrToken').lean();
 
       if (!claim) {
-        const existing = await Claim.findOne({ qrToken, ...owner }).session(session).select('status pickupDeadline').lean();
+        const existing = await Claim.findOne({ qrToken, ...owner }).session(session).select('status pickupDeadline paymentStatus').lean();
         if (!existing) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found on this device.');
         if (existing.status === 'cancelled') { result = { status: 'cancelled', alreadyCancelled: true }; return; }
+        if (existing.status === 'pending' && new Date(existing.pickupDeadline) > now && PAID_STATUSES.includes(existing.paymentStatus) && !acknowledgedNoRefund) {
+          throw httpError(409, 'NO_REFUND_ACKNOWLEDGEMENT_REQUIRED', `You already sent payment for this reservation. ${NO_REFUND_MESSAGE}`);
+        }
         if (existing.status === 'pending' && new Date(existing.pickupDeadline) <= now) throw httpError(410, 'PICKUP_PASS_EXPIRED', 'This pickup pass has already expired.');
         throw httpError(409, 'CLAIM_NOT_PENDING', 'Only a pending pickup reservation can be cancelled.');
       }
@@ -324,7 +336,7 @@ async function cancelClaim(req, res) {
         { session },
       );
       if (claim.claimantUserId) await User.updateOne({ _id: claim.claimantUserId, activeNgoClaimCount: { $gt: 0 } }, { $inc: { activeNgoClaimCount: -1 } }, { session });
-      result = { status: 'cancelled', alreadyCancelled: false };
+      result = { status: 'cancelled', alreadyCancelled: false, cancelledAfterPayment: Boolean(claim.cancelledAfterPayment) };
     });
   } finally {
     await session.endSession();
@@ -354,7 +366,7 @@ async function findAwaitingPayment(req) {
     throw httpError(410, 'PAYMENT_WINDOW_ENDED', 'The time to pay for this reservation ran out, so the food went back on sale. Reserve again if it is still available.');
   }
   if (claim.status !== 'pending') throw httpError(409, 'CLAIM_NOT_PENDING', 'This reservation is no longer active.');
-  if (claim.paymentStatus !== 'awaiting_proof') throw httpError(409, 'PAYMENT_ALREADY_SETTLED', 'This reservation does not need a payment proof any more.');
+  if (!PROOF_NEEDED_STATUSES.includes(claim.paymentStatus)) throw httpError(409, 'PAYMENT_ALREADY_SETTLED', 'This reservation does not need a payment proof any more.');
   return { claim, now, owner, qrToken };
 }
 
@@ -369,9 +381,9 @@ async function submitPaymentProof(req, res) {
   const { claim, now, owner, qrToken } = await findAwaitingPayment(req);
   const proof = await uploadPrivateImage(req.file, 'salbarkain/payment-proofs');
   const updated = await Claim.findOneAndUpdate(
-    { _id: claim._id, ...owner, status: 'pending', paymentStatus: 'awaiting_proof', pickupDeadline: { $gt: now } },
+    { _id: claim._id, ...owner, status: 'pending', paymentStatus: { $in: PROOF_NEEDED_STATUSES }, pickupDeadline: { $gt: now } },
     { $set: {
-      paymentStatus: 'proof_submitted', paymentProof: proof, paymentReference: reference, paymentSubmittedAt: now,
+      paymentStatus: 'proof_submitted', paymentProof: proof, paymentReference: reference, paymentSubmittedAt: now, paymentReviewedAt: null, paymentReviewNote: '',
       pickupDeadline: claim.fullPickupDeadline && claim.fullPickupDeadline > claim.pickupDeadline ? claim.fullPickupDeadline : claim.pickupDeadline,
     } },
     { returnDocument: 'after' },
@@ -386,7 +398,7 @@ async function payAtStoreInstead(req, res) {
   const merchant = await User.findById(claim.merchantId).select('paymentSettings').lean();
   if (!paymentOptions(merchant).payAtStore) throw httpError(409, 'PAYMENT_METHOD_UNAVAILABLE', 'This store only accepts online payment before pickup.');
   const updated = await Claim.findOneAndUpdate(
-    { _id: claim._id, ...owner, status: 'pending', paymentStatus: 'awaiting_proof', pickupDeadline: { $gt: now } },
+    { _id: claim._id, ...owner, status: 'pending', paymentStatus: { $in: PROOF_NEEDED_STATUSES }, pickupDeadline: { $gt: now } },
     { $set: {
       paymentMethod: 'store', paymentStatus: 'not_required',
       pickupDeadline: claim.fullPickupDeadline && claim.fullPickupDeadline > claim.pickupDeadline ? claim.fullPickupDeadline : claim.pickupDeadline,
@@ -423,6 +435,9 @@ async function verifyClaim(req, res) {
   if (claim.paymentStatus === 'awaiting_proof') {
     throw httpError(409, 'PAYMENT_PROOF_REQUIRED', 'This buyer chose to pay online but has not uploaded proof of payment yet. Ask them to pay and upload the receipt, or to switch to paying at the store.');
   }
+  if (claim.paymentStatus === 'proof_rejected') {
+    throw httpError(409, 'PAYMENT_NOT_RECEIVED', 'You marked this payment as not received. Confirm the payment in Payments once it arrives, or ask the buyer to pay at the counter (they can switch on their pass).');
+  }
   // A handoff confirmed from the same network that created the reservation is
   // still allowed (a buyer may use the store Wi-Fi) but is flagged for admin review
   // and excluded from partner recognition until reviewed.
@@ -439,7 +454,7 @@ async function verifyClaim(req, res) {
       const validBatch = await Batch.findOne({ _id: claim.batchId, expiresAt: { $gt: now }, $or: [{ safeUntil: { $gt: now } }, { safeUntil: { $exists: false } }] }).session(session).select('itemName merchantId').lean();
       if (!validBatch) throw httpError(410, 'PICKUP_PASS_EXPIRED', 'This food batch is past its safe pickup window.');
       completed = await Claim.findOneAndUpdate(
-        { _id: claim._id, merchantId: req.user.id, status: 'pending', pickupDeadline: { $gt: now }, paymentStatus: { $ne: 'awaiting_proof' } },
+        { _id: claim._id, merchantId: req.user.id, status: 'pending', pickupDeadline: { $gt: now }, paymentStatus: { $nin: ['awaiting_proof', 'proof_rejected'] } },
         { $set: { status: 'completed', completedAt: now, riskFlags } },
         { session, returnDocument: 'after' },
       );
@@ -533,6 +548,69 @@ async function reviewClaim(req, res) {
   res.status(201).json({ success: true, data: { ...summary, rating, reviewComment } });
 }
 
+// The store's record of online payments: receipts to check, confirmed ones, and
+// payments for reservations that were later cancelled or missed (for refund
+// requests the store handles itself). Last 14 days, newest first.
+const PAYMENT_RECORD_DAYS = 14;
+function paymentRecord(claim, now = new Date()) {
+  const outcome = claim.status === 'pending' && claim.pickupDeadline <= now ? 'expired' : claim.status;
+  return {
+    id: String(claim._id),
+    buyerName: claim.buyerName,
+    quantity: claim.qty,
+    total: Number((Number(claim.priceAtClaim || 0) * claim.qty).toFixed(2)),
+    itemName: claim.batchId?.itemName || 'Rescued food',
+    status: outcome,
+    paymentStatus: claim.paymentStatus,
+    paymentReference: claim.paymentReference || '',
+    paymentProofUrl: privateImageUrl(claim.paymentProof),
+    paymentSubmittedAt: claim.paymentSubmittedAt,
+    paymentReviewedAt: claim.paymentReviewedAt,
+    paymentReviewNote: claim.paymentReviewNote || '',
+    cancelledAfterPayment: Boolean(claim.cancelledAfterPayment) || (outcome === 'expired' && PAID_STATUSES.includes(claim.paymentStatus)),
+    pickupDeadline: claim.pickupDeadline,
+    createdAt: claim.createdAt,
+  };
+}
+
+async function listMerchantPayments(req, res) {
+  const since = new Date(Date.now() - PAYMENT_RECORD_DAYS * 24 * 60 * 60 * 1000);
+  const claims = await Claim.find({ merchantId: req.user.id, paymentMethod: 'online', paymentStatus: { $in: PAID_STATUSES }, createdAt: { $gte: since } })
+    .select('+paymentProof buyerName qty priceAtClaim status paymentStatus paymentReference paymentSubmittedAt paymentReviewedAt paymentReviewNote cancelledAfterPayment pickupDeadline createdAt batchId')
+    .populate({ path: 'batchId', select: 'itemName' })
+    .sort({ paymentSubmittedAt: -1, createdAt: -1 })
+    .limit(100)
+    .lean();
+  const now = new Date();
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { payments: claims.map((claim) => paymentRecord(claim, now)) } });
+}
+
+// The store checks its own e-wallet/bank: "received" confirms the payment;
+// "not received" blocks the handover until the buyer re-uploads or pays at the counter.
+async function reviewPayment(req, res) {
+  if (!mongoose.isValidObjectId(req.params.claimId)) throw httpError(404, 'CLAIM_NOT_FOUND', 'Payment was not found.');
+  const decision = req.body?.decision;
+  if (!['confirm', 'reject'].includes(decision)) throw httpError(400, 'INVALID_DECISION', 'Choose whether the payment was received.');
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (note.length > 200) throw httpError(400, 'INVALID_NOTE', 'Keep the note to 200 characters.');
+  if (decision === 'reject' && note.length < 3) throw httpError(400, 'NOTE_REQUIRED', 'Tell the buyer what is wrong (e.g. "No GCash payment received from this name").');
+  const now = new Date();
+  const from = decision === 'confirm' ? ['proof_submitted', 'proof_rejected'] : ['proof_submitted', 'payment_confirmed'];
+  const updated = await Claim.findOneAndUpdate(
+    { _id: req.params.claimId, merchantId: req.user.id, status: 'pending', pickupDeadline: { $gt: now }, paymentMethod: 'online', paymentStatus: { $in: from } },
+    { $set: { paymentStatus: decision === 'confirm' ? 'payment_confirmed' : 'proof_rejected', paymentReviewedAt: now, paymentReviewNote: decision === 'reject' ? note : '' } },
+    { returnDocument: 'after' },
+  ).select('+paymentProof buyerName qty priceAtClaim status paymentStatus paymentReference paymentSubmittedAt paymentReviewedAt paymentReviewNote cancelledAfterPayment pickupDeadline createdAt batchId')
+    .populate({ path: 'batchId', select: 'itemName' })
+    .lean();
+  if (!updated) {
+    const existing = await Claim.findOne({ _id: req.params.claimId, merchantId: req.user.id }).select('status paymentStatus').lean();
+    if (!existing) throw httpError(404, 'CLAIM_NOT_FOUND', 'Payment was not found in your store.');
+    throw httpError(409, 'PAYMENT_NOT_REVIEWABLE', existing.status !== 'pending' ? 'This reservation is closed, so its payment can no longer be changed.' : 'This payment is already in that state.');
+  }
+  res.json({ success: true, data: { payment: paymentRecord(updated, now) } });
+}
+
 async function listMerchantActiveClaims(req, res) {
   const now = new Date();
   const claims = await Claim.find({
@@ -540,7 +618,7 @@ async function listMerchantActiveClaims(req, res) {
     status: 'pending',
     pickupDeadline: { $gt: now },
   })
-    .select('+qrToken buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline batchId')
+    .select('+qrToken +paymentProof buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline batchId')
     .populate({ path: 'batchId', select: 'itemName photoUrl isDonationOnly' })
     // qrToken is read only to build a hint; the full code is never sent to the store.
     .sort({ pickupDeadline: 1 })
@@ -560,6 +638,7 @@ async function listMerchantActiveClaims(req, res) {
         paymentMethod: claim.paymentMethod || 'store',
         paymentStatus: claim.paymentStatus || 'not_required',
         paymentReference: claim.paymentReference || '',
+        paymentProofUrl: privateImageUrl(claim.paymentProof),
         pickupDeadline: claim.pickupDeadline,
         itemName: claim.batchId?.itemName || 'Surplus batch',
         photoUrl: claim.batchId?.photoUrl || '',
@@ -627,7 +706,7 @@ async function getClaimStatus(req, res) {
   const qrToken = normalizeQrToken(req.params.qrToken);
   if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
   const claim = await Claim.findOne({ qrToken })
-    .select('+qrToken status qty pickupDeadline paymentMethod paymentStatus batchId merchantId')
+    .select('+qrToken status qty pickupDeadline paymentMethod paymentStatus paymentReviewNote batchId merchantId')
     .populate({ path: 'batchId', select: 'itemName' })
     .populate({ path: 'merchantId', select: 'storeName' });
   if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
@@ -643,6 +722,7 @@ async function getClaimStatus(req, res) {
       status: claim.status,
       quantity: claim.qty,
       paymentStatus: claim.paymentStatus || 'not_required',
+      paymentReviewNote: claim.paymentStatus === 'proof_rejected' ? claim.paymentReviewNote || '' : '',
       pickupDeadline: claim.pickupDeadline,
       itemName: claim.batchId?.itemName || 'Surplus batch',
       storeName: claim.merchantId?.storeName || 'Food partner',
@@ -671,6 +751,7 @@ async function previewClaim(req, res) {
     success: true,
     data: {
       claim: {
+        id: claim._id.toString(),
         qrToken: claim.qrToken,
         buyerName: claim.buyerName,
         quantity: claim.qty,
@@ -709,4 +790,4 @@ async function listRecentRescues(_req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { rescues } });
 }
 
-module.exports = { createClaim, cancelClaim, submitPaymentProof, payAtStoreInstead, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };
+module.exports = { createClaim, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };

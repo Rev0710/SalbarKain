@@ -7,6 +7,7 @@ import MerchantScanner from '../components/MerchantScanner.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
+import MerchantPaymentsPanel, { ReceiptViewer } from '../components/MerchantPaymentsPanel.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
@@ -244,6 +245,8 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [logoPreview, setLogoPreview] = useState('');
   const [profileError, setProfileError] = useState('');
   const [dashboardTab, setDashboardTab] = useState('operations');
+  // Receipt opened from the pickup list.
+  const [receiptClaim, setReceiptClaim] = useState(null);
   const [reviewsData, setReviewsData] = useState({ averageRating: 0, totalReviews: 0, reviews: [] });
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState('');
@@ -420,12 +423,13 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
 
     <div className="merchant-dashboard-tabs" role="tablist" aria-label="Merchant workspace sections">
       <button type="button" role="tab" aria-selected={dashboardTab === 'operations'} className={dashboardTab === 'operations' ? 'active' : ''} onClick={() => setDashboardTab('operations')}>Operations</button>
+      <button type="button" role="tab" aria-selected={dashboardTab === 'payments'} className={dashboardTab === 'payments' ? 'active' : ''} onClick={() => setDashboardTab('payments')}>Payments{queue.filter(claim => claim.paymentStatus === 'proof_submitted').length > 0 && <span className="tab-count" aria-label={`${queue.filter(claim => claim.paymentStatus === 'proof_submitted').length} receipts to check`}>{queue.filter(claim => claim.paymentStatus === 'proof_submitted').length}</span>}</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'reviews'} className={dashboardTab === 'reviews' ? 'active' : ''} onClick={() => setDashboardTab('reviews')}>Customer reviews</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'history'} className={dashboardTab === 'history' ? 'active' : ''} onClick={() => setDashboardTab('history')}>Completed handoff logs</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'profile'} className={dashboardTab === 'profile' ? 'active' : ''} onClick={() => setDashboardTab('profile')}>Store profile</button>
     </div>
 
-    {dashboardTab === 'profile' ? <>
+    {dashboardTab === 'payments' ? <MerchantPaymentsPanel onChanged={() => void reloadQueue()} /> : dashboardTab === 'profile' ? <>
       {profileError && <div className="alert-banner" role="alert">{profileError} <button type="button" className="text-button" onClick={() => api.get('/merchants/profile').then(({ data }) => { setProfile(data?.data?.profile || null); setProfileError(''); }).catch(err => setProfileError(err.response?.data?.message || 'Store profile could not load.'))}>Try again</button></div>}
       <StoreProfilePanel profile={profile} onSaved={setProfile} onSessionUpdate={onSessionUpdate} completedRescues={completedRescues} onLogoPreviewChange={setLogoPreview} />
     </> : dashboardTab === 'history' ? <section className="panel" aria-labelledby="merchant-handoff-history-title"><div className="merchant-queue-heading"><div><p className="eyebrow">Counter audit trail</p><h2 id="merchant-handoff-history-title">Completed handoff logs</h2><p className="panel-subtitle">A permanent record of pickups verified by your store.</p></div><div className="flex gap-2"><button type="button" className="secondary-button compact" onClick={() => void reloadHandoffHistory()}>Refresh</button><button type="button" className="primary-button compact" disabled={!handoffHistory.length} onClick={exportHandoffHistory}>Export CSV</button></div></div>{historyLoading ? <p className="panel-subtitle">Loading completed pickups…</p> : historyError ? <div className="merchant-inline-error" role="alert">{historyError}</div> : handoffHistory.length ? <div className="admin-table-wrap"><table className="admin-impact-table"><thead><tr><th>Buyer</th><th>Pickup code</th><th>Item &amp; quantity</th><th>Amount collected</th><th>Verified date &amp; time</th></tr></thead><tbody>{handoffHistory.map(row => <tr key={row.id}><td>{row.buyerName}</td><td><code>{row.pickupCodeHint}</code>{row.needsLguReview && <small className="block text-amber-700">Admin review</small>}</td><td>{row.itemName} · {row.quantity}</td><td>{row.isDonationOnly ? 'Free NGO' : formatMoney(row.totalPrice)}</td><td>{new Date(row.completedAt).toLocaleString('en-PH')}</td></tr>)}</tbody></table></div> : <div className="merchant-queue-empty"><strong>No completed pickups yet</strong><span>Verified handoffs will be recorded here.</span></div>}</section> : dashboardTab === 'reviews' ? <section className="panel merchant-customer-reviews" aria-labelledby="merchant-reviews-title">
@@ -454,7 +458,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
             const urgent = new Date(claim.pickupDeadline).getTime() - now <= 10 * 60 * 1000;
             return <article className="merchant-reservation" key={claim.id}>
               <div className="merchant-reservation-main"><strong>{claim.buyerName}</strong><span>{claim.itemName} · {claim.qty} {claim.qty === 1 ? 'portion' : 'portions'}</span></div>
-              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod !== 'online' ? 'Collect at counter' : claim.paymentStatus === 'awaiting_proof' ? 'Waiting for online payment' : `Online receipt sent${claim.paymentReference ? ` · Ref ${claim.paymentReference}` : ''}`}</small></div>
+              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod !== 'online' ? 'Collect at counter' : claim.paymentStatus === 'awaiting_proof' ? 'Waiting for online payment' : claim.paymentStatus === 'payment_confirmed' ? 'Online payment confirmed' : claim.paymentStatus === 'proof_rejected' ? 'Payment not received' : `Receipt to check${claim.paymentReference ? ` · Ref ${claim.paymentReference}` : ''}`}</small>{claim.paymentProofUrl && <button type="button" className="text-button merchant-receipt-link" onClick={() => setReceiptClaim(claim)}>View receipt</button>}</div>
               <span className="merchant-awaiting-scan" role="status">Awaiting QR scan</span>
             </article>;
           })}</div>}
@@ -493,6 +497,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
       {removeTarget && Number(removeTarget.quantity) > Number(removeTarget.remainingQty) && <p className="merchant-remove-note">{Number(removeTarget.quantity) - Number(removeTarget.remainingQty)} of {removeTarget.quantity} portions are already reserved or picked up. Pickups that already happened stay in your records.</p>}
       {removeError && <p className="merchant-remove-error" role="alert">{removeError}</p>}
     </ConfirmModal>
+    {receiptClaim && <ReceiptViewer payment={{ id: receiptClaim.id, buyerName: receiptClaim.buyerName, total: receiptClaim.totalToCollect, quantity: receiptClaim.qty, itemName: receiptClaim.itemName, paymentReference: receiptClaim.paymentReference, paymentProofUrl: receiptClaim.paymentProofUrl, paymentStatus: receiptClaim.paymentStatus, status: 'pending' }} onClose={() => setReceiptClaim(null)} onReviewed={() => void reloadQueue()} />}
     {donateBatch && <DonateBatchDialog key={donateBatch._id} batch={donateBatch} ngos={ngos} busy={donateBusy} error={donateError} onCancel={() => setDonateBatch(null)} onConfirm={ngoId => void confirmDonation(ngoId)} />}
   </main>;
 }

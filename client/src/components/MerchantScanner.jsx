@@ -157,13 +157,16 @@ export default function MerchantScanner({ onNotice, onCompleted }) {
           {preview.paymentMethod === 'online'
             ? <div className="scanner-payment-online"><dt>Payment</dt><dd>{preview.paymentStatus === 'awaiting_proof'
               ? <>Waiting for the buyer to pay {formatMoney(preview.totalToCollect)} online and upload the receipt.</>
+              : preview.paymentStatus === 'payment_confirmed' ? <>{formatMoney(preview.totalToCollect)} paid online · you confirmed this payment{preview.paymentReference ? ` · Ref ${preview.paymentReference}` : ''}.</>
+              : preview.paymentStatus === 'proof_rejected' ? <>You marked this payment as not received. Confirm it in Payments if it arrives, or ask the buyer to switch to paying at the counter on their pass.</>
               : <>Buyer uploaded a receipt for {formatMoney(preview.totalToCollect)}{preview.paymentReference ? ` · Ref ${preview.paymentReference}` : ''}. Check that it reached your account before handing over.</>}</dd></div>
             : <div><dt>Amount to collect</dt><dd>{Number(preview.totalToCollect) > 0 ? `${formatMoney(preview.totalToCollect)} at the counter` : formatMoney(preview.totalToCollect)}</dd></div>}
           <div><dt>Pickup deadline</dt><dd>{new Date(preview.pickupDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</dd></div>
         </dl>
         {preview.paymentProofUrl && <a className="handoff-receipt" href={preview.paymentProofUrl} target="_blank" rel="noreferrer"><img src={preview.paymentProofUrl} alt="Buyer's payment receipt" /><span>Open the buyer’s receipt full size</span></a>}
         {preview.paymentStatus === 'awaiting_proof' && <p className="handoff-blocked" role="alert">You can’t complete this pickup until the buyer uploads their receipt or switches to paying at the store.</p>}
-        <div className="handoff-dialog-actions"><button type="button" className="secondary-button" disabled={confirmBusy} onClick={() => setPreview(null)}>Back</button><button type="button" className="primary-button" disabled={confirmBusy || preview.paymentStatus === 'awaiting_proof'} onClick={() => void confirmHandoff()}>{confirmBusy ? 'Confirming…' : 'Confirm handoff'}</button></div>
+        {preview.paymentStatus === 'proof_rejected' && <p className="handoff-blocked" role="alert">This payment is marked not received, so the pickup can’t be completed yet.</p>}
+        <div className="handoff-dialog-actions"><button type="button" className="secondary-button" disabled={confirmBusy} onClick={() => setPreview(null)}>Back</button><button type="button" className="primary-button" disabled={confirmBusy || ['awaiting_proof', 'proof_rejected'].includes(preview.paymentStatus)} onClick={() => void confirmHandoff()}>{confirmBusy ? 'Confirming…' : 'Confirm handoff'}</button></div>
       </section>
     </div>}
   </section>;

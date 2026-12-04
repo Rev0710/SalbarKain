@@ -3,6 +3,8 @@ import { api } from '../utils/api.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import './ProfilePage.css';
+import PhoneInput from '../components/PhoneInput.jsx';
+import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
 
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -87,11 +89,13 @@ export default function ProfilePage({ session, onSessionUpdate }) {
 
   async function saveDetails(event) {
     event.preventDefault();
+    const localPhone = toLocalMobile(details.phone);
+    if (localPhone && !isValidLocalMobile(localPhone)) { setDetailsState({ type: 'error', text: 'Enter all 10 digits of your mobile number after +63 (starting with 9), or leave it blank.' }); return; }
     setDetailsBusy(true); setDetailsState(null);
     try {
       const form = new FormData();
       form.append('name', details.name.trim());
-      form.append('phone', details.phone.trim());
+      form.append('phone', toInternationalMobile(localPhone));
       form.append('municipality', details.municipality);
       form.append('barangay', details.barangay.trim());
       const { data } = await api.patch('/auth/me', form);
@@ -196,7 +200,7 @@ export default function ProfilePage({ session, onSessionUpdate }) {
       <p className="panel-subtitle">Your name and mobile number fill in your pickup reservations. Your town helps you find food near you.</p>
       <form className="profile-form" onSubmit={saveDetails}>
         <label className="field-label">Full name<input className="field-input" required minLength={2} maxLength={100} autoComplete="name" value={details.name} onChange={event => setDetails(current => ({ ...current, name: event.target.value }))} /></label>
-        <label className="field-label">Mobile number <span className="profile-optional">Optional</span><input className="field-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" value={details.phone} onChange={event => setDetails(current => ({ ...current, phone: event.target.value }))} /></label>
+        <label className="field-label">Mobile number <span className="profile-optional">Optional</span><PhoneInput value={details.phone} onChange={phone => setDetails(current => ({ ...current, phone }))} /></label>
         <label className="field-label">City or town<select className="field-select" value={details.municipality} onChange={event => setDetails(current => ({ ...current, municipality: event.target.value }))}><option value="">Not set</option>{ILOILO_LOCALITIES.map(town => <option key={town} value={town}>{town}</option>)}</select></label>
         <label className="field-label">Barangay <span className="profile-optional">Optional</span><input className="field-input" maxLength={100} autoComplete="address-level3" placeholder="e.g. Ungka, Jaro" value={details.barangay} onChange={event => setDetails(current => ({ ...current, barangay: event.target.value }))} /></label>
         <div className="profile-form-footer"><button className="primary-button" type="submit" disabled={detailsBusy}>{detailsBusy ? 'Saving…' : 'Save details'}</button><Status state={detailsState} /></div>

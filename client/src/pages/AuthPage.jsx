@@ -7,6 +7,8 @@ import GoogleSignInButton from '../components/GoogleSignInButton.jsx';
 import { ILOILO_LOCALITIES, mismatchedLocality } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
 import './AuthPage.css';
+import PhoneInput from '../components/PhoneInput.jsx';
+import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
 
 function clock(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -132,7 +134,9 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
     const registration = mode === 'register';
     let body = { email, password };
     if (registration && role === 'user') {
-      body = { name: name.trim(), email: email.trim(), password, phone: phone.trim() };
+      const localPhone = toLocalMobile(phone);
+      if (localPhone && !isValidLocalMobile(localPhone)) { setError('Enter all 10 digits of your mobile number after +63 (starting with 9), or leave it blank.'); setBusy(false); return; }
+      body = { name: name.trim(), email: email.trim(), password, phone: toInternationalMobile(localPhone) };
     } else if (registration) {
       if (!lat || !lng || !isWithinIloilo(Number(lat), Number(lng))) { setError('Choose your location on the map within Iloilo Province.'); setBusy(false); return; }
       if (!municipality) { setError('Choose your municipality or city.'); setBusy(false); return; }
@@ -214,7 +218,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           {role === 'user' ? <section className="auth-form-group"><div className="auth-form-group-heading"><span>01</span><div><h2>Your details</h2><p>No address or documents needed. Your mobile number fills in your pickup reservations.</p></div></div>
             <label className="auth-field"><span className="auth-field-label">Full name</span><input className="auth-input" autoComplete="name" required minLength="2" maxLength="100" value={name} onChange={event => setName(event.target.value)} /></label>
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
-            <label className="auth-field"><span className="auth-field-label">Mobile number <span className="auth-optional">Optional</span></span><input className="auth-input" type="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="09XX XXX XXXX" /></label>
+            <label className="auth-field"><span className="auth-field-label">Mobile number <span className="auth-optional">Optional</span></span><PhoneInput variant="auth" value={phone} onChange={setPhone} /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
             <p className="auth-review-note">Forgot it later? You can reset it any time with a code sent to this email.</p>
           </section> : <>

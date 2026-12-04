@@ -204,10 +204,10 @@ function AppShell() {
     setMarketRefresh(value => value + 1);
     if (result.status === 'completed') setNotice('Pickup verified. Your rescue is now part of the Iloilo community tally.');
   }
-  async function submitClaim({ buyerName, phone, qty, quantity, safetyAcknowledged, paymentMethod }) {
+  async function submitClaim({ buyerName, phone, qty, quantity, safetyAcknowledged, paymentMethod, refundPolicyAccepted }) {
     try {
       const requestedQty = Number(quantity ?? qty ?? 1);
-      const { data } = await api.post('/claims', { batchId: claimBatch._id || claimBatch.id, quantity: requestedQty, buyerName, phone, deviceToken: getDeviceToken(), safetyAcknowledged, ...(paymentMethod ? { paymentMethod } : {}) });
+      const { data } = await api.post('/claims', { batchId: claimBatch._id || claimBatch.id, quantity: requestedQty, buyerName, phone, deviceToken: getDeviceToken(), safetyAcknowledged, ...(paymentMethod ? { paymentMethod } : {}), ...(refundPolicyAccepted ? { refundPolicyAccepted: true } : {}) });
       const claim = data.data.claim;
       const coordinates = claimBatch.merchantId?.location?.coordinates || null;
       const claimQuantity = Number(claim.quantity || claim.qty || requestedQty);

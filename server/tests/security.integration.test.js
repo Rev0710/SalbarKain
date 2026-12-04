@@ -446,7 +446,7 @@ if (!testUri) {
         const qrUrl = 'https://res.cloudinary.com/demo/image/upload/v1/salbarkain/payment-qr/test.png';
         await User.updateOne({ _id: merchant.user._id }, { $set: { paymentSettings: { payAtStore: false, payOnline: true, provider: 'GCash', accountName: 'Test Store', accountNumber: '0917 000 0000', qrUrl } } });
         const batch = await createBatch(merchant.user, 'payment test', 6);
-        const claimWith = (paymentMethod, index, ip) => requestJson('/api/claims', { ip, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: `Pay Buyer ${index}`, phone: `0917${String(2000000 + index).padStart(7, '0')}`, deviceToken: `pay-device-${Date.now()}-${index}`, safetyAcknowledged: true, ...(paymentMethod ? { paymentMethod } : {}) }) });
+        const claimWith = (paymentMethod, index, ip) => requestJson('/api/claims', { ip, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: `Pay Buyer ${index}`, phone: `0917${String(2000000 + index).padStart(7, '0')}`, deviceToken: `pay-device-${Date.now()}-${index}`, safetyAcknowledged: true, ...(paymentMethod ? { paymentMethod } : {}), ...(paymentMethod === 'online' && index !== 600 ? { refundPolicyAccepted: true } : {}) }) });
 
         const listing = await requestJson('/api/batches?limit=100', { ip: '203.0.113.200' });
         const listed = listing.body.data.batches.find((row) => row._id === batch._id.toString());
@@ -459,6 +459,9 @@ if (!testUri) {
         const bogus = await claimWith('crypto', 602, '203.0.113.202');
         assert.equal(bogus.status, 400);
         assert.equal(bogus.body.code, 'INVALID_PAYMENT_METHOD');
+        const noPolicy = await claimWith('online', 600, '203.0.113.212');
+        assert.equal(noPolicy.status, 400);
+        assert.equal(noPolicy.body.code, 'REFUND_POLICY_REQUIRED', 'paying online needs the no-refund acknowledgement');
         const online = await claimWith('online', 603, '203.0.113.203');
         assert.equal(online.status, 201);
         assert.equal(online.body.data.claim.paymentMethod, 'online');
@@ -483,8 +486,23 @@ if (!testUri) {
         const withProof = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/preview`, { ip: '203.0.113.208', headers: { authorization: `Bearer ${merchant.token}` } });
         assert.equal(withProof.body.data.claim.paymentReference, '1029 384 756');
         assert.ok(withProof.body.data.claim.paymentProofUrl, 'the store can open the receipt');
+        const storeAuth = { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' };
+        const payments = await requestJson('/api/claims/merchant-payments', { ip: '203.0.113.213', headers: storeAuth });
+        const record = payments.body.data.payments.find((row) => row.id === online.body.data.claim.id);
+        assert.ok(record?.paymentProofUrl, 'the store sees the receipt in Payments');
+        const rejected = await requestJson(`/api/claims/merchant-payments/${record.id}/review`, { method: 'PATCH', ip: '203.0.113.214', headers: storeAuth, body: JSON.stringify({ decision: 'reject', note: 'No GCash payment from this name' }) });
+        assert.equal(rejected.body.data.payment.paymentStatus, 'proof_rejected');
+        const blocked = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/verify`, { method: 'PATCH', ip: '203.0.113.215', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(blocked.body.code, 'PAYMENT_NOT_RECEIVED');
+        const buyerView = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/status`, { ip: '203.0.113.216' });
+        assert.equal(buyerView.body.data.paymentReviewNote, 'No GCash payment from this name', 'the buyer sees why');
+        const confirmed = await requestJson(`/api/claims/merchant-payments/${record.id}/review`, { method: 'PATCH', ip: '203.0.113.217', headers: storeAuth, body: JSON.stringify({ decision: 'confirm' }) });
+        assert.equal(confirmed.body.data.payment.paymentStatus, 'payment_confirmed');
+        const cancelPaid = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/cancel`, { method: 'PATCH', ip: '203.0.113.218', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: onlineDevice }) });
+        assert.equal(cancelPaid.status, 409);
+        assert.equal(cancelPaid.body.code, 'NO_REFUND_ACKNOWLEDGEMENT_REQUIRED', 'cancelling after paying needs the no-refund confirmation');
         const handover = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/verify`, { method: 'PATCH', ip: '203.0.113.209', headers: { authorization: `Bearer ${merchant.token}` } });
-        assert.equal(handover.status, 200, 'with proof uploaded the store can complete the pickup');
+        assert.equal(handover.status, 200, 'with the payment confirmed the store can complete the pickup');
 
         await User.updateOne({ _id: merchant.user._id }, { $set: { 'paymentSettings.payAtStore': true, 'paymentSettings.payOnline': false } });
         const second = await createBatch(merchant.user, 'store only', 4);

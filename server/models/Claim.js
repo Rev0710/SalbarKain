@@ -18,7 +18,14 @@ const claimSchema = new Schema({
   // Online payments: the buyer pays the store's QR, then uploads proof. Until then
   // the pickup code cannot be redeemed and pickupDeadline is the short payment
   // window; once proof arrives it moves to fullPickupDeadline.
-  paymentStatus: { type: String, enum: ['not_required', 'awaiting_proof', 'proof_submitted'], default: 'not_required' },
+  // awaiting_proof -> proof_submitted -> payment_confirmed (store found the money)
+  //                                    \-> proof_rejected (store did not; buyer re-uploads or pays at the store)
+  paymentStatus: { type: String, enum: ['not_required', 'awaiting_proof', 'proof_submitted', 'payment_confirmed', 'proof_rejected'], default: 'not_required' },
+  paymentReviewedAt: { type: Date, default: null },
+  paymentReviewNote: { type: String, trim: true, maxlength: 200, default: '' },
+  // No-refund policy: when the buyer accepted it, and whether they cancelled after paying.
+  refundPolicyAcceptedAt: { type: Date, default: null },
+  cancelledAfterPayment: { type: Boolean, default: false },
   fullPickupDeadline: { type: Date, default: null },
   paymentReference: { type: String, trim: true, maxlength: 40, default: '' },
   paymentSubmittedAt: { type: Date, default: null },

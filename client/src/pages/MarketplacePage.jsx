@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import BatchCard from '../components/BatchCard.jsx';
@@ -6,8 +6,6 @@ import ReportModal from '../components/ReportModal.jsx';
 import IloiloPartnerPanel from '../components/IloiloPartnerPanel.jsx';
 import BatchMap from '../components/BatchMap.jsx';
 
-// MapLibre is large, so it only downloads when someone opens the 3D view.
-const Map3D = lazy(() => import('../components/Map3D.jsx'));
 import { BatchSkeletons } from '../components/LoadingSkeletons.jsx';
 import { getDeviceToken, getGuestProfile } from '../utils/identity.js';
 import { getEffectiveUnitPrice, isFlashDropActive } from '../utils/pricing.js';
@@ -56,7 +54,6 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
   const touchStartY = useRef(null);
   const touchDeltaY = useRef(0);
   const [now, setNow] = useState(serverNow());
-  const [mapMode, setMapMode] = useState('2d');
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [userCoords, setUserCoords] = useState(null);
   const [locationStatus, setLocationStatus] = useState('idle');
@@ -72,26 +69,46 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     catch (err) { if (err.code !== 'ERR_CANCELED' && !quiet) setError(err.response?.data?.message || 'The live marketplace is unavailable. Try again shortly.'); }
     finally { hasLoadedBatches.current = true; setLoading(false); }
   }, []);
+  // Partner locations. A failed request (e.g. the server waking up) keeps the
+  // last good list and retries, instead of showing "0 verified partners".
+  const partnersRef = useRef(partners);
+  partnersRef.current = partners;
+  const loadPartners = useCallback(async (signal, { quiet = false } = {}) => {
+    if (!quiet) { setPartnersLoading(true); setPartnerError(''); }
+    for (let attempt = 0; attempt < (quiet ? 1 : 3); attempt += 1) {
+      try {
+        const { data } = await api.get('/batches/partners', { signal });
+        setPartners(Array.isArray(data?.data?.partners) ? data.data.partners : []);
+        setPartnerError('');
+        break;
+      } catch (err) {
+        if (err.code === 'ERR_CANCELED' || signal?.aborted) return;
+        if (attempt === (quiet ? 0 : 2)) { if (!partnersRef.current.length) setPartnerError(err.response?.data?.message || 'Verified partner locations are temporarily unavailable.'); break; }
+        await new Promise(resolve => window.setTimeout(resolve, 4000 * (attempt + 1)));
+      }
+    }
+    if (!signal?.aborted) setPartnersLoading(false);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
-    setPartnersLoading(true); setPartnerError('');
-    api.get('/batches/partners', { signal: controller.signal })
-      .then(({ data }) => setPartners(Array.isArray(data?.data?.partners) ? data.data.partners : []))
-      .catch((err) => { if (err.code !== 'ERR_CANCELED') { setPartnerError(err.response?.data?.message || 'Verified partner locations are temporarily unavailable.'); setPartners([]); } })
-      .finally(() => { if (!controller.signal.aborted) setPartnersLoading(false); });
+    void loadPartners(controller.signal);
     return () => controller.abort();
-  }, [refreshTrigger]);
+  }, [refreshTrigger, loadPartners]);
   useEffect(() => { const c = new AbortController(); refresh(c.signal, origin); return () => c.abort(); }, [refresh, refreshTrigger, session?.token, origin]);
   useEffect(() => { const online = () => setOffline(false); const offlineEvent = () => setOffline(true); window.addEventListener('online', online); window.addEventListener('offline', offlineEvent); return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offlineEvent); }; }, []);
   useEffect(() => { const timer = window.setInterval(() => setNow(serverNow()), 15_000); return () => window.clearInterval(timer); }, []);
   // Pick up batches that merchants post or remove without a manual refresh.
   // Quiet: a failed background check never replaces the list with an error.
   useEffect(() => {
-    const check = () => { if (document.visibilityState === 'visible' && navigator.onLine) void refresh(undefined, origin, { quiet: true }); };
+    const check = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      void refresh(undefined, origin, { quiet: true });
+      if (!partnersRef.current.length) void loadPartners(undefined, { quiet: true });
+    };
     const timer = window.setInterval(check, 30_000);
     document.addEventListener('visibilitychange', check);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
-  }, [refresh, origin]);
+  }, [refresh, origin, loadPartners]);
 
   function locateMe() {
     if (locationStatus === 'locating') return;
@@ -242,15 +259,9 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     <section className="buyer-map-showcase" aria-labelledby="buyer-map-title">
       <div className="buyer-map-heading">
         <div><p className="eyebrow">Local pickup network</p><h2 id="buyer-map-title">Explore food rescue around Iloilo</h2><p>See active partner locations and surplus batches across Iloilo City and nearby towns.</p></div>
-        <div className="buyer-map-summary" aria-label="Marketplace map summary"><span><i className="buyer-map-dot" /> {partners.length} verified {partners.length === 1 ? 'partner' : 'partners'}</span><span>{viewableBatches.length} active {viewableBatches.length === 1 ? 'batch' : 'batches'}</span></div>
+        <div className="buyer-map-summary" aria-label="Marketplace map summary"><span><i className="buyer-map-dot" /> {partners.length ? `${partners.length} verified ${partners.length === 1 ? 'partner' : 'partners'}` : partnersLoading ? 'Loading partners…' : partnerError ? 'Partners unavailable' : '0 verified partners'}</span><span>{viewableBatches.length} active {viewableBatches.length === 1 ? 'batch' : 'batches'}</span></div>
       </div>
-      <div className="map-view-switch" role="group" aria-label="Map view">
-        <button type="button" aria-pressed={mapMode === '2d'} onClick={() => setMapMode('2d')}>2D map</button>
-        <button type="button" aria-pressed={mapMode === '3d'} onClick={() => setMapMode('3d')}>3D view</button>
-      </div>
-      {mapMode === '3d'
-        ? <Suspense fallback={<section className="map-panel buyer-map-canvas"><div className="map-tile-status" role="status">Loading the 3D map…</div></section>}><Map3D batches={viewableBatches} partners={partners} focusedPartner={focusedPartner} userCoords={userCoords} onSelect={selectOnMap} className="buyer-map-canvas" /></Suspense>
-        : <BatchMap batches={viewableBatches} partners={partners} focusedPartner={focusedPartner} userCoords={userCoords} onSelect={selectOnMap} className="buyer-map-canvas" />}
+      <BatchMap batches={viewableBatches} partners={partners} focusedPartner={focusedPartner} userCoords={userCoords} onSelect={selectOnMap} className="buyer-map-canvas" />
     </section>
     <ReportModal isOpen={Boolean(reportBatch)} batch={reportBatch} isLoading={reportBusy} onSubmit={submitReport} onCancel={() => { if (!reportBusy) setReportBatch(null); }} />
   </main>;

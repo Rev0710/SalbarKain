@@ -31,6 +31,7 @@ function OnlinePayment({ payment, amount, storeName }) {
       <dt>Amount</dt><dd>₱{amount.toFixed(2)}</dd>
     </dl>
     <p className="pass-payment-note">Scan the QR in your {payment.provider} app, or tap it to open full size and save it. Pay the exact amount.</p>
+    <p className="no-refund-inline"><strong>No refunds through SalbarKain.</strong> Once you pay, cancelling or missing the pickup will not refund you. Refunds are only at the store’s discretion.</p>
   </section>;
 }
 
@@ -109,10 +110,14 @@ function PaymentProofForm({ qrToken, canPayAtStore, onSettled }) {
 export default function QrPassModal({ pass, onClose, onStatusChange, onPassChange }) {
   // Online payment progress: 'awaiting_proof' hides the pickup QR and code until
   // the receipt is uploaded; the deadline is the payment window until then.
-  const [payment, setPayment] = useState(() => ({ method: pass.paymentMethod || 'store', status: pass.paymentStatus || 'not_required', deadline: pass.pickupDeadline, reference: pass.paymentReference || '' }));
+  const [payment, setPayment] = useState(() => ({ method: pass.paymentMethod || 'store', status: pass.paymentStatus || 'not_required', deadline: pass.pickupDeadline, reference: pass.paymentReference || '', note: pass.paymentReviewNote || '' }));
   const [time, setTime] = useState(() => formatTimeLeft(pass.pickupDeadline));
   const [claimStatus, setClaimStatus] = useState(pass.status || 'pending');
-  const awaitingProof = payment.status === 'awaiting_proof';
+  // The pickup QR stays hidden while a receipt is needed: before the first one,
+  // or after the store marked the payment "not received".
+  const paymentRejected = payment.status === 'proof_rejected';
+  const awaitingProof = payment.status === 'awaiting_proof' || paymentRejected;
+  const paidOnline = ['proof_submitted', 'payment_confirmed', 'proof_rejected'].includes(payment.status);
   const paymentRef = useRef(payment);
   paymentRef.current = payment;
   const [impact, setImpact] = useState(() => { try { return JSON.parse(localStorage.getItem('salbarkain:myImpact') || 'null'); } catch { return null; } });
@@ -165,7 +170,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         if (alive && typeof status === 'string' && status !== claimStatus) setClaimStatus(status);
         // Keep the payment step in sync (e.g. proof sent from another tab, or the window ran out).
         const paymentStatus = data?.data?.paymentStatus;
-        if (alive && paymentStatus && status === 'pending') updatePayment({ status: paymentStatus, ...(data.data.pickupDeadline ? { deadline: data.data.pickupDeadline } : {}) });
+        if (alive && paymentStatus && status === 'pending') updatePayment({ status: paymentStatus, note: data.data.paymentReviewNote || '', ...(data.data.pickupDeadline ? { deadline: data.data.pickupDeadline } : {}) });
       } catch { /* Keep the pass visible if the network is temporarily unavailable. */ }
     }
     void pollStatus();
@@ -228,11 +233,11 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
   function updatePayment(changes) {
     const current = paymentRef.current;
     const next = { ...current, ...changes };
-    if (next.status === current.status && next.deadline === current.deadline && next.method === current.method && next.reference === current.reference) return;
+    if (next.status === current.status && next.deadline === current.deadline && next.method === current.method && next.reference === current.reference && next.note === current.note) return;
     paymentRef.current = next;
     setPayment(next);
     // Save on the device so the pass reopens at the right step, even offline.
-    const saved = { ...pass, paymentMethod: next.method, paymentStatus: next.status, pickupDeadline: next.deadline, paymentReference: next.reference };
+    const saved = { ...pass, paymentMethod: next.method, paymentStatus: next.status, pickupDeadline: next.deadline, paymentReference: next.reference, paymentReviewNote: next.note };
     try {
       const stored = JSON.parse(localStorage.getItem(ACTIVE_PASS_KEY) || 'null');
       if (stored?.qrToken === pass.qrToken) localStorage.setItem(ACTIVE_PASS_KEY, JSON.stringify({ ...stored, ...saved }));
@@ -241,14 +246,15 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
   }
   function paymentSettled(result) {
     if (result?.status && result.status !== 'pending') { setClaimStatus(result.status); return; }
-    updatePayment({ method: result.paymentMethod || payment.method, status: result.paymentStatus || 'proof_submitted', deadline: result.pickupDeadline || payment.deadline, reference: result.paymentReference ?? payment.reference });
+    updatePayment({ method: result.paymentMethod || payment.method, status: result.paymentStatus || 'proof_submitted', deadline: result.pickupDeadline || payment.deadline, reference: result.paymentReference ?? payment.reference, note: '' });
   }
 
   async function cancelReservation() {
     setCancelBusy(true);
     setCancelError('');
     try {
-      await api.patch(`/claims/${encodeURIComponent(pass.qrToken)}/cancel`, { deviceToken: getDeviceToken() });
+      // After paying online the buyer confirmed the no-refund warning in the dialog.
+      await api.patch(`/claims/${encodeURIComponent(pass.qrToken)}/cancel`, { deviceToken: getDeviceToken(), ...(paidOnline ? { acknowledgeNoRefund: true } : {}) });
       localStorage.removeItem(ACTIVE_PASS_KEY);
       localStorage.removeItem(LEGACY_PASS_KEY);
       onClose({ cancelled: true, status: 'cancelled' });
@@ -300,14 +306,15 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         {!isCompleted && <button type="button" className="primary-button mt-5 w-full" onClick={() => onClose({ status: claimStatus })}>Done</button>}
       </> : <>
         <button className="close-button" onClick={() => onClose()} aria-label="Close">×</button>
-        <p className="eyebrow">{awaitingProof ? 'Pay online to confirm your reservation' : 'Your digital pickup pass'}</p>
-        <h2 id="pass-title" className="mt-2 text-2xl font-semibold">{awaitingProof ? 'Pay first, then get your pickup code' : 'Show this QR at pickup'}</h2>
-        {awaitingProof && <p className="pass-countdown-label">Time left to pay and upload your receipt</p>}
+        <p className="eyebrow">{paymentRejected ? 'Payment not found by the store' : awaitingProof ? 'Pay online to confirm your reservation' : 'Your digital pickup pass'}</p>
+        <h2 id="pass-title" className="mt-2 text-2xl font-semibold">{paymentRejected ? 'Send a new receipt or pay at the store' : awaitingProof ? 'Pay first, then get your pickup code' : 'Show this QR at pickup'}</h2>
+        {awaitingProof && <p className="pass-countdown-label">{paymentRejected ? 'Time left to pick up' : 'Time left to pay and upload your receipt'}</p>}
         <p className={`pass-countdown ${time === '00:00' ? 'expired' : ''}`} role="timer" aria-label={awaitingProof ? 'Time left to pay' : 'Time remaining'}>{time}</p>
         {awaitingProof ? <>
+          {paymentRejected && <div className="pass-rejected" role="alert"><p><strong>{storeName} could not find your payment.</strong></p>{payment.note && <p>Store’s note: “{payment.note}”</p>}<p>Check that you paid the right account and amount, then upload the correct receipt, or pay at the store when you pick up.</p></div>}
           {pass.payment && <OnlinePayment payment={pass.payment} amount={totalPrice} storeName={storeName} />}
           <PaymentProofForm qrToken={pass.qrToken} canPayAtStore={pass.canPayAtStore !== false} onSettled={paymentSettled} />
-          <p className="pass-proof-footnote">If no receipt arrives before the timer ends, the reservation is released so others can buy the food.</p>
+          {!paymentRejected && <p className="pass-proof-footnote">If no receipt arrives before the timer ends, the reservation is released so others can buy the food.</p>}
         </> : <>
         <div className="pass-qr"><QRCodeSVG value={displayToken} size={190} level="M" includeMargin /></div>
         <div className="pickup-code-block"><span>Pickup code</span><div><code>{displayToken}</code><button type="button" className="secondary-button compact" onClick={copyPickupCode}>{copiedCode ? 'Copied' : 'Copy code'}</button></div></div>
@@ -317,13 +324,18 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         {(pass.pickupInstructions || batch.merchantId?.pickupInstructions) && <p className="pickup-instructions-note">Pickup instructions: {pass.pickupInstructions || batch.merchantId.pickupInstructions}</p>}
         </>}
         {!awaitingProof && (payment.method === 'online' && payment.status === 'proof_submitted'
-          ? <p className="pass-paid-note" role="status"><span aria-hidden="true">✓</span> Payment receipt sent{payment.reference ? ` · Ref ${payment.reference}` : ''}. The store checks it when you pick up.</p>
+          ? <p className="pass-paid-note" role="status"><span aria-hidden="true">✓</span> Payment receipt sent{payment.reference ? ` · Ref ${payment.reference}` : ''}. The store is checking it; you can pick up before the timer ends.</p>
+          : !awaitingProof && payment.status === 'payment_confirmed'
+          ? <p className="pass-paid-note is-confirmed" role="status"><span aria-hidden="true">✓</span> {storeName} confirmed your payment{payment.reference ? ` · Ref ${payment.reference}` : ''}. Show this QR at pickup.</p>
           : <p className="mt-1 text-xs text-muted">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} at the store counter when you pick up. ` : 'Free pickup. '}Pickup before the timer ends.</p>)}
+        {!awaitingProof && paidOnline && <p className="no-refund-inline is-compact"><strong>Paid online, no refunds through SalbarKain.</strong> Pick up before the timer ends; a missed pickup is not refunded.</p>}
         {impact && <div className="pass-impact"><strong>{impact.tier || 'New Food Saver'}</strong><span>{Number(impact.rescues || 0)} completed rescues · ₱{Number(impact.moneySaved || 0).toFixed(2)} saved · {Number(impact.co2eKg || 0).toFixed(2)} kg CO₂e diverted</span></div>}
         <p className="offline-pass-note">Saved on this device and available offline.</p>
         <a className="primary-button mt-5 w-full" href={directions} target="_blank" rel="noreferrer">Open walking directions</a>
         {cancelError && <p className="form-error mt-3" role="alert">{cancelError}</p>}
-        {confirmCancel ? <div className="cancel-pass-confirm" role="group" aria-label="Confirm pickup cancellation"><p>Cancel this reservation? The portions will return to the marketplace and this QR pass will stop working.</p><div><button type="button" className="secondary-button" disabled={cancelBusy} onClick={() => setConfirmCancel(false)}>Keep pass</button><button type="button" className="cancel-pass-button" disabled={cancelBusy} onClick={cancelReservation}>{cancelBusy ? 'Cancelling…' : 'Yes, cancel reservation'}</button></div></div> : <button type="button" className="cancel-pass-button mt-3 w-full" disabled={time === '00:00' || cancelBusy} onClick={() => setConfirmCancel(true)}>Cancel pickup reservation</button>}
+        {confirmCancel ? <div className={`cancel-pass-confirm${paidOnline ? ' is-paid' : ''}`} role="group" aria-label="Confirm pickup cancellation">{paidOnline
+          ? <><p className="no-refund-warning"><strong>You already paid online. Cancelling will NOT refund your payment through SalbarKain.</strong></p><p>The food goes back on sale and this pass stops working. If you want a refund, you must ask {storeName} directly{(pass.storeContactNumber || batch.merchantId?.contactNumber) ? ` (${pass.storeContactNumber || batch.merchantId?.contactNumber})` : ''}; it is up to the store.</p></>
+          : <p>Cancel this reservation? The portions will return to the marketplace and this QR pass will stop working.</p>}<div><button type="button" className="secondary-button" disabled={cancelBusy} onClick={() => setConfirmCancel(false)}>Keep pass</button><button type="button" className="cancel-pass-button" disabled={cancelBusy} onClick={cancelReservation}>{cancelBusy ? 'Cancelling…' : paidOnline ? 'Cancel without refund' : 'Yes, cancel reservation'}</button></div></div> : <button type="button" className="cancel-pass-button mt-3 w-full" disabled={time === '00:00' || cancelBusy} onClick={() => setConfirmCancel(true)}>Cancel pickup reservation</button>}
         {time === '00:00' && <p className="mt-2 text-xs text-muted" role="status">Checking whether this pickup pass has expired…</p>}
         {!awaitingProof && <p className="mt-4"><span className="pass-code">Show the QR or give this code to the merchant.</span></p>}
       </>}

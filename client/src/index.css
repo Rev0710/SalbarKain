@@ -1448,21 +1448,6 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .header-profile-name { overflow:hidden; text-overflow:ellipsis; }
 
 /* 2D / 3D map switch and the 3D (MapLibre) view */
-.map-view-switch { display:inline-flex; gap:4px; margin:14px 0 10px; padding:4px; border:1px solid #E2E8F0; border-radius:999px; background:#FFFFFF; }
-.map-view-switch button { min-height:36px; padding:0 16px; border:0; border-radius:999px; background:transparent; color:#475569; font-size:13px; font-weight:700; cursor:pointer; }
-.map-view-switch button[aria-pressed="true"] { background:#0F172A; color:#FFFFFF; }
-.map-view-switch button:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; }
-.map3d-panel { position:relative; }
-.map3d-canvas { position:absolute; inset:0; }
-.map3d-panel .maplibregl-canvas:focus-visible { outline:3px solid #F59E0B; outline-offset:-3px; }
-.map3d-pin { display:block; padding:0; border:0; background:none; cursor:pointer; }
-.map3d-pin:hover .salbar-pin { transform:scale(1.12); }
-.map3d-pin:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; border-radius:6px; }
-.map3d-hint { position:absolute; z-index:2; left:50%; bottom:14px; transform:translateX(-50%); margin:0; padding:8px 12px; border-radius:999px; background:rgb(15 23 42 / 88%); color:#FFFFFF; font-size:12px; font-weight:600; white-space:nowrap; pointer-events:none; }
-.map3d-message { display:grid; place-content:center; gap:6px; height:100%; min-height:inherit; padding:24px; text-align:center; color:#334155; font-size:14px; line-height:1.5; }
-.map3d-message strong { color:#0F172A; }
-.map3d-panel .maplibregl-popup-content { padding:10px 12px; border-radius:8px; box-shadow:0 4px 14px rgb(15 23 42 / 18%); }
-.buyer-map-showcase .map-view-switch { justify-self:start; margin:0; }
 
 /* Admin partner list: merchants and NGOs side by side */
 .admin-account-columns { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; align-items:start; }
@@ -1577,3 +1562,71 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .payment-qr-warning { display:grid; gap:6px; max-width:420px; padding:10px 12px; border-radius:10px; background:#FFFBEB; color:#92400E; font-size:12px; line-height:1.5; }
 .payment-qr-warning p { margin:0; }
 .payment-qr-warning label { display:flex; align-items:center; gap:8px; font-weight:650; }
+
+/* Mobile number with a fixed +63 (PhoneInput) */
+.phone-input { display:flex; align-items:stretch; width:100%; overflow:hidden; border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; transition:border-color .16s ease, box-shadow .16s ease; }
+.phone-input-auth { border-color:#E2E8F0; border-radius:11px; }
+.phone-input:focus-within { border-color:#15803D; box-shadow:0 0 0 3px rgb(21 128 61 / .12); }
+.phone-input.has-error { border-color:#DC2626; }
+.phone-input-prefix { display:flex; align-items:center; padding:0 10px 0 12px; border-right:1px solid #E2E8F0; background:#F8FAFC; color:#334155; font-size:14px; font-weight:650; letter-spacing:.01em; user-select:none; }
+.phone-input input { flex:1 1 auto; min-width:0; min-height:43px; padding:0 12px; border:0; outline:none; background:transparent; color:#0F172A; font:inherit; font-size:14px; font-variant-numeric:tabular-nums; letter-spacing:.02em; }
+.phone-input-auth input { min-height:42px; font-size:13px; }
+.phone-input input::placeholder { color:#94A3B8; letter-spacing:.02em; }
+
+/* No-refund notices (claim drawer, pass) */
+.no-refund-notice { display:grid; gap:8px; margin-top:4px; padding:12px 14px; border:1px solid #FCA5A5; border-radius:12px; background:#FEF2F2; color:#7F1D1D; font-size:13px; line-height:1.5; }
+.no-refund-notice p { margin:0; }
+.no-refund-notice strong { color:#991B1B; font-weight:800; }
+.no-refund-check { display:flex; align-items:flex-start; gap:8px; cursor:pointer; }
+.no-refund-check input { width:18px; height:18px; margin-top:1px; flex:none; accent-color:#B91C1C; }
+.no-refund-inline { margin:4px 0 0; max-width:36ch; padding:8px 10px; border-radius:10px; background:#FEF2F2; color:#7F1D1D; font-size:12px; line-height:1.5; }
+.no-refund-inline strong { color:#991B1B; font-weight:800; }
+.no-refund-inline.is-compact { max-width:none; margin-top:10px; text-align:left; }
+.pass-rejected { display:grid; gap:4px; margin-top:12px; padding:12px 14px; border:1px solid #FCD34D; border-radius:12px; background:#FFFBEB; color:#78350F; font-size:13px; line-height:1.5; text-align:left; }
+.pass-rejected p { margin:0; }
+.pass-paid-note.is-confirmed { background:#DCFCE7; }
+.cancel-pass-confirm.is-paid { border-color:#FCA5A5; background:#FEF2F2; }
+.no-refund-warning { margin:0 0 6px; color:#991B1B; font-size:14px; line-height:1.45; }
+.no-refund-warning strong { font-weight:800; }
+
+/* Store Payments tab (MerchantPaymentsPanel) */
+.merchant-payments { display:grid; gap:14px; }
+.merchant-payments-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; }
+.merchant-payments-head h2 { margin:2px 0 4px; }
+.merchant-payments-policy { margin:0; padding:10px 12px; border-radius:10px; background:#F8FAFC; color:#334155; font-size:13px; line-height:1.5; }
+.merchant-payments-policy strong { color:#0F172A; font-weight:800; }
+.payment-filters { display:flex; flex-wrap:wrap; gap:8px; }
+.payment-filters button { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:0 14px; border:1px solid #E2E8F0; border-radius:999px; background:#FFFFFF; color:#334155; font-size:13px; font-weight:650; cursor:pointer; }
+.payment-filters button.active { border-color:#15803D; background:#F0FDF4; color:#14532D; }
+.payment-filters button span { min-width:20px; padding:1px 7px; border-radius:999px; background:#F1F5F9; color:#475569; font-size:11px; text-align:center; }
+.payment-filters button.active span { background:#15803D; color:#FFFFFF; }
+.payment-filters button:focus-visible, .payment-row:focus-visible { outline:3px solid #F59E0B; outline-offset:2px; }
+.payment-list { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.payment-row { display:grid; grid-template-columns:56px minmax(0, 1fr) auto; align-items:center; gap:12px; width:100%; padding:10px 12px; border:1px solid #E2E8F0; border-radius:12px; background:#FFFFFF; text-align:left; cursor:pointer; }
+.payment-row:hover { border-color:#CBD5E1; background:#F8FAFC; }
+.payment-thumb { display:grid; place-items:center; width:56px; height:56px; overflow:hidden; border-radius:8px; background:#F1F5F9; color:#94A3B8; }
+.payment-thumb img { width:100%; height:100%; object-fit:cover; }
+.payment-main { display:grid; gap:2px; min-width:0; }
+.payment-main strong { overflow:hidden; color:#0F172A; font-size:14px; text-overflow:ellipsis; white-space:nowrap; }
+.payment-main small { color:#64748B; font-size:12px; }
+.payment-pill { justify-self:end; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:750; white-space:nowrap; }
+.payment-pill.is-check { background:#EFF6FF; color:#1D4ED8; }
+.payment-pill.is-ok, .payment-pill.is-done { background:#DCFCE7; color:#166534; }
+.payment-pill.is-warn { background:#FFFBEB; color:#92400E; }
+.payment-pill.is-refund { background:#FEF2F2; color:#991B1B; }
+.merchant-payments-empty { margin:0; padding:24px; border:1px dashed #CBD5E1; border-radius:12px; color:#64748B; font-size:13px; text-align:center; }
+.receipt-dialog { position:relative; display:grid; gap:10px; width:min(520px, 100%); max-height:calc(100vh - 32px); overflow:auto; }
+.receipt-dialog h2 { margin:0; font-size:20px; }
+.receipt-meta { margin:0; color:#64748B; font-size:13px; }
+.receipt-dialog .payment-pill { justify-self:start; }
+.receipt-image { display:grid; place-items:center; min-height:200px; padding:8px; border-radius:12px; background:#F8FAFC; }
+.receipt-image img { display:block; max-width:100%; max-height:60vh; border-radius:8px; object-fit:contain; }
+.receipt-help { margin:0; color:#334155; font-size:13px; line-height:1.5; }
+.receipt-note { margin:0; color:#92400E; font-size:13px; }
+.receipt-refund { margin:0; padding:8px 10px; border-radius:8px; background:#FEF2F2; color:#991B1B; font-size:13px; line-height:1.5; }
+.receipt-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.receipt-reject { display:grid; gap:10px; }
+.receipt-reject-button { min-height:42px; padding:0 16px; border:0; border-radius:10px; background:#B45309; color:#FFFFFF; font-weight:700; cursor:pointer; }
+.merchant-receipt-link { margin-top:2px; font-size:12px; }
+.tab-count { display:inline-grid; place-items:center; min-width:18px; height:18px; margin-left:6px; padding:0 5px; border-radius:999px; background:#DC2626; color:#FFFFFF; font-size:11px; font-weight:750; }
+@media (max-width:560px) { .payment-row { grid-template-columns:48px minmax(0, 1fr); } .payment-row .payment-pill { grid-column:2; justify-self:start; } .merchant-payments-head { flex-direction:column; } }
