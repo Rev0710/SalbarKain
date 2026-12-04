@@ -441,6 +441,62 @@ if (!testUri) {
         assert.equal(again.body.code, 'BATCH_NOT_REMOVABLE');
       });
 
+      await t.test('stores choose pay-at-store or online payment; the QR only reaches a buyer who reserved', async () => {
+        const merchant = await createMerchant('payment');
+        const qrUrl = 'https://res.cloudinary.com/demo/image/upload/v1/salbarkain/payment-qr/test.png';
+        await User.updateOne({ _id: merchant.user._id }, { $set: { paymentSettings: { payAtStore: false, payOnline: true, provider: 'GCash', accountName: 'Test Store', accountNumber: '0917 000 0000', qrUrl } } });
+        const batch = await createBatch(merchant.user, 'payment test', 6);
+        const claimWith = (paymentMethod, index, ip) => requestJson('/api/claims', { ip, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: `Pay Buyer ${index}`, phone: `0917${String(2000000 + index).padStart(7, '0')}`, deviceToken: `pay-device-${Date.now()}-${index}`, safetyAcknowledged: true, ...(paymentMethod ? { paymentMethod } : {}) }) });
+
+        const listing = await requestJson('/api/batches?limit=100', { ip: '203.0.113.200' });
+        const listed = listing.body.data.batches.find((row) => row._id === batch._id.toString());
+        assert.deepEqual(listed.merchantId.paymentOptions, { payAtStore: false, payOnline: true, provider: 'GCash' });
+        assert.ok(!JSON.stringify(listing.body).includes(qrUrl), 'the marketplace never shows the payment QR');
+
+        const atStore = await claimWith('store', 601, '203.0.113.201');
+        assert.equal(atStore.status, 400);
+        assert.equal(atStore.body.code, 'PAYMENT_METHOD_UNAVAILABLE');
+        const bogus = await claimWith('crypto', 602, '203.0.113.202');
+        assert.equal(bogus.status, 400);
+        assert.equal(bogus.body.code, 'INVALID_PAYMENT_METHOD');
+        const online = await claimWith('online', 603, '203.0.113.203');
+        assert.equal(online.status, 201);
+        assert.equal(online.body.data.claim.paymentMethod, 'online');
+        assert.equal(online.body.data.claim.payment.qrUrl, qrUrl);
+        assert.equal(online.body.data.claim.payment.accountName, 'Test Store');
+        assert.equal((await Claim.findById(online.body.data.claim.id).lean()).paymentMethod, 'online');
+        const preview = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/preview`, { ip: '203.0.113.204', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(preview.body.data.claim.paymentMethod, 'online', 'the store sees the buyer chose to pay online');
+
+        await User.updateOne({ _id: merchant.user._id }, { $set: { 'paymentSettings.payAtStore': true, 'paymentSettings.payOnline': false } });
+        const second = await createBatch(merchant.user, 'store only', 4);
+        const storeDefault = await requestJson('/api/claims', { ip: '203.0.113.205', method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: second._id.toString(), qty: 1, buyerName: 'Counter Buyer', phone: '09172000604', deviceToken: `pay-device-${Date.now()}-604`, safetyAcknowledged: true }) });
+        assert.equal(storeDefault.status, 201);
+        assert.equal(storeDefault.body.data.claim.paymentMethod, 'store');
+        assert.equal(storeDefault.body.data.claim.payment, undefined, 'no QR for a pay-at-store reservation');
+      });
+
+      await t.test('NGOs edit their profile and map pin; name and municipality lock after verification', async () => {
+        const ngo = await User.create({ role: 'ngo', name: 'Profile Contact', email: `ngo-profile-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, organizationName: 'Profile Pantry', address: 'Integration NGO location, Iloilo City', municipality: 'Iloilo City', barangay: 'Jaro', location: { type: 'Point', coordinates: [122.56, 10.72] }, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(ngo._id);
+        const token = signAccessToken(ngo);
+        const patch = (fields) => requestJson('/api/ngos/profile', { method: 'PATCH', ip: '203.0.113.210', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(fields) });
+        const rename = await patch({ organizationName: 'Another Pantry' });
+        assert.equal(rename.status, 409);
+        assert.equal(rename.body.code, 'IDENTITY_LOCKED');
+        const outside = await patch({ latitude: 14.6, longitude: 121.0 });
+        assert.equal(outside.status, 400);
+        const saved = await patch({ contactPerson: 'Maria Santos', barangay: 'Molo', address: 'Beside Molo Church', contactNumber: '09171234567', about: 'Nightly meals for 40 children.', latitude: 10.695, longitude: 122.545 });
+        assert.equal(saved.status, 200);
+        assert.equal(saved.body.data.profile.about, 'Nightly meals for 40 children.');
+        const stored = await User.findById(ngo._id).lean();
+        assert.deepEqual(stored.location.coordinates, [122.545, 10.695]);
+        assert.equal(stored.name, 'Maria Santos');
+        const merchant = await createMerchant('ngo-profile-viewer');
+        const asMerchant = await requestJson('/api/ngos/profile', { ip: '203.0.113.211', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(asMerchant.status, 403, 'only NGOs can open the NGO profile');
+      });
+
       await t.test('pickup cutoffs cannot run past the store closing time', async () => {
         const merchant = await createMerchant('closing');
         const manila = (offsetMinutes) => { const d = new Date(Date.now() + offsetMinutes * 60000 + 8 * 3600000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };

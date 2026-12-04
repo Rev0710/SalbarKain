@@ -1487,3 +1487,67 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .status-tag.withdrawn { color: #92400E; background: #FFFBEB; }
 .merchant-remove-note { margin: 0; color: #475569; font-size: 13px; line-height: 1.45; }
 .merchant-remove-error { margin: 8px 0 0; color: #B91C1C; font-size: 13px; }
+
+/* Store payment options (PaymentSettingsPanel) */
+.payment-settings-card { display:grid; gap:16px; }
+.payment-settings-card h3 { margin:0; color:#0F172A; font-size:18px; }
+.payment-choice-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+.payment-choice { display:flex; align-items:flex-start; gap:10px; padding:12px 14px; border:1px solid #E2E8F0; border-radius:12px; background:#FFFFFF; cursor:pointer; }
+.payment-choice.is-on { border-color:#15803D; background:rgb(21 128 61 / .04); }
+.payment-choice input { width:18px; height:18px; margin-top:2px; accent-color:#15803D; flex:none; }
+.payment-choice span { display:grid; gap:3px; }
+.payment-choice strong { color:#0F172A; font-size:14px; }
+.payment-choice small { color:#64748B; font-size:12px; line-height:1.4; }
+.payment-online-fields { display:grid; gap:14px; padding:14px; border:1px solid #E2E8F0; border-radius:12px; background:#F8FAFC; }
+.payment-qr-row { display:flex; align-items:center; gap:16px; }
+.payment-qr-frame { display:grid; place-items:center; width:132px; height:132px; flex:none; overflow:hidden; border:1px dashed #CBD5E1; border-radius:12px; background:#FFFFFF; color:#94A3B8; font-size:12px; }
+.payment-qr-frame img { width:100%; height:100%; object-fit:contain; }
+.payment-qr-actions { display:grid; gap:6px; justify-items:start; }
+.payment-qr-upload { cursor:pointer; }
+.payment-qr-pending { color:#15803D; font-weight:600; }
+@media (max-width:600px) { .payment-choice-grid { grid-template-columns:1fr; } .payment-qr-row { align-items:flex-start; } }
+
+/* Buyer picks how to pay (ClaimDrawer) */
+.claim-payment { display:grid; gap:8px; min-width:0; margin:0; padding:0; border:0; }
+.claim-payment legend { margin-bottom:8px; padding:0; color:#0F172A; font-size:14px; font-weight:700; }
+.claim-payment-options { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+.claim-payment-option { display:flex; align-items:flex-start; gap:8px; padding:10px 12px; border:1px solid #E2E8F0; border-radius:10px; background:#FFFFFF; cursor:pointer; }
+.claim-payment-option.is-selected { border-color:#15803D; background:rgb(21 128 61 / .05); }
+.claim-payment-option input { margin-top:3px; accent-color:#15803D; }
+.claim-payment-option span { display:grid; gap:2px; }
+.claim-payment-option strong { color:#0F172A; font-size:13px; }
+.claim-payment-option small { color:#64748B; font-size:12px; }
+.claim-payment-single { margin:0; padding:10px 12px; border-radius:10px; background:#F8FAFC; color:#334155; font-size:13px; line-height:1.5; }
+@media (max-width:420px) { .claim-payment-options { grid-template-columns:1fr; } }
+
+/* Online payment on the pickup pass (QrPassModal) */
+.pass-payment { display:grid; justify-items:center; gap:10px; margin:14px 0 4px; padding:14px; border:1px solid #BBF7D0; border-radius:14px; background:#F0FDF4; }
+.pass-payment-title { margin:0; color:#14532D; font-size:15px; font-weight:750; }
+.pass-payment-qr { display:block; width:180px; max-width:100%; padding:6px; border-radius:12px; background:#FFFFFF; box-shadow:0 1px 3px rgb(15 23 42 / 12%); }
+.pass-payment-qr img { display:block; width:100%; height:auto; border-radius:8px; }
+.pass-payment-details { display:grid; gap:4px; margin:0; width:100%; }
+.pass-payment-details div { display:flex; justify-content:center; gap:8px; font-size:13px; }
+.pass-payment-details dt { color:#64748B; }
+.pass-payment-details dd { margin:0; color:#0F172A; font-weight:650; }
+.pass-payment-details .text-button { margin-left:6px; font-size:12px; }
+.pass-payment-note { margin:0; color:#334155; font-size:12px; line-height:1.5; }
+
+/* Store scanner: buyer paying online */
+.scanner-payment-online dd { color:#15803D; font-weight:650; }
+
+/* NGO organization profile (NgoProfilePanel) */
+.ngo-workspace-tabs { margin-top:18px; }
+.ngo-profile-panel { margin-top:18px; }
+.ngo-profile-initial { display:grid; place-items:center; width:100%; height:100%; color:#15803D; font-size:28px; font-weight:750; }
+.ngo-profile-pin { display:grid; gap:8px; }
+.ngo-pin-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; color:#334155; font-size:13px; font-weight:650; }
+.ngo-profile-photo-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.ngo-profile-photo-row .secondary-button { cursor:pointer; }
+/* Inside the profile form the pin map is a helper, not the page's main map. */
+.ngo-profile-pin .location-picker-map { height:300px; min-height:300px; }
+/* A note under one field must not push or stretch the field beside it. */
+.ngo-profile-panel .field-row { align-items:start; }
+@media (max-width:600px) { .ngo-profile-pin .location-picker-map { height:240px; min-height:240px; } .ngo-profile-panel .field-row { grid-template-columns:1fr; } }
+.merchant-ngo-about { color:#475569; font-size:12px; line-height:1.45; }
+.merchant-ngo-contact { width:max-content; color:#15803D; font-size:12px; font-weight:650; }
+.merchant-ngo-row > div:first-child { display:grid; gap:2px; min-width:0; flex:1 1 220px; }

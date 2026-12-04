@@ -8,6 +8,7 @@ import { getEffectiveUnitPrice } from '../utils/pricing.js';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import WorkspaceMap from '../components/WorkspaceMap.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
+import NgoProfilePanel from '../components/NgoProfilePanel.jsx';
 import QrPassModal from '../components/QrPassModal.jsx';
 import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
 import { serverNow } from '../utils/serverClock.js';
@@ -107,6 +108,8 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
   const [feedFilter, setFeedFilter] = useState('all');
   const [quantities, setQuantities] = useState({});
   const [clock, setClock] = useState(serverNow());
+  // 'feed' (relief batches and passes) or 'profile' (organization details).
+  const [workspaceView, setWorkspaceView] = useState('feed');
   const verified = session?.verificationStatus === 'verified' || session?.verified === true;
   const completedPacks = Math.max(0, Number(stats.completedPacks) || 0);
   const organizationName = session?.organizationName || 'Community relief partner';
@@ -220,6 +223,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
       <header className="ngo-identity-card"><div className="ngo-identity-main"><StoreAvatar src={session?.storefrontPhotoUrl} name={organizationName} className="ngo-identity-avatar" /><div><p className="ngo-context-label">Relief partner workspace</p><h1>{organizationName}</h1><p className="ngo-location">{organizationLocation(session)}</p></div></div><span className="ngo-status-pill ngo-status-pill--pending">{session?.verificationStatus === 'rejected' ? 'Verification needs attention' : 'Pending admin review'}</span></header>
       <section className="ngo-pending-panel"><div><p className="ngo-context-label">Partner accreditation</p><h2>Your organization is awaiting verification</h2><p>Your organization can browse the marketplace. Free donations and priority claims are enabled after the admin review is complete.</p></div><VerificationUploadPanel /></section>
       <WorkspaceMap role="ngo" />
+      <NgoProfilePanel onSessionUpdate={onSessionUpdate} />
       <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
     </main>;
   }
@@ -237,6 +241,15 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
       </div>
     </header>
 
+    <div className="merchant-dashboard-tabs ngo-workspace-tabs" role="tablist" aria-label="NGO workspace sections">
+      <button type="button" role="tab" aria-selected={workspaceView === 'feed'} className={workspaceView === 'feed' ? 'active' : ''} onClick={() => setWorkspaceView('feed')}>Relief feed</button>
+      <button type="button" role="tab" aria-selected={workspaceView === 'profile'} className={workspaceView === 'profile' ? 'active' : ''} onClick={() => setWorkspaceView('profile')}>Organization profile</button>
+    </div>
+
+    {workspaceView === 'profile' ? <>
+      <NgoProfilePanel onSessionUpdate={onSessionUpdate} />
+      <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
+    </> : <>
     <section className="ngo-impact-grid" aria-label="Shelter impact summary">
       <article className="ngo-metric-card"><div className="ngo-metric-label">Bulk packs rescued</div><strong className="ngo-metric-value">{statsLoaded ? completedPacks.toLocaleString('en-PH') : '—'}</strong><span className="ngo-metric-note ngo-metric-note--positive">100% zero-cost shelter aid</span></article>
       <article className="ngo-metric-card"><div className="ngo-metric-label">Community meals provided</div><strong className="ngo-metric-value">{statsLoaded ? completedPacks.toLocaleString('en-PH') : '—'}</strong><span className="ngo-metric-note">Portions distributed to local beneficiaries</span></article>
@@ -280,7 +293,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     </section>
 
     <WorkspaceMap role="ngo" />
-    <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
+    </>}
     {claiming && <NgoClaimDialog batch={claiming.batch} initialQuantity={claiming.quantity} session={session} onSavePass={pass => { setPasses(current => [...current.filter(existing => existing.qrToken !== pass.qrToken), pass].slice(-3)); onSavePass?.(pass); }} onPassStatusChange={handlePassStatus} onClose={() => setClaiming(null)} onComplete={async result => { setClaiming(null); await reload({ silent: true }); if (result?.status === 'completed') onNotice?.('Donation pickup verified and recorded.'); }} />}
     {openPass && <QrPassModal pass={openPass} onStatusChange={result => handlePassStatus(openPass, result)} onClose={() => setOpenPass(null)} />}
   </main>;

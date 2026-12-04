@@ -6,6 +6,7 @@ import MerchantBatchForm from '../components/MerchantBatchForm.jsx';
 import MerchantScanner from '../components/MerchantScanner.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
+import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
@@ -182,6 +183,7 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
       {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="verified-badge" role="status">{notice}</p>}
       <button className="primary-button" disabled={saving}>{saving ? 'Saving profile…' : 'Save store settings'}</button>
     </form>
+    <PaymentSettingsPanel settings={profile?.paymentSettings} onSaved={paymentSettings => onSaved({ ...profile, paymentSettings })} />
     <AccountSecurityCard email={profile?.email} onSessionUpdate={onSessionUpdate} />
     <div className="merchant-profile-recognition"><div><strong>Zero-Waste Partner</strong><span>{completedRescues}/50 rescues · {completedRescues >= 50 ? 'Certificate unlocked' : `${Math.max(0, 50 - completedRescues)} to go`}</span></div><div className="merchant-progress" role="progressbar" aria-label="Zero-Waste Partner milestone progress" aria-valuemin="0" aria-valuemax="50" aria-valuenow={Math.min(50, completedRescues)}><span style={{ width: `${Math.min(100, completedRescues / 50 * 100)}%` }} /></div>{completedRescues >= 50 && <button type="button" className="secondary-button" onClick={() => downloadCertificate(profile?.storeName, completedRescues)}>Download Zero-Waste Storefront Certificate (PDF)</button>}</div>
   </section>;
@@ -202,7 +204,7 @@ function VerifiedNgoDirectory({ ngos, loading, error, onRetry }) {
   return <section className="panel merchant-ngo-directory" aria-labelledby="merchant-ngo-title">
     <div className="merchant-section-heading"><div><p className="eyebrow">Donation partners</p><h2 id="merchant-ngo-title">Verified NGOs &amp; shelters</h2><p className="panel-subtitle">Choose one when you post a donation, or tap “Donate to an NGO” on a live batch to send its remaining packs.</p></div><span className="merchant-queue-count">{ngos.length} verified</span></div>
     {loading ? <p className="panel-subtitle">Loading verified NGOs…</p> : error ? <div className="merchant-inline-error" role="alert">{error}<button type="button" className="text-button" onClick={onRetry}>Try again</button></div> : ngos.length === 0 ? <div className="merchant-queue-empty"><strong>No verified NGOs yet</strong><span>Donation-only batches still reach every NGO once one is verified.</span></div> : <ul className="merchant-ngo-list">{ngos.map(ngo => <li key={ngo.id} className="merchant-ngo-row">
-      <div><strong>{ngo.organizationName}</strong><span>{ngoArea(ngo)}{Number.isFinite(ngo.distanceKm) ? ` · ${ngo.distanceKm} km away` : ''}</span></div>
+      <div><strong>{ngo.organizationName}</strong><span>{ngoArea(ngo)}{Number.isFinite(ngo.distanceKm) ? ` · ${ngo.distanceKm} km away` : ''}</span>{ngo.about && <span className="merchant-ngo-about">{ngo.about}</span>}{ngo.contactNumber && <a className="merchant-ngo-contact" href={`tel:${ngo.contactNumber}`}>{ngo.contactNumber}</a>}</div>
       <div className="merchant-ngo-meta"><span className={ngo.activePasses >= 3 ? 'is-full' : ''}>{ngo.activePasses}/3 pickups in progress</span><small>{ngo.completedPacks} packs collected</small></div>
     </li>)}</ul>}
   </section>;
@@ -452,7 +454,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
             const urgent = new Date(claim.pickupDeadline).getTime() - now <= 10 * 60 * 1000;
             return <article className="merchant-reservation" key={claim.id}>
               <div className="merchant-reservation-main"><strong>{claim.buyerName}</strong><span>{claim.itemName} · {claim.qty} {claim.qty === 1 ? 'portion' : 'portions'}</span></div>
-              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : 'Cash / GCash at counter'}</small></div>
+              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod === 'online' ? 'Paying online · check receipt' : 'Collect at counter'}</small></div>
               <span className="merchant-awaiting-scan" role="status">Awaiting QR scan</span>
             </article>;
           })}</div>}

@@ -204,14 +204,14 @@ function AppShell() {
     setMarketRefresh(value => value + 1);
     if (result.status === 'completed') setNotice('Pickup verified. Your rescue is now part of the Iloilo community tally.');
   }
-  async function submitClaim({ buyerName, phone, qty, quantity, safetyAcknowledged }) {
+  async function submitClaim({ buyerName, phone, qty, quantity, safetyAcknowledged, paymentMethod }) {
     try {
       const requestedQty = Number(quantity ?? qty ?? 1);
-      const { data } = await api.post('/claims', { batchId: claimBatch._id || claimBatch.id, quantity: requestedQty, buyerName, phone, deviceToken: getDeviceToken(), safetyAcknowledged });
+      const { data } = await api.post('/claims', { batchId: claimBatch._id || claimBatch.id, quantity: requestedQty, buyerName, phone, deviceToken: getDeviceToken(), safetyAcknowledged, ...(paymentMethod ? { paymentMethod } : {}) });
       const claim = data.data.claim;
       const coordinates = claimBatch.merchantId?.location?.coordinates || null;
       const claimQuantity = Number(claim.quantity || claim.qty || requestedQty);
-      const pass = { id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claimQuantity, quantity: claimQuantity, priceAtClaim: claim.priceAtClaim, totalPrice: Number(claim.totalPrice ?? (Number(claim.priceAtClaim || 0) * claimQuantity)), pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: claimBatch.itemName, storeName: claimBatch.merchantId?.storeName || 'Local food partner', storeAddress: claimBatch.merchantId?.address || '', storeContactNumber: claimBatch.merchantId?.contactNumber || '', pickupInstructions: claimBatch.merchantId?.pickupInstructions || '', storeLogoUrl: claimBatch.merchantId?.storefrontPhotoUrl || '', coordinates, batch: claimBatch };
+      const pass = { paymentMethod: claim.paymentMethod || 'store', payment: claim.payment || null, id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claimQuantity, quantity: claimQuantity, priceAtClaim: claim.priceAtClaim, totalPrice: Number(claim.totalPrice ?? (Number(claim.priceAtClaim || 0) * claimQuantity)), pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: claimBatch.itemName, storeName: claimBatch.merchantId?.storeName || 'Local food partner', storeAddress: claimBatch.merchantId?.address || '', storeContactNumber: claimBatch.merchantId?.contactNumber || '', pickupInstructions: claimBatch.merchantId?.pickupInstructions || '', storeLogoUrl: claimBatch.merchantId?.storefrontPhotoUrl || '', coordinates, batch: claimBatch };
       savePass(pass); setClaimBatch(null); setPickupPass(pass); setMarketRefresh(value => value + 1);
     } catch (error) {
       if (['BATCH_UNAVAILABLE', 'PICKUP_PASS_EXPIRED', 'BATCH_EXPIRED'].includes(error.response?.data?.code)) {

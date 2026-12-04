@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { formatTimeLeft } from '../utils/time.js';
 import { api } from '../utils/api.js';
 import { getDeviceToken } from '../utils/identity.js';
+import { safeImageUrl } from '../utils/safeImageUrl.js';
 
 const ACTIVE_PASS_KEY = 'salbarkain_active_claim';
 const LEGACY_PASS_KEY = 'salbarkain:pickupPass';
@@ -10,6 +11,24 @@ const TERMINAL_STATUSES = new Set(['completed', 'recalled', 'expired', 'cancelle
 
 function rankFor(rescues) {
   return rescues >= 50 ? 'Master Salbar Champion' : rescues >= 10 ? 'Eco-Warrior' : rescues >= 1 ? 'Rookie Food Saver' : 'New Food Saver';
+}
+
+// The store's own payment QR, shown only on the pass of a buyer who chose to pay online.
+function OnlinePayment({ payment, amount, storeName }) {
+  const qr = safeImageUrl(payment.qrUrl);
+  const [copied, setCopied] = useState(false);
+  async function copyNumber() {
+    try { await navigator.clipboard.writeText(payment.accountNumber); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { setCopied(false); }
+  }
+  return <section className="pass-payment" aria-labelledby="pass-payment-title">
+    <p id="pass-payment-title" className="pass-payment-title">Pay ₱{amount.toFixed(2)} to {storeName}</p>
+    {qr && <a className="pass-payment-qr" href={qr} target="_blank" rel="noreferrer" aria-label={`Open ${storeName}'s ${payment.provider} QR code full size`}><img src={qr} alt={`${storeName} ${payment.provider} payment QR code`} /></a>}
+    <dl className="pass-payment-details">
+      <div><dt>{payment.provider}</dt><dd>{payment.accountName}</dd></div>
+      {payment.accountNumber && <div><dt>Number</dt><dd>{payment.accountNumber} <button type="button" className="text-button" onClick={copyNumber}>{copied ? 'Copied' : 'Copy'}</button></dd></div>}
+    </dl>
+    <p className="pass-payment-note">Scan the QR in your {payment.provider} app (or open it full size and save it), pay the exact amount, then show your payment receipt with this pass at pickup.</p>
+  </section>;
 }
 
 export default function QrPassModal({ pass, onClose, onStatusChange }) {
@@ -186,7 +205,9 @@ export default function QrPassModal({ pass, onClose, onStatusChange }) {
         {(pass.storeAddress || batch.merchantId?.address) && <p className="mt-1 text-xs text-muted">{pass.storeAddress || batch.merchantId.address}</p>}
         {(pass.storeContactNumber || batch.merchantId?.contactNumber) && <p className="mt-1 text-xs text-muted">Store contact: <a href={`tel:${pass.storeContactNumber || batch.merchantId.contactNumber}`}>{pass.storeContactNumber || batch.merchantId.contactNumber}</a></p>}
         {(pass.pickupInstructions || batch.merchantId?.pickupInstructions) && <p className="pickup-instructions-note">Pickup instructions: {pass.pickupInstructions || batch.merchantId.pickupInstructions}</p>}
-        <p className="mt-1 text-xs text-muted">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} by cash or GCash at the store counter. ` : 'Free pickup. '}Pickup before the timer ends.</p>
+        {pass.paymentMethod === 'online' && pass.payment && totalPrice > 0
+          ? <OnlinePayment payment={pass.payment} amount={totalPrice} storeName={storeName} />
+          : <p className="mt-1 text-xs text-muted">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} at the store counter when you pick up. ` : 'Free pickup. '}Pickup before the timer ends.</p>}
         {impact && <div className="pass-impact"><strong>{impact.tier || 'New Food Saver'}</strong><span>{Number(impact.rescues || 0)} completed rescues · ₱{Number(impact.moneySaved || 0).toFixed(2)} saved · {Number(impact.co2eKg || 0).toFixed(2)} kg CO₂e diverted</span></div>}
         <p className="offline-pass-note">Saved on this device and available offline.</p>
         <a className="primary-button mt-5 w-full" href={directions} target="_blank" rel="noreferrer">Open walking directions</a>

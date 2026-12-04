@@ -13,6 +13,8 @@ const claimSchema = new Schema({
   quantity: { type: Number, min: 1, validate: Number.isInteger },
   priceAtClaim: { type: Number, min: 0, default: 0 },
   totalPrice: { type: Number, min: 0, default: 0 },
+  // How the buyer said they will pay: at the store, online to the store's QR, or free (NGO / donation).
+  paymentMethod: { type: String, enum: ['store', 'online', 'free'], default: 'store' },
   estimatedSavings: { type: Number, min: 0, default: 0 },
   buyerName: { type: String, required: true, trim: true, maxlength: 100 },
   deviceToken: { type: String, required: true, trim: true, maxlength: 100, select: false },

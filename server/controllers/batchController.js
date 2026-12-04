@@ -10,6 +10,7 @@ const ReportReporter = require('../models/ReportReporter');
 const Claim = require('../models/Claim');
 const mongoose = require('mongoose');
 const { nextOccurrence, isOpenNow } = require('../utils/storeHours');
+const { paymentOptions } = require('../utils/payment');
 
 const MAX_LISTING_MS = 24 * 60 * 60 * 1000;
 // How long a direct donation is held for the chosen NGO before any verified NGO can claim it.
@@ -260,7 +261,7 @@ async function listBatches(req, res) {
     }
 
     batches = await Batch.find(filter)
-      .populate('merchantId', 'storeName category address barangay municipality location verified verificationStatus storefrontPhotoUrl contactNumber pickupInstructions averageRating totalReviews defaultClosingTime defaultOpeningTime')
+      .populate('merchantId', 'storeName category address barangay municipality location verified verificationStatus storefrontPhotoUrl contactNumber pickupInstructions averageRating totalReviews paymentSettings defaultClosingTime defaultOpeningTime')
       .populate('reservedForNgoId', 'organizationName')
       .select('-reportNotes')
       .sort({ expiresAt: 1 })
@@ -298,7 +299,10 @@ async function listBatches(req, res) {
     && new Date(batch.safeUntil || batch.expiresAt).getTime() > currentTime
     && visibleToViewer(batch)).map((batch) => {
       const flashActive = isFlashDropActive(batch, currentTime);
-    return { ...batch, photoUrl: normalizeDemoPhotoUrl(batch.photoUrl), flashActive, flashPrice: flashActive ? Number((Number(batch.price || 0) * 0.5).toFixed(2)) : null, flashFreeForNgo: Boolean(flashActive && !batch.isDonationOnly) };
+    // Buyers see which payment options the store accepts, never its QR or
+    // account details (those come with a successful reservation).
+    const { paymentSettings, ...store } = batch.merchantId;
+    return { ...batch, merchantId: { ...store, paymentOptions: paymentOptions({ paymentSettings }) }, photoUrl: normalizeDemoPhotoUrl(batch.photoUrl), flashActive, flashPrice: flashActive ? Number((Number(batch.price || 0) * 0.5).toFixed(2)) : null, flashFreeForNgo: Boolean(flashActive && !batch.isDonationOnly) };
     });
   res.set('Cache-Control', 'no-store').status(200).json({ success: true, data: { batches: visible } });
 }

@@ -154,7 +154,9 @@ export default function MerchantScanner({ onNotice, onCompleted }) {
         <dl id="handoff-details" className="handoff-detail-list">
           <div><dt>Buyer</dt><dd>{preview.buyerName}</dd></div>
           <div><dt>Item</dt><dd>{preview.itemName} · {preview.quantity} {preview.quantity === 1 ? 'portion' : 'portions'}</dd></div>
-          <div><dt>Amount to collect</dt><dd>{formatMoney(preview.totalToCollect)}</dd></div>
+          {preview.paymentMethod === 'online'
+            ? <div className="scanner-payment-online"><dt>Payment</dt><dd>Buyer chose to pay {formatMoney(preview.totalToCollect)} online · check their payment receipt before handing over</dd></div>
+            : <div><dt>Amount to collect</dt><dd>{Number(preview.totalToCollect) > 0 ? `${formatMoney(preview.totalToCollect)} at the counter` : formatMoney(preview.totalToCollect)}</dd></div>}
           <div><dt>Pickup deadline</dt><dd>{new Date(preview.pickupDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</dd></div>
         </dl>
         <div className="handoff-dialog-actions"><button type="button" className="secondary-button" disabled={confirmBusy} onClick={() => setPreview(null)}>Back</button><button type="button" className="primary-button" disabled={confirmBusy} onClick={() => void confirmHandoff()}>{confirmBusy ? 'Confirming…' : 'Confirm handoff'}</button></div>

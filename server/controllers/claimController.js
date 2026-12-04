@@ -11,6 +11,7 @@ const { expireClaimAndRestore } = require('../utils/claimExpiry');
 const { getEffectiveUnitPrice, isFlashDropActive } = require('../utils/pricing');
 const { hashIdentifier } = require('../utils/authAudit');
 const { guestReservationsAllowed } = require('../utils/features');
+const { paymentOptions, onlinePaymentDetails } = require('../utils/payment');
 
 const PICKUP_WINDOW_MS = 45 * 60 * 1000;
 const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
@@ -99,6 +100,10 @@ async function createClaim(req, res) {
   const verifiedNgoBuyer = req.user?.role === 'ngo' && (req.user.verificationStatus === 'verified' || req.user.verified === true);
   if (!verifiedNgoBuyer && requestedQty > 5) throw httpError(400, 'QUANTITY_LIMIT_EXCEEDED', 'Everyday buyers can reserve up to 5 packs per pickup.');
   const input = validateClaimBody(req.body, requestedQty);
+  const requestedPayment = req.body?.paymentMethod;
+  if (requestedPayment !== undefined && !['store', 'online'].includes(requestedPayment)) {
+    throw httpError(400, 'INVALID_PAYMENT_METHOD', 'Choose to pay at the store or online.');
+  }
   // A signed-in resident's reservations are tied to their account.
   const residentId = req.user?.role === 'user' ? req.user.id : null;
   const creatorIpHash = hashIdentifier(req.ip);
@@ -107,6 +112,7 @@ async function createClaim(req, res) {
   const now = new Date();
   let pickupDeadline = new Date(now.getTime() + PICKUP_WINDOW_MS);
   let createdClaim;
+  let createdPayment = null;
 
   try {
     if (verifiedNgoBuyer) {
@@ -125,7 +131,7 @@ async function createClaim(req, res) {
 
       const candidateBatch = await Batch.findById(input.batchId).session(session).select('merchantId quantity isDonationOnly ngoPriorityUntil reservedForNgoId reservedUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
       if (candidateBatch?.status === 'flagged') throw httpError(410, 'BATCH_RECALLED', 'This listing is under a food safety review and cannot be claimed.');
-      const merchant = candidateBatch && await User.findOne({ _id: candidateBatch.merchantId, role: 'merchant', $or: [{ verificationStatus: 'verified' }, { verified: true }] }).session(session).select('_id municipality barangay phone contactNumber').lean();
+      const merchant = candidateBatch && await User.findOne({ _id: candidateBatch.merchantId, role: 'merchant', $or: [{ verificationStatus: 'verified' }, { verified: true }] }).session(session).select('_id municipality barangay phone contactNumber paymentSettings').lean();
       if (!merchant) throw httpError(404, 'BATCH_UNAVAILABLE', 'This batch is not currently available.');
       if (new Date(candidateBatch.expiresAt) <= now || new Date(candidateBatch.safeUntil || candidateBatch.expiresAt) <= now) throw httpError(410, 'BATCH_EXPIRED', 'This food batch is past its safe pickup window.');
       // A store cannot reserve its own food with its own registered number.
@@ -172,6 +178,19 @@ async function createClaim(req, res) {
         throw httpError(403, 'NGO_PRIORITY_ACTIVE', 'This batch is in its 15-minute NGO priority window. Verified NGOs can claim it first.');
       }
 
+      // How this buyer pays. Free pickups need no payment; otherwise the method
+      // must be one the store accepts (stores that never set this up take
+      // payment at the store).
+      const options = paymentOptions(merchant);
+      const freePickup = getEffectiveUnitPrice(candidateBatch, now, { verifiedNgo }) * requestedQty === 0;
+      let paymentMethod = 'free';
+      if (!freePickup) {
+        paymentMethod = requestedPayment || (options.payAtStore ? 'store' : 'online');
+        if (paymentMethod === 'online' && !options.payOnline) throw httpError(400, 'PAYMENT_METHOD_UNAVAILABLE', 'This store does not accept online payment. Choose to pay at the store.');
+        if (paymentMethod === 'store' && !options.payAtStore) throw httpError(400, 'PAYMENT_METHOD_UNAVAILABLE', 'This store only accepts online payment before pickup.');
+      }
+      createdPayment = paymentMethod === 'online' ? onlinePaymentDetails(merchant) : null;
+
       const batch = await Batch.findOneAndUpdate(
         {
           _id: input.batchId,
@@ -210,6 +229,7 @@ async function createClaim(req, res) {
         ...(creatorIpHash ? { creatorIpHash } : {}),
         priceAtClaim,
         totalPrice,
+        paymentMethod,
         estimatedSavings: Number((unitSavings * requestedQty).toFixed(2)),
         pickupDeadline,
         status: 'pending',
@@ -241,6 +261,9 @@ async function createClaim(req, res) {
         status: createdClaim.status,
         priceAtClaim: createdClaim.priceAtClaim,
         totalPrice: createdClaim.totalPrice,
+        paymentMethod: createdClaim.paymentMethod,
+        // The store's QR and account, only for a buyer who chose to pay online.
+        ...(createdPayment ? { payment: createdPayment } : {}),
       },
     },
   });
@@ -437,7 +460,7 @@ async function listMerchantActiveClaims(req, res) {
     status: 'pending',
     pickupDeadline: { $gt: now },
   })
-    .select('+qrToken buyerName qty priceAtClaim pickupDeadline batchId')
+    .select('+qrToken buyerName qty priceAtClaim paymentMethod pickupDeadline batchId')
     .populate({ path: 'batchId', select: 'itemName photoUrl isDonationOnly' })
     // qrToken is read only to build a hint; the full code is never sent to the store.
     .sort({ pickupDeadline: 1 })
@@ -454,6 +477,7 @@ async function listMerchantActiveClaims(req, res) {
         priceAtClaim: claim.priceAtClaim,
         totalToCollect: Number((Number(claim.priceAtClaim || 0) * claim.qty).toFixed(2)),
         isFreeNgo: Boolean(claim.batchId?.isDonationOnly || Number(claim.priceAtClaim || 0) === 0),
+        paymentMethod: claim.paymentMethod || 'store',
         pickupDeadline: claim.pickupDeadline,
         itemName: claim.batchId?.itemName || 'Surplus batch',
         photoUrl: claim.batchId?.photoUrl || '',
@@ -546,7 +570,7 @@ async function previewClaim(req, res) {
   const qrToken = normalizeQrToken(req.params.qrToken);
   if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
   const claim = await Claim.findOne({ qrToken })
-    .select('+qrToken buyerName qty priceAtClaim pickupDeadline status merchantId batchId')
+    .select('+qrToken buyerName qty priceAtClaim paymentMethod pickupDeadline status merchantId batchId')
     .populate({ path: 'batchId', select: 'itemName' })
     .populate({ path: 'merchantId', select: 'storeName' })
     .lean();
@@ -569,6 +593,7 @@ async function previewClaim(req, res) {
         itemName: claim.batchId?.itemName || 'Surplus batch',
         storeName: claim.merchantId?.storeName || 'Food partner',
         totalToCollect: Number((Number(claim.priceAtClaim || 0) * claim.qty).toFixed(2)),
+        paymentMethod: claim.paymentMethod || 'store',
         pickupDeadline: claim.pickupDeadline,
       },
     },
