@@ -12,6 +12,8 @@ import NgoProfilePanel from '../components/NgoProfilePanel.jsx';
 import QrPassModal from '../components/QrPassModal.jsx';
 import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
 import { serverNow } from '../utils/serverClock.js';
+import { Link } from 'react-router-dom';
+import { chatLink } from '../utils/inbox.js';
 
 const PASS_KEY = 'salbarkain_ngo_active_claims';
 const FINAL_PASS_STATES = new Set(['completed', 'expired', 'recalled', 'cancelled']);
@@ -264,7 +266,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
         <div className="ngo-route-store"><StoreAvatar src={pass.batch?.merchantId?.storefrontPhotoUrl || pass.storeLogoUrl} name={pass.storeName} className="ngo-route-avatar" /><div className="ngo-route-store-copy"><strong>{pass.storeName || 'Food partner'}</strong><span>{organizationLocation({ barangay: pass.batch?.merchantId?.barangay, municipality: pass.batch?.merchantId?.municipality }).replace(/, Iloilo$/, '')}</span></div><span className="ngo-countdown">{formatTimeLeft(pass.pickupDeadline)}</span></div>
         <div className="ngo-route-item"><strong>{pass.batch?.isMagicBayong ? 'Surprise Magic Bayong' : pass.itemName || 'Surplus batch'}</strong><span className="ngo-quantity-badge">× {Number(pass.quantity || pass.qty || 1)} packs</span></div>
         <div className="ngo-pickup-code"><span>Pickup code</span><code>{String(pass.qrToken).trim().toUpperCase()}</code></div>
-        <div className="ngo-route-actions"><button type="button" className="ngo-primary-button" onClick={() => setOpenPass(pass)}>Show QR pass</button><a className="ngo-outline-button" href={directionsFor(pass)} target="_blank" rel="noreferrer">Navigate</a></div>
+        <div className="ngo-route-actions"><button type="button" className="ngo-primary-button" onClick={() => setOpenPass(pass)}>Show QR pass</button><a className="ngo-outline-button" href={directionsFor(pass)} target="_blank" rel="noreferrer">Navigate</a>{pass.id && <Link className="ngo-outline-button" to={chatLink(pass.id)}>Message store</Link>}</div>
       </article>)}</div>
     </section>}
 
@@ -295,7 +297,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     <WorkspaceMap role="ngo" />
     </>}
     {claiming && <NgoClaimDialog batch={claiming.batch} initialQuantity={claiming.quantity} session={session} onSavePass={pass => { setPasses(current => [...current.filter(existing => existing.qrToken !== pass.qrToken), pass].slice(-3)); onSavePass?.(pass); }} onPassStatusChange={handlePassStatus} onClose={() => setClaiming(null)} onComplete={async result => { setClaiming(null); await reload({ silent: true }); if (result?.status === 'completed') onNotice?.('Donation pickup verified and recorded.'); }} />}
-    {openPass && <QrPassModal pass={openPass} onStatusChange={result => handlePassStatus(openPass, result)} onClose={() => setOpenPass(null)} />}
+    {openPass && <QrPassModal pass={openPass} canMessage onStatusChange={result => handlePassStatus(openPass, result)} onClose={() => setOpenPass(null)} />}
   </main>;
 }
 
@@ -323,7 +325,7 @@ function NgoClaimDialog({ batch, initialQuantity, session, onClose, onComplete, 
     } finally { setBusy(false); }
   }
 
-  if (pass) return <QrPassModal pass={pass} onStatusChange={result => onPassStatusChange?.(pass, result)} onClose={result => onComplete?.(result)} />;
+  if (pass) return <QrPassModal pass={pass} canMessage onStatusChange={result => onPassStatusChange?.(pass, result)} onClose={result => onComplete?.(result)} />;
   return <div className="overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}><section className="dialog ngo-claim-dialog" role="dialog" aria-modal="true" aria-labelledby="ngo-claim-title">
     <button type="button" className="close-button" onClick={onClose} aria-label="Close claim dialog">×</button><p className="ngo-context-label">Verified NGO claim</p><h2 id="ngo-claim-title">Reserve this relief batch</h2><p className="ngo-dialog-subtitle">{batch.isMagicBayong ? 'Surprise Magic Bayong' : batch.itemName} · {batch.merchantId?.storeName}</p>
     <section className="food-safety-block"><h3>Storage and allergen details</h3><p>{batch.storageType === 'room_temp_baked' ? 'Room temperature · baked goods' : 'Refrigerated · cooked meal'} · Consume within {String(batch.consumeWithin || 'check label').replaceAll('_', ' ')}{batch.safeUntil ? ` · Safe until ${new Date(batch.safeUntil).toLocaleString('en-PH')}` : ''}</p>{batch.keyIngredients && <p>Ingredients: {batch.keyIngredients}</p>}<div className="ngo-allergen-list">{(batch.allergens?.length ? batch.allergens : ['Details unavailable']).map(tag => <span key={tag}>{tag}</span>)}</div></section>

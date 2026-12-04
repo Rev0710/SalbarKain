@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../utils/api.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
+import { Link } from 'react-router-dom';
+import { chatLink } from '../utils/inbox.js';
 
 const money = value => `₱${Number(value || 0).toFixed(2)}`;
 const when = value => (value ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
@@ -68,6 +70,7 @@ export function ReceiptViewer({ payment, onClose, onReviewed }) {
           {payment.paymentStatus !== 'payment_confirmed' && <button type="button" className="primary-button" disabled={Boolean(busy)} onClick={() => void review('confirm')}>{busy === 'confirm' ? 'Confirming…' : 'Payment received'}</button>}
         </div>)}
       {error && <p className="form-error" role="alert">{error}</p>}
+      {payment.canMessage && <Link className="receipt-message-link" to={chatLink(payment.id)} onClick={() => onClose()}>Message {payment.buyerName}</Link>}
     </section>
   </div>;
 }

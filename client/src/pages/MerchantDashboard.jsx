@@ -12,6 +12,8 @@ import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
+import { Link } from 'react-router-dom';
+import { chatLink } from '../utils/inbox.js';
 
 const ILOILO_MUNICIPALITIES = ILOILO_LOCALITIES;
 
@@ -458,7 +460,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
             const urgent = new Date(claim.pickupDeadline).getTime() - now <= 10 * 60 * 1000;
             return <article className="merchant-reservation" key={claim.id}>
               <div className="merchant-reservation-main"><strong>{claim.buyerName}</strong><span>{claim.itemName} · {claim.qty} {claim.qty === 1 ? 'portion' : 'portions'}</span></div>
-              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod !== 'online' ? 'Collect at counter' : claim.paymentStatus === 'awaiting_proof' ? 'Waiting for online payment' : claim.paymentStatus === 'payment_confirmed' ? 'Online payment confirmed' : claim.paymentStatus === 'proof_rejected' ? 'Payment not received' : `Receipt to check${claim.paymentReference ? ` · Ref ${claim.paymentReference}` : ''}`}</small>{claim.paymentProofUrl && <button type="button" className="text-button merchant-receipt-link" onClick={() => setReceiptClaim(claim)}>View receipt</button>}</div>
+              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod !== 'online' ? 'Collect at counter' : claim.paymentStatus === 'awaiting_proof' ? 'Waiting for online payment' : claim.paymentStatus === 'payment_confirmed' ? 'Online payment confirmed' : claim.paymentStatus === 'proof_rejected' ? 'Payment not received' : `Receipt to check${claim.paymentReference ? ` · Ref ${claim.paymentReference}` : ''}`}</small>{claim.paymentProofUrl && <button type="button" className="text-button merchant-receipt-link" onClick={() => setReceiptClaim(claim)}>View receipt</button>}{claim.canMessage && <Link className="text-button merchant-receipt-link" to={chatLink(claim.id)}>Message buyer</Link>}</div>
               <span className="merchant-awaiting-scan" role="status">Awaiting QR scan</span>
             </article>;
           })}</div>}
@@ -497,7 +499,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
       {removeTarget && Number(removeTarget.quantity) > Number(removeTarget.remainingQty) && <p className="merchant-remove-note">{Number(removeTarget.quantity) - Number(removeTarget.remainingQty)} of {removeTarget.quantity} portions are already reserved or picked up. Pickups that already happened stay in your records.</p>}
       {removeError && <p className="merchant-remove-error" role="alert">{removeError}</p>}
     </ConfirmModal>
-    {receiptClaim && <ReceiptViewer payment={{ id: receiptClaim.id, buyerName: receiptClaim.buyerName, total: receiptClaim.totalToCollect, quantity: receiptClaim.qty, itemName: receiptClaim.itemName, paymentReference: receiptClaim.paymentReference, paymentProofUrl: receiptClaim.paymentProofUrl, paymentStatus: receiptClaim.paymentStatus, status: 'pending' }} onClose={() => setReceiptClaim(null)} onReviewed={() => void reloadQueue()} />}
+    {receiptClaim && <ReceiptViewer payment={{ id: receiptClaim.id, buyerName: receiptClaim.buyerName, total: receiptClaim.totalToCollect, quantity: receiptClaim.qty, itemName: receiptClaim.itemName, paymentReference: receiptClaim.paymentReference, paymentProofUrl: receiptClaim.paymentProofUrl, paymentStatus: receiptClaim.paymentStatus, status: 'pending', canMessage: receiptClaim.canMessage }} onClose={() => setReceiptClaim(null)} onReviewed={() => void reloadQueue()} />}
     {donateBatch && <DonateBatchDialog key={donateBatch._id} batch={donateBatch} ngos={ngos} busy={donateBusy} error={donateError} onCancel={() => setDonateBatch(null)} onConfirm={ngoId => void confirmDonation(ngoId)} />}
   </main>;
 }

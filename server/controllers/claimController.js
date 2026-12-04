@@ -13,6 +13,7 @@ const { hashIdentifier } = require('../utils/authAudit');
 const { guestReservationsAllowed } = require('../utils/features');
 const { paymentOptions, onlinePaymentDetails } = require('../utils/payment');
 const { uploadPrivateImage, privateImageUrl } = require('../utils/uploadImage');
+const { orderEvent } = require('../utils/orderEvents');
 
 const PICKUP_WINDOW_MS = 45 * 60 * 1000;
 const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
@@ -138,7 +139,7 @@ async function createClaim(req, res) {
         throw httpError(409, 'ACTIVE_CLAIM_EXISTS', 'You already have a pending pickup. Complete or wait for it to expire before claiming another batch.');
       }
 
-      const candidateBatch = await Batch.findById(input.batchId).session(session).select('merchantId quantity isDonationOnly ngoPriorityUntil reservedForNgoId reservedUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
+      const candidateBatch = await Batch.findById(input.batchId).session(session).select('itemName merchantId quantity isDonationOnly ngoPriorityUntil reservedForNgoId reservedUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
       if (candidateBatch?.status === 'flagged') throw httpError(410, 'BATCH_RECALLED', 'This listing is under a food safety review and cannot be claimed.');
       const merchant = candidateBatch && await User.findOne({ _id: candidateBatch.merchantId, role: 'merchant', $or: [{ verificationStatus: 'verified' }, { verified: true }] }).session(session).select('_id municipality barangay phone contactNumber paymentSettings').lean();
       if (!merchant) throw httpError(404, 'BATCH_UNAVAILABLE', 'This batch is not currently available.');
@@ -265,6 +266,8 @@ async function createClaim(req, res) {
   }
 
   invalidateBatchCache();
+  // Tell the store about the new reservation.
+  await orderEvent(createdClaim._id, 'created');
   res.status(201).json({
     success: true,
     data: {
@@ -299,6 +302,7 @@ async function cancelClaim(req, res) {
   const session = await mongoose.startSession();
   const now = new Date();
   let result;
+  let cancelledClaimId = null;
   try {
     await session.withTransaction(async () => {
       const owner = req.user?.role === 'user' ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] } : { deviceToken };
@@ -336,6 +340,7 @@ async function cancelClaim(req, res) {
         { session },
       );
       if (claim.claimantUserId) await User.updateOne({ _id: claim.claimantUserId, activeNgoClaimCount: { $gt: 0 } }, { $inc: { activeNgoClaimCount: -1 } }, { session });
+      cancelledClaimId = claim._id;
       result = { status: 'cancelled', alreadyCancelled: false, cancelledAfterPayment: Boolean(claim.cancelledAfterPayment) };
     });
   } finally {
@@ -343,6 +348,7 @@ async function cancelClaim(req, res) {
   }
 
   if (!result?.alreadyCancelled) invalidateBatchCache();
+  if (cancelledClaimId) await orderEvent(cancelledClaimId, 'cancelled');
   res.json({ success: true, data: result });
 }
 
@@ -389,6 +395,7 @@ async function submitPaymentProof(req, res) {
     { returnDocument: 'after' },
   ).select('status paymentStatus paymentReference pickupDeadline').lean();
   if (!updated) throw httpError(409, 'CLAIM_NOT_PENDING', 'This reservation changed while uploading. Check your pickup pass.');
+  await orderEvent(claim._id, 'proof');
   res.json({ success: true, data: { qrToken, status: updated.status, paymentStatus: updated.paymentStatus, paymentReference: updated.paymentReference, pickupDeadline: updated.pickupDeadline } });
 }
 
@@ -569,6 +576,7 @@ function paymentRecord(claim, now = new Date()) {
     paymentReviewNote: claim.paymentReviewNote || '',
     cancelledAfterPayment: Boolean(claim.cancelledAfterPayment) || (outcome === 'expired' && PAID_STATUSES.includes(claim.paymentStatus)),
     pickupDeadline: claim.pickupDeadline,
+    canMessage: Boolean(claim.claimantUserId),
     createdAt: claim.createdAt,
   };
 }
@@ -576,7 +584,7 @@ function paymentRecord(claim, now = new Date()) {
 async function listMerchantPayments(req, res) {
   const since = new Date(Date.now() - PAYMENT_RECORD_DAYS * 24 * 60 * 60 * 1000);
   const claims = await Claim.find({ merchantId: req.user.id, paymentMethod: 'online', paymentStatus: { $in: PAID_STATUSES }, createdAt: { $gte: since } })
-    .select('+paymentProof buyerName qty priceAtClaim status paymentStatus paymentReference paymentSubmittedAt paymentReviewedAt paymentReviewNote cancelledAfterPayment pickupDeadline createdAt batchId')
+    .select('+paymentProof buyerName qty priceAtClaim status paymentStatus paymentReference paymentSubmittedAt paymentReviewedAt paymentReviewNote cancelledAfterPayment pickupDeadline createdAt batchId claimantUserId')
     .populate({ path: 'batchId', select: 'itemName' })
     .sort({ paymentSubmittedAt: -1, createdAt: -1 })
     .limit(100)
@@ -600,7 +608,7 @@ async function reviewPayment(req, res) {
     { _id: req.params.claimId, merchantId: req.user.id, status: 'pending', pickupDeadline: { $gt: now }, paymentMethod: 'online', paymentStatus: { $in: from } },
     { $set: { paymentStatus: decision === 'confirm' ? 'payment_confirmed' : 'proof_rejected', paymentReviewedAt: now, paymentReviewNote: decision === 'reject' ? note : '' } },
     { returnDocument: 'after' },
-  ).select('+paymentProof buyerName qty priceAtClaim status paymentStatus paymentReference paymentSubmittedAt paymentReviewedAt paymentReviewNote cancelledAfterPayment pickupDeadline createdAt batchId')
+  ).select('+paymentProof buyerName qty priceAtClaim status paymentStatus paymentReference paymentSubmittedAt paymentReviewedAt paymentReviewNote cancelledAfterPayment pickupDeadline createdAt batchId claimantUserId')
     .populate({ path: 'batchId', select: 'itemName' })
     .lean();
   if (!updated) {
@@ -608,6 +616,7 @@ async function reviewPayment(req, res) {
     if (!existing) throw httpError(404, 'CLAIM_NOT_FOUND', 'Payment was not found in your store.');
     throw httpError(409, 'PAYMENT_NOT_REVIEWABLE', existing.status !== 'pending' ? 'This reservation is closed, so its payment can no longer be changed.' : 'This payment is already in that state.');
   }
+  await orderEvent(updated._id, decision === 'confirm' ? 'confirmed' : 'rejected', { note });
   res.json({ success: true, data: { payment: paymentRecord(updated, now) } });
 }
 
@@ -618,7 +627,7 @@ async function listMerchantActiveClaims(req, res) {
     status: 'pending',
     pickupDeadline: { $gt: now },
   })
-    .select('+qrToken +paymentProof buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline batchId')
+    .select('+qrToken +paymentProof buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline batchId claimantUserId')
     .populate({ path: 'batchId', select: 'itemName photoUrl isDonationOnly' })
     // qrToken is read only to build a hint; the full code is never sent to the store.
     .sort({ pickupDeadline: 1 })
@@ -640,6 +649,7 @@ async function listMerchantActiveClaims(req, res) {
         paymentReference: claim.paymentReference || '',
         paymentProofUrl: privateImageUrl(claim.paymentProof),
         pickupDeadline: claim.pickupDeadline,
+        canMessage: Boolean(claim.claimantUserId),
         itemName: claim.batchId?.itemName || 'Surplus batch',
         photoUrl: claim.batchId?.photoUrl || '',
       })),

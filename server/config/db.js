@@ -6,6 +6,9 @@ const AuthLog = require('../models/AuthLog');
 const ImpactEntry = require('../models/ImpactEntry');
 const ReportReporter = require('../models/ReportReporter');
 const AdminAuditLog = require('../models/AdminAuditLog');
+const Conversation = require('../models/Conversation');
+const Message = require('../models/Message');
+const Notification = require('../models/Notification');
 
 async function connectDatabase() {
   const uri = process.env.MONGODB_URI;
@@ -21,7 +24,7 @@ async function connectDatabase() {
     try { await Claim.collection.dropIndex(indexName); } catch (error) { if (error.codeName !== 'IndexNotFound' && error.code !== 27) throw error; }
   }
   await Claim.updateMany({ isNgoClaim: { $exists: false } }, { $set: { isNgoClaim: false } });
-  await Promise.all([User.createIndexes(), Batch.createIndexes(), Claim.createIndexes(), AuthLog.createIndexes(), ImpactEntry.createIndexes(), ReportReporter.createIndexes(), AdminAuditLog.createIndexes()]);
+  await Promise.all([User.createIndexes(), Batch.createIndexes(), Claim.createIndexes(), AuthLog.createIndexes(), ImpactEntry.createIndexes(), ReportReporter.createIndexes(), AdminAuditLog.createIndexes(), Conversation.createIndexes(), Message.createIndexes(), Notification.createIndexes()]);
   const ngoCounts = await Claim.aggregate([{ $match: { status: 'pending', isNgoClaim: true, claimantUserId: { $exists: true } } }, { $group: { _id: '$claimantUserId', count: { $sum: 1 } } }]);
   await User.updateMany({ role: 'ngo' }, { $set: { activeNgoClaimCount: 0 } });
   if (ngoCounts.length) await User.bulkWrite(ngoCounts.map(({ _id, count }) => ({ updateOne: { filter: { _id, role: 'ngo' }, update: { $set: { activeNgoClaimCount: count } } } })));

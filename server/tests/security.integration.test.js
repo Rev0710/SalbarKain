@@ -44,13 +44,16 @@ if (!testUri) {
   const AuthLog = require('../models/AuthLog');
   const ImpactEntry = require('../models/ImpactEntry');
   const AdminAuditLog = require('../models/AdminAuditLog');
+  const Conversation = require('../models/Conversation');
+  const Message = require('../models/Message');
+  const Notification = require('../models/Notification');
   const crypto = require('node:crypto');
   const { signAccessToken } = require('../utils/jwt');
   const { hashIdentifier } = require('../utils/authAudit');
 
   test('atomic claims, QR ownership and expiry, abuse logging, rate limits, and upload caps', async (t) => {
     await mongoose.connect(testUri);
-    await Promise.all([User.createIndexes(), Batch.createIndexes(), Claim.createIndexes(), AuthLog.createIndexes(), ImpactEntry.createIndexes()]);
+    await Promise.all([User.createIndexes(), Batch.createIndexes(), Claim.createIndexes(), AuthLog.createIndexes(), ImpactEntry.createIndexes(), Conversation.createIndexes(), Message.createIndexes(), Notification.createIndexes()]);
     const server = app.listen(0, '127.0.0.1');
     await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -742,8 +745,61 @@ if (!testUri) {
         assert.ok(!list.body.data.applicants.some((item) => item.id === String(merchant.user._id)), 'deleted accounts leave the admin list');
         assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_deleted', targetId: merchant.user._id }));
       });
+
+      await t.test('order chat: only the store and the buyer can talk, it stays open after a paid order expires, and both get notified', async () => {
+        const store = await createMerchant('chat'); const otherStore = await createMerchant('chat-other');
+        const resident = await User.create({ role: 'user', name: 'Chat Resident', email: `chat-res-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        const stranger = await User.create({ role: 'user', name: 'Chat Stranger', email: `chat-str-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(resident._id, stranger._id);
+        const auth = (token) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
+        const residentAuth = auth(signAccessToken(resident)); const storeAuth = auth(store.token);
+        const batch = await createBatch(store.user, 'chat batch', 3);
+        const created = await requestJson('/api/claims', { method: 'POST', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: 'Chat Resident', phone: '09171234588', deviceToken: `chat-device-${Date.now()}`, safetyAcknowledged: true }) });
+        assert.equal(created.status, 201);
+        const orderId = created.body.data.claim.id;
+        assert.ok(await Notification.findOne({ userId: store.user._id, type: 'order_new', claimId: orderId }), 'the store is notified of a new reservation');
+
+        const inbox = await requestJson('/api/messages/threads', { ip: '203.0.113.240', headers: residentAuth });
+        assert.ok(inbox.body.data.threads.some((row) => row.orderId === orderId), 'the order shows in the resident inbox before anyone writes');
+        const sent = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ body: 'Running 10 minutes late, please hold it.' }) });
+        assert.equal(sent.status, 201);
+        const summary = await requestJson('/api/notifications/summary', { ip: '203.0.113.241', headers: storeAuth });
+        assert.equal(summary.body.data.unreadMessages, 1);
+        for (const [who, headers] of [['other store', auth(otherStore.token)], ['stranger', auth(signAccessToken(stranger))]]) {
+          const peek = await requestJson(`/api/messages/orders/${orderId}`, { ip: '203.0.113.242', headers });
+          assert.equal(peek.status, 404, `${who} cannot read the chat`);
+          const post = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.242', headers, body: JSON.stringify({ body: 'hi' }) });
+          assert.equal(post.status, 404, `${who} cannot write in the chat`);
+        }
+        const anonymous = await requestJson(`/api/messages/orders/${orderId}`, { ip: '203.0.113.242' });
+        assert.equal(anonymous.status, 401);
+
+        const opened = await requestJson(`/api/messages/orders/${orderId}`, { ip: '203.0.113.241', headers: storeAuth });
+        assert.equal(opened.body.data.messages[0].from, 'them');
+        assert.equal(opened.body.data.order.counterpart.name, 'Chat Resident');
+        assert.equal((await requestJson('/api/notifications/summary', { ip: '203.0.113.241', headers: storeAuth })).body.data.unreadMessages, 0, 'opening the chat marks it read');
+
+        // The pickup time runs out: the portion goes back on sale but the chat stays open.
+        await Claim.updateOne({ _id: orderId }, { $set: { pickupDeadline: new Date(Date.now() - 1000) } });
+        await require('../utils/claimExpiry').expireClaimAndRestore(orderId);
+        assert.ok(await Notification.findOne({ userId: resident._id, type: 'order_expired', claimId: orderId }), 'the buyer is told the pickup time ended');
+        const late = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.241', headers: storeAuth, body: JSON.stringify({ body: 'We still have one, come by before 6.' }) });
+        assert.equal(late.status, 201, 'the store can still reply after the pickup expired');
+        assert.ok(await Notification.findOne({ userId: resident._id, type: 'message', claimId: orderId, readAt: null }));
+        await Claim.updateOne({ _id: orderId }, { $set: { pickupDeadline: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) } });
+        const closed = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ body: 'hello?' }) });
+        assert.equal(closed.body.code, 'CHAT_CLOSED', 'the chat closes 7 days after the order ended');
+
+        const marked = await requestJson('/api/notifications/read', { method: 'PATCH', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ all: true }) });
+        assert.equal(marked.status, 200);
+        assert.equal(await Notification.countDocuments({ userId: resident._id, readAt: null }), 0);
+      });
     } finally {
       await AdminAuditLog.deleteMany({ actorId: { $in: createdUserIds } });
+      const chatIds = (await Conversation.find({ merchantId: { $in: createdUserIds } }).select('_id').lean()).map((row) => row._id);
+      await Message.deleteMany({ conversationId: { $in: chatIds } });
+      await Conversation.deleteMany({ _id: { $in: chatIds } });
+      await Notification.deleteMany({ userId: { $in: createdUserIds } });
       await Claim.deleteMany({ merchantId: { $in: createdUserIds } });
       await ImpactEntry.deleteMany({ merchantId: { $in: createdUserIds } });
       await Batch.deleteMany({ _id: { $in: createdBatchIds } });

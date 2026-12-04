@@ -4,6 +4,8 @@ import { formatTimeLeft } from '../utils/time.js';
 import { api } from '../utils/api.js';
 import { getDeviceToken } from '../utils/identity.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
+import { useNavigate } from 'react-router-dom';
+import { chatLink } from '../utils/inbox.js';
 
 const ACTIVE_PASS_KEY = 'salbarkain_active_claim';
 const LEGACY_PASS_KEY = 'salbarkain:pickupPass';
@@ -128,7 +130,8 @@ function PaymentProofForm({ qrToken, canPayAtStore, onSettled }) {
   </form>;
 }
 
-export default function QrPassModal({ pass, onClose, onStatusChange, onPassChange }) {
+export default function QrPassModal({ pass, onClose, onStatusChange, onPassChange, canMessage = false }) {
+  const navigate = useNavigate();
   // Online payment progress: 'awaiting_proof' hides the pickup QR and code until
   // the receipt is uploaded; the deadline is the payment window until then.
   const [payment, setPayment] = useState(() => ({ method: pass.paymentMethod || 'store', status: pass.paymentStatus || 'not_required', deadline: pass.pickupDeadline, reference: pass.paymentReference || '', note: pass.paymentReviewNote || '' }));
@@ -353,6 +356,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         {impact && <div className="pass-impact"><strong>{impact.tier || 'New Food Saver'}</strong><span>{Number(impact.rescues || 0)} completed rescues · ₱{Number(impact.moneySaved || 0).toFixed(2)} saved · {Number(impact.co2eKg || 0).toFixed(2)} kg CO₂e diverted</span></div>}
         <p className="offline-pass-note">Saved on this device and available offline.</p>
         <a className="primary-button mt-5 w-full" href={directions} target="_blank" rel="noreferrer">Open walking directions</a>
+        {canMessage && pass.id && <button type="button" className="secondary-button pass-message-button mt-2 w-full" onClick={() => { onClose?.(); navigate(chatLink(pass.id)); }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5h13v9h-8l-4 3v-3h-1Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>Message {storeName}</button>}
         {cancelError && <p className="form-error mt-3" role="alert">{cancelError}</p>}
         {confirmCancel ? <div className={`cancel-pass-confirm${paidOnline ? ' is-paid' : ''}`} role="group" aria-label="Confirm pickup cancellation">{paidOnline
           ? <><p className="no-refund-warning"><strong>You already paid online. Cancelling will NOT refund your payment through SalbarKain.</strong></p><p>The food goes back on sale and this pass stops working. If you want a refund, you must ask {storeName} directly{(pass.storeContactNumber || batch.merchantId?.contactNumber) ? ` (${pass.storeContactNumber || batch.merchantId?.contactNumber})` : ''}; it is up to the store.</p></>
