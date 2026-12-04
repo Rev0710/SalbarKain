@@ -8,6 +8,7 @@ import { ILOILO_CENTER, ILOILO_MAP_OPTIONS, isWithinIloilo } from '../utils/iloi
 import ReliableTileLayer from '../components/ReliableTileLayer.jsx';
 import OfflineIloiloLayer from '../components/OfflineIloiloLayer.jsx';
 import { leafletPinOptions } from '../utils/mapPin.js';
+import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
@@ -298,7 +299,7 @@ function PartnerProgressSection({ title, partners, target, nameKey, busy, onCert
   return <section className="panel admin-partner-progress-section"><div className="admin-ledger-heading"><div><h2>{title}</h2><p className="panel-subtitle">Verified partners ranked by completed rescue packs.</p></div><span className="admin-count">{partners.length} partners</span></div>{partners.length ? <div className="admin-partner-progress-list">{partners.map(partner => { const rescues = Math.max(0, Number(partner?.rescues) || 0); const progress = Math.min(100, rescues / target * 100); const eligible = rescues >= target; const name = partner?.[nameKey] || 'Verified partner'; return <article className="admin-partner-progress-row" key={partner?.id || name}><div className="admin-partner-progress-head"><div><strong>{asText(name, 'Verified partner')}</strong><small>{locationText(partner?.barangay, 'General Area')}, {locationText(partner?.municipality, 'Iloilo City')}</small></div><b>{formatNumber(rescues)} / {formatNumber(target)} packs</b></div><div className="admin-grid-bar-track" role="progressbar" aria-label={`${name} progress to zero-waste certificate`} aria-valuemin="0" aria-valuemax={target} aria-valuenow={Math.min(target, rescues)}><span style={{ width: `${progress}%` }} /></div><div className="admin-partner-progress-foot"><span>{formatNumber(Math.round(progress))}% · {formatNumber(Number((rescues * 0.5).toFixed(2)), 2)} kg food diverted</span>{eligible ? <span className="admin-status-badge verified">{partner?.zeroWasteCertified ? 'Certified Zero-Waste Partner' : 'Certificate eligible'}</span> : <span className="admin-progress-remaining">{formatNumber(target - rescues)} packs to certificate</span>}</div><div className="admin-account-card-actions">{eligible && <><button type="button" className="secondary-button compact" onClick={() => onPreview(partner, target)}>Preview Certificate</button><button type="button" className={partner?.zeroWasteCertified ? 'secondary-button compact' : 'primary-button compact'} disabled={busy === partner?.id} onClick={() => onCertification(partner, !partner?.zeroWasteCertified)}>{partner?.zeroWasteCertified ? 'Revoke certificate' : 'Issue certificate badge'}</button></>}</div></article>; })}</div> : <div className="empty-state"><p>Verified partners will appear here as they post and rescue surplus food.</p></div>}</section>;
 }
 
-export default function AdminQueue({ session = {}, onNotice = () => {} }) {
+export default function AdminQueue({ session = {}, onNotice = () => {}, onSessionUpdate }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState('overview');
   const [overviewMapView, setOverviewMapView] = useState('map');
@@ -544,5 +545,6 @@ export default function AdminQueue({ session = {}, onNotice = () => {} }) {
     <ConfirmModal isOpen={Boolean(confirmation)} title={confirmation?.title || ''} message={confirmation?.message || ''} confirmLabel={confirmation?.confirmLabel} variant={confirmation?.variant || 'danger'} isLoading={confirmationBusy} confirmDisabled={Boolean(confirmation?.reasonLabel) && confirmReason.trim().length < 3} onConfirm={confirmAdminAction} onCancel={() => { if (!confirmationBusy) { setConfirmation(null); setConfirmReason(''); } }}>
       {confirmation?.reasonLabel && <label className="field-label confirm-modal-reason">{confirmation.reasonLabel}<textarea className="field-input" rows={3} maxLength={300} required value={confirmReason} onChange={event => setConfirmReason(event.target.value)} placeholder={confirmation.reasonPlaceholder} /><small>{confirmReason.trim().length < 3 ? 'At least 3 characters. Kept in the admin audit log.' : `${confirmReason.trim().length}/300 · Kept in the admin audit log.`}</small></label>}
     </ConfirmModal>
+    <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
   </main>;
 }

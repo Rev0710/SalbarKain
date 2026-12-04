@@ -222,13 +222,19 @@ async function activateLguAdmin(req, res) {
   res.status(200).json({ success: true, data: { user: publicUser(user), token } });
 }
 
+// Merchants, NGOs and admins change their password with a code sent to their
+// email (residents use their current password on the profile page instead).
+const CODE_PASSWORD_ROLES = ['merchant', 'ngo', 'admin'];
+
 async function requestPasswordCode(req, res) {
-  const user = await User.findOne({ _id: req.user.id, role: 'merchant' });
-  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Merchant account was not found.');
+  const user = await User.findOne({ _id: req.user.id, role: { $in: CODE_PASSWORD_ROLES } });
+  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Partner account was not found.');
 
   const code = newCode();
   user.passwordResetCodeHash = hashCode(user._id, code);
   user.passwordResetExpires = new Date(Date.now() + CODE_TTL_MS);
+  user.passwordResetAttempts = 0;
+  user.markModified('passwordResetAttempts');
   await user.save();
   try {
     await sendMail({
@@ -249,15 +255,18 @@ async function requestPasswordCode(req, res) {
 async function confirmPasswordChange(req, res) {
   const { code, newPassword } = req.body || {};
   if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw httpError(400, 'INVALID_VERIFICATION_CODE', 'Enter the 6-digit code from your email.');
-  if (typeof newPassword !== 'string' || newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > PASSWORD_MAX_LENGTH) {
-    throw httpError(400, 'INVALID_PASSWORD', `New password must be at least 8 characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!validNewPassword(newPassword)) {
+    throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
   }
 
-  const user = await User.findOne({ _id: req.user.id, role: 'merchant' })
-    .select('+passwordHash +passwordResetCodeHash +passwordResetExpires');
-  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Merchant account was not found.');
+  const user = await User.findOne({ _id: req.user.id, role: { $in: CODE_PASSWORD_ROLES } })
+    .select('+passwordHash +passwordResetCodeHash +passwordResetExpires +passwordResetAttempts');
+  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Partner account was not found.');
   if (!user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date()) {
     throw httpError(410, 'VERIFICATION_CODE_EXPIRED', 'The verification code has expired. Request a new code.');
+  }
+  if (!(await countCodeGuess(user))) {
+    throw httpError(429, 'VERIFICATION_CODE_LOCKED', 'Too many wrong codes. Request a new code.');
   }
   if (!(await codeMatches(user._id, code.trim(), user.passwordResetCodeHash))) {
     await recordAuthEvent(req, 'password_change_failure', { email: user.email, userId: user._id });
@@ -267,6 +276,8 @@ async function confirmPasswordChange(req, res) {
   user.passwordHash = await bcrypt.hash(newPassword, 12);
   user.passwordResetCodeHash = null;
   user.passwordResetExpires = null;
+  user.passwordResetAttempts = 0;
+  user.markModified('passwordResetAttempts');
   user.passwordChangedAt = new Date();
   await user.save();
   await recordAuthEvent(req, 'password_change_success', { email: user.email, userId: user._id });
@@ -281,6 +292,17 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validNewPassword(value) {
   return typeof value === 'string' && value.length >= PASSWORD_MIN_LENGTH && Buffer.byteLength(value, 'utf8') <= PASSWORD_MAX_LENGTH;
+}
+
+// Count a code guess in the database before checking it. Reading the counter
+// and adding to it later would let many guesses sent at once all pass the
+// limit; this way each guess takes one of the MAX_ATTEMPTS slots, or is refused.
+async function countCodeGuess(user) {
+  const counted = await User.updateOne(
+    { _id: user._id, passwordResetCodeHash: user.passwordResetCodeHash, passwordResetAttempts: { $not: { $gte: MAX_ATTEMPTS } } },
+    { $inc: { passwordResetAttempts: 1 } },
+  );
+  return counted.modifiedCount === 1;
 }
 
 async function registerUser(req, res) {
@@ -368,9 +390,8 @@ async function resetPassword(req, res) {
     await recordAuthEvent(req, 'password_reset_failure', { email, userId: user?._id });
     throw invalid();
   }
-  if (!(await codeMatches(user._id, code, user.passwordResetCodeHash))) {
-    // Five wrong guesses use up the code; a new one must be requested.
-    await User.updateOne({ _id: user._id }, { $inc: { passwordResetAttempts: 1 } });
+  // Five guesses use up the code; a new one must be requested.
+  if (!(await countCodeGuess(user)) || !(await codeMatches(user._id, code, user.passwordResetCodeHash))) {
     await recordAuthEvent(req, 'password_reset_failure', { email, userId: user._id });
     throw invalid();
   }
@@ -378,6 +399,7 @@ async function resetPassword(req, res) {
   user.passwordResetCodeHash = null;
   user.passwordResetExpires = null;
   user.passwordResetAttempts = 0;
+  user.markModified('passwordResetAttempts');
   user.passwordChangedAt = new Date();
   await user.save();
   await recordAuthEvent(req, 'password_reset_success', { email: user.email, userId: user._id });

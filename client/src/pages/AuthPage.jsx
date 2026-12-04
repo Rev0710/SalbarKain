@@ -183,7 +183,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           <form className="auth-form" onSubmit={submit}>
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
-            <button type="button" className="auth-forgot-link" onClick={() => switchMode('forgot')}>Forgot password?</button>
+            <button type="button" className="auth-forgot-link is-under-field" onClick={() => switchMode('forgot')}>Forgot password?</button>
             {notice && <p className="auth-success-note" role="status">{notice}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Please wait…' : role === 'user' ? 'Sign in' : 'Sign in to your workspace'}<span aria-hidden="true">→</span></button>
@@ -196,7 +196,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
             {error && <p className="form-error" role="alert">{error}</p>}
             {slowServer && <p className="auth-wait-note" role="status">Waking up the server. The first request after a quiet spell can take up to a minute.</p>}
             <button className="auth-submit" type="submit" disabled={busy || !email.trim()}>{busy ? 'Sending code…' : 'Email me a reset code'}<span aria-hidden="true">→</span></button>
-            <button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button>
+            <button type="button" className="auth-forgot-link is-centered" onClick={() => switchMode('login')}>Back to sign in</button>
           </form>
           : <form className="auth-form" onSubmit={submitNewPassword}>
             {notice && <p className="auth-success-note" role="status">{notice}</p>}
@@ -216,7 +216,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             <label className="auth-field"><span className="auth-field-label">Mobile number <span className="auth-optional">Optional</span></span><input className="auth-input" type="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="09XX XXX XXXX" /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
-            <p className="auth-review-note">Use at least 10 characters. You can reset it any time with a code sent to this email.</p>
+            <p className="auth-review-note">Forgot it later? You can reset it any time with a code sent to this email.</p>
           </section> : <>
           <section className="auth-form-group"><div className="auth-form-group-heading"><span>01</span><div><h2>Partner details</h2><p>Your organization contact and storefront information.</p></div></div>
             <label className="auth-field"><span className="auth-field-label">Contact name</span><input className="auth-input" autoComplete="name" required value={name} onChange={event => setName(event.target.value)} /></label>

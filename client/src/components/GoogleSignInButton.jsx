@@ -42,6 +42,8 @@ export default function GoogleSignInButton({ text = 'signin_with', onCredential,
       slot.current.replaceChildren();
       google.accounts.id.renderButton(slot.current, {
         type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text, logo_alignment: 'left',
+        // Match the app's language; Google otherwise follows the browser or account language.
+        locale: 'en',
         width: Math.max(220, Math.min(400, Math.round(slot.current.getBoundingClientRect().width) || 320)),
       });
     }).catch(() => { if (!cancelled) setFailed(true); });

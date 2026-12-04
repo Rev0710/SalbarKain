@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Link, useLocation, useNavigate } from 'react-router-dom';
-import { api } from './utils/api.js';
+import { api, SESSION_ENDED_EVENT } from './utils/api.js';
 import { getDeviceToken } from './utils/identity.js';
 import MarketplacePage from './pages/MarketplacePage.jsx';
 import ClaimDrawer from './components/ClaimDrawer.jsx';
@@ -170,6 +170,21 @@ function AppShell() {
       return next;
     });
   }
+  // The server ended this sign-in: clear it and ask the person to sign in again.
+  useEffect(() => {
+    function sessionEnded(event) {
+      if (!localStorage.getItem('salbarkain:auth')) return;
+      const role = (() => { try { return JSON.parse(localStorage.getItem('salbarkain:auth'))?.role || 'user'; } catch { return 'user'; } })();
+      delete api.defaults.headers.common.Authorization;
+      localStorage.removeItem('salbarkain:auth');
+      setSession(null);
+      setNotice(event.detail?.message || 'Your session ended. Sign in again.');
+      setAuthIntent({ mode: 'login', role });
+      setLoginOpen(true);
+    }
+    window.addEventListener(SESSION_ENDED_EVENT, sessionEnded);
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, sessionEnded);
+  }, []);
   function requestLogout() { setMobileMenuOpen(false); setLogoutConfirmOpen(true); }
   function logout() { delete api.defaults.headers.common.Authorization; localStorage.removeItem('salbarkain:auth'); setSession(null); setMobileMenuOpen(false); setLogoutConfirmOpen(false); navigate('/'); }
   function handlePickupStatusChange(result) {
@@ -263,7 +278,7 @@ function AppShell() {
       </div>
     </header>
     <div className="app-main flex-1 pb-20">
-      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">Sign in with an administrator account to open this command center.</p><button className="primary-button" onClick={() => setLoginOpen(true)}>Sign in</button></section></main> : view === 'dashboard' && session && session.role !== 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'how' ? <HowItWorksPage /> : view === 'about' ? <AboutPage /> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
+      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">Sign in with an administrator account to open this command center.</p><button className="primary-button" onClick={() => setLoginOpen(true)}>Sign in</button></section></main> : view === 'dashboard' && session && session.role !== 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'how' ? <HowItWorksPage /> : view === 'about' ? <AboutPage /> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
     </div>
     <RescueToast />
     <Footer />

@@ -30,8 +30,8 @@ router.get('/me', authenticate, authorizeRoles('user'), asyncHandler(getMyProfil
 router.patch('/me', profileLimiter, authenticate, authorizeRoles('user'), imageUpload.single('avatar'), asyncHandler(updateMyProfile));
 router.patch('/me/email', passwordChangeLimiter, authenticate, authorizeRoles('user'), asyncHandler(changeMyEmail));
 router.patch('/me/password', passwordChangeLimiter, authenticate, authorizeRoles('user'), asyncHandler(changeMyPassword));
-router.post('/request-password-code', passwordCodeLimiter, authenticate, authorizeRoles('merchant'), asyncHandler(requestPasswordCode));
-router.patch('/confirm-password-change', passwordChangeLimiter, authenticate, authorizeRoles('merchant'), asyncHandler(confirmPasswordChange));
+router.post('/request-password-code', passwordCodeLimiter, authenticate, authorizeRoles('merchant', 'ngo', 'admin'), asyncHandler(requestPasswordCode));
+router.patch('/confirm-password-change', passwordChangeLimiter, authenticate, authorizeRoles('merchant', 'ngo', 'admin'), asyncHandler(confirmPasswordChange));
 router.patch('/verification', authenticate, authorizeRoles('merchant', 'ngo'), kybUpload, asyncHandler(submitVerificationUpdate));
 
 module.exports = router;

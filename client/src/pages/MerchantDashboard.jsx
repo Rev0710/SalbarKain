@@ -5,6 +5,7 @@ import { formatCutoff } from '../utils/time.js';
 import MerchantBatchForm from '../components/MerchantBatchForm.jsx';
 import MerchantScanner from '../components/MerchantScanner.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
@@ -101,53 +102,6 @@ function StorefrontIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="storefront-placeholder-icon"><path d="M3 10.5 5 4h14l2 6.5"/><path d="M4 10v10h16V10M3 10.5a3 3 0 0 0 5 2.2 3 3 0 0 0 4 0 3 3 0 0 0 4 0 3 3 0 0 0 5-2.2M9 20v-5h6v5"/></svg>;
 }
 
-function AccountSecurityCard({ email }) {
-  const [code, setCode] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-
-  async function sendCode() {
-    setSending(true); setError(''); setNotice('');
-    try {
-      const { data } = await api.post('/auth/request-password-code');
-      setCodeSent(true);
-      setNotice(data?.message || 'A verification code was sent to your registered email.');
-    } catch (err) { setError(err.response?.data?.message || 'Could not send the verification code. Please try again.'); }
-    finally { setSending(false); }
-  }
-
-  async function updatePassword(event) {
-    event.preventDefault(); setSaving(true); setError(''); setNotice('');
-    try {
-      const { data } = await api.patch('/auth/confirm-password-change', { code: code.trim(), newPassword });
-      setNotice(data?.message || 'Password updated securely.');
-      // Older sessions are signed out by a password change; keep this one with the fresh token.
-      const freshToken = data?.data?.token;
-      if (freshToken) {
-        api.defaults.headers.common.Authorization = `Bearer ${freshToken}`;
-        try { const saved = JSON.parse(localStorage.getItem('salbarkain:auth') || 'null'); if (saved) localStorage.setItem('salbarkain:auth', JSON.stringify({ ...saved, token: freshToken })); } catch { /* the in-memory header still works */ }
-      }
-      setCode(''); setNewPassword(''); setCodeSent(false);
-    } catch (err) { setError(err.response?.data?.message || 'Password could not be updated. Request a new code and try again.'); }
-    finally { setSaving(false); }
-  }
-
-  return <section className="panel account-security-card" aria-labelledby="account-security-title">
-    <div><p className="eyebrow">Account protection</p><h3 id="account-security-title">Account Security &amp; Password</h3><p className="panel-subtitle">Change your password after confirming a one-time code sent to your registered email.</p></div>
-    <div className="security-email-row"><span><small>Registered email</small><strong>{email || 'Email unavailable'}</strong></span><button type="button" className="secondary-button" onClick={sendCode} disabled={sending || !email}>{sending ? 'Sending…' : codeSent ? 'Send another code' : 'Send Verification Code'}</button></div>
-    {codeSent && <form className="form-stack security-password-form" onSubmit={updatePassword}>
-      <label className="field-label">6-Digit Email Verification Code<input className="field-input security-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" /></label>
-      <label className="field-label">New Password<input className="field-input" type="password" autoComplete="new-password" minLength="8" maxLength="72" required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="At least 8 characters" /></label>
-      <button type="submit" className="primary-button" disabled={saving || code.length !== 6 || newPassword.length < 8}>{saving ? 'Updating…' : 'Confirm & Update Password'}</button>
-    </form>}
-    {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="verified-badge" role="status">{notice}</p>}
-  </section>;
-}
-
 function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues, onLogoPreviewChange }) {
   const [form, setForm] = useState({ storeName: '', category: 'bakery', municipality: 'Iloilo City', barangay: '', address: '', contactNumber: '', defaultClosingTime: '20:30', defaultOpeningTime: '', pickupInstructions: '', defaultAllergens: ['None / Allergen-Free'] });
   const [photo, setPhoto] = useState(null);
@@ -228,7 +182,7 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
       {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="verified-badge" role="status">{notice}</p>}
       <button className="primary-button" disabled={saving}>{saving ? 'Saving profile…' : 'Save store settings'}</button>
     </form>
-    <AccountSecurityCard email={profile?.email} />
+    <AccountSecurityCard email={profile?.email} onSessionUpdate={onSessionUpdate} />
     <div className="merchant-profile-recognition"><div><strong>Zero-Waste Partner</strong><span>{completedRescues}/50 rescues · {completedRescues >= 50 ? 'Certificate unlocked' : `${Math.max(0, 50 - completedRescues)} to go`}</span></div><div className="merchant-progress" role="progressbar" aria-label="Zero-Waste Partner milestone progress" aria-valuemin="0" aria-valuemax="50" aria-valuenow={Math.min(50, completedRescues)}><span style={{ width: `${Math.min(100, completedRescues / 50 * 100)}%` }} /></div>{completedRescues >= 50 && <button type="button" className="secondary-button" onClick={() => downloadCertificate(profile?.storeName, completedRescues)}>Download Zero-Waste Storefront Certificate (PDF)</button>}</div>
   </section>;
 }

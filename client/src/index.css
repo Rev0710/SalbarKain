@@ -1433,6 +1433,9 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .role-pill.role-user { background: #0F172A; }
 .auth-forgot-link { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: #15803D; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .auth-forgot-link:disabled { opacity: .5; cursor: not-allowed; }
+/* Sits right under the password box, on its right edge. */
+.auth-forgot-link.is-under-field { justify-self: end; min-height: 32px; margin-top: -8px; }
+.auth-forgot-link.is-centered { justify-self: center; }
 .auth-forgot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .auth-success-note { margin: 0; padding: 10px 12px; border: 1px solid rgb(21 128 61 / 25%); border-left: 3px solid #15803D; border-radius: 10px; color: #0F172A; background: rgb(21 128 61 / 6%); font-size: 13px; }
 .auth-code-input { letter-spacing: .4em; font-size: 20px; font-weight: 700; text-align: center; }

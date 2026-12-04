@@ -7,6 +7,7 @@ import { formatTimeLeft } from '../utils/time.js';
 import { getEffectiveUnitPrice } from '../utils/pricing.js';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import WorkspaceMap from '../components/WorkspaceMap.jsx';
+import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import QrPassModal from '../components/QrPassModal.jsx';
 import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
 import { serverNow } from '../utils/serverClock.js';
@@ -92,7 +93,7 @@ function directionsFor(pass) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 }
 
-export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, onPassStatusChange, onPassesChange }) {
+export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, onPassStatusChange, onPassesChange, onSessionUpdate }) {
   const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -219,6 +220,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
       <header className="ngo-identity-card"><div className="ngo-identity-main"><StoreAvatar src={session?.storefrontPhotoUrl} name={organizationName} className="ngo-identity-avatar" /><div><p className="ngo-context-label">Relief partner workspace</p><h1>{organizationName}</h1><p className="ngo-location">{organizationLocation(session)}</p></div></div><span className="ngo-status-pill ngo-status-pill--pending">{session?.verificationStatus === 'rejected' ? 'Verification needs attention' : 'Pending admin review'}</span></header>
       <section className="ngo-pending-panel"><div><p className="ngo-context-label">Partner accreditation</p><h2>Your organization is awaiting verification</h2><p>Your organization can browse the marketplace. Free donations and priority claims are enabled after the admin review is complete.</p></div><VerificationUploadPanel /></section>
       <WorkspaceMap role="ngo" />
+      <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
     </main>;
   }
 
@@ -278,6 +280,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     </section>
 
     <WorkspaceMap role="ngo" />
+    <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
     {claiming && <NgoClaimDialog batch={claiming.batch} initialQuantity={claiming.quantity} session={session} onSavePass={pass => { setPasses(current => [...current.filter(existing => existing.qrToken !== pass.qrToken), pass].slice(-3)); onSavePass?.(pass); }} onPassStatusChange={handlePassStatus} onClose={() => setClaiming(null)} onComplete={async result => { setClaiming(null); await reload({ silent: true }); if (result?.status === 'completed') onNotice?.('Donation pickup verified and recorded.'); }} />}
     {openPass && <QrPassModal pass={openPass} onStatusChange={result => handlePassStatus(openPass, result)} onClose={() => setOpenPass(null)} />}
   </main>;
