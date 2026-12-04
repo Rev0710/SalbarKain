@@ -12,6 +12,11 @@ function smtpSettings() {
       port: Number(process.env.SMTP_PORT) || 587,
       secure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true',
       auth: { user, pass },
+      // Give up quickly when a network or antivirus blocks the mail server,
+      // instead of hanging for minutes.
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     },
   };
 }
@@ -38,4 +43,8 @@ async function sendMail({ to, subject, text, devPreview }) {
   }
 }
 
-module.exports = { sendMail };
+function emailConfigured() {
+  return Boolean(smtpSettings());
+}
+
+module.exports = { sendMail, emailConfigured };

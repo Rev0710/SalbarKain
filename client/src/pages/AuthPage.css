@@ -148,3 +148,9 @@
   .auth-register-selector { grid-template-columns: 1fr; }
   .auth-demo-buttons button { flex-basis: 100%; }
 }
+
+/* Password reset: code countdown and slow-server note */
+.auth-code-timer { margin: 0; color: #475569; font-size: 13px; line-height: 1.45; }
+.auth-code-timer strong { color: #0F172A; font-variant-numeric: tabular-nums; }
+.auth-code-timer.is-expired { color: #B45309; font-weight: 600; }
+.auth-wait-note { margin: 0; color: #475569; font-size: 13px; line-height: 1.45; }

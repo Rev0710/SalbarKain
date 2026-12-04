@@ -1,10 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { isWithinIloilo } from '../utils/iloiloMap.js';
 import LocationPicker from '../components/LocationPicker.jsx';
 import { ILOILO_LOCALITIES, mismatchedLocality } from '../utils/iloiloPlaces.js';
+import { serverNow } from '../utils/serverClock.js';
 import './AuthPage.css';
+
+function clock(ms) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
 
 const MUNICIPALITIES = ILOILO_LOCALITIES;
 const SIGN_IN_ROLES = [
@@ -41,7 +47,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
   const [mode, setMode] = useState(initialMode);
   const [role, setRole] = useState(initialRole);
   // Forgot password: 'request' asks for the email, 'reset' takes the emailed code.
-  const [resetStep, setResetStep] = useState('request'); const [resetCode, setResetCode] = useState(''); const [newPassword, setNewPassword] = useState(''); const [notice, setNotice] = useState('');
+  const [resetStep, setResetStep] = useState('request'); const [codeExpiresAt, setCodeExpiresAt] = useState(0); const [resendAt, setResendAt] = useState(0); const [slowServer, setSlowServer] = useState(false); const [tick, setTick] = useState(() => serverNow()); const [resetCode, setResetCode] = useState(''); const [newPassword, setNewPassword] = useState(''); const [notice, setNotice] = useState('');
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [name, setName] = useState(''); const [phone, setPhone] = useState('');
   const [address, setAddress] = useState(''); const [barangay, setBarangay] = useState('');
@@ -58,14 +64,32 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
     setError(''); setNotice('');
   }
 
-  async function requestResetCode(event) {
-    event.preventDefault(); setBusy(true); setError(''); setNotice('');
+  // While a code is out, tick once a second for the expiry countdown and the resend wait.
+  useEffect(() => {
+    if (resetStep !== 'reset') return undefined;
+    const timer = setInterval(() => setTick(serverNow()), 1000);
+    return () => clearInterval(timer);
+  }, [resetStep]);
+
+  async function sendResetCode() {
+    setBusy(true); setError(''); setNotice(''); setSlowServer(false);
+    // The free server sleeps when idle; say so if it takes a while to answer.
+    const slowTimer = setTimeout(() => setSlowServer(true), 5000);
     try {
       const { data } = await api.post('/auth/forgot-password', { email: email.trim() });
+      const now = serverNow();
+      setCodeExpiresAt(now + (Number(data?.data?.expiresInSeconds) || 300) * 1000);
+      setResendAt(now + (Number(data?.data?.resendAfterSeconds) || 60) * 1000);
+      setTick(now); setResetCode('');
       setNotice(data?.message || 'If an account uses this email, a 6-digit code is on its way.');
       setResetStep('reset');
     } catch (requestError) { setError(requestError.response?.data?.message || 'The reset code could not be sent. Try again.'); }
-    finally { setBusy(false); }
+    finally { clearTimeout(slowTimer); setSlowServer(false); setBusy(false); }
+  }
+
+  function requestResetCode(event) {
+    event.preventDefault();
+    sendResetCode();
   }
 
   async function submitNewPassword(event) {
@@ -159,16 +183,20 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           ? <form className="auth-form" onSubmit={requestResetCode}>
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             {error && <p className="form-error" role="alert">{error}</p>}
+            {slowServer && <p className="auth-wait-note" role="status">Waking up the server. The first request after a quiet spell can take up to a minute.</p>}
             <button className="auth-submit" type="submit" disabled={busy || !email.trim()}>{busy ? 'Sending code…' : 'Email me a reset code'}<span aria-hidden="true">→</span></button>
             <button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button>
           </form>
           : <form className="auth-form" onSubmit={submitNewPassword}>
             {notice && <p className="auth-success-note" role="status">{notice}</p>}
+            {codeExpiresAt > 0 && (codeExpiresAt > tick
+              ? <p className="auth-code-timer">Code expires in <strong>{clock(codeExpiresAt - tick)}</strong>. Check your Spam folder if it hasn’t arrived.</p>
+              : <p className="auth-code-timer is-expired" role="alert">This code has expired. Send a new code to continue.</p>)}
             <label className="auth-field"><span className="auth-field-label">6-digit code</span><input className="auth-input auth-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={resetCode} onChange={event => setResetCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" /></label>
             <label className="auth-field"><span className="auth-field-label">New password</span><input className="auth-input" type="password" autoComplete="new-password" minLength="10" maxLength="72" required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="At least 10 characters" /></label>
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="auth-submit" type="submit" disabled={busy || resetCode.length !== 6 || newPassword.length < 10}>{busy ? 'Saving…' : 'Set new password'}<span aria-hidden="true">→</span></button>
-            <div className="auth-forgot-row"><button type="button" className="auth-forgot-link" disabled={busy} onClick={() => { setResetStep('request'); setError(''); setNotice(''); }}>Send a new code</button><button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button></div>
+            <button className="auth-submit" type="submit" disabled={busy || resetCode.length !== 6 || newPassword.length < 10 || (codeExpiresAt > 0 && codeExpiresAt <= tick)}>{busy ? 'Saving…' : 'Set new password'}<span aria-hidden="true">→</span></button>
+            <div className="auth-forgot-row"><button type="button" className="auth-forgot-link" disabled={busy || resendAt > tick} onClick={sendResetCode}>{resendAt > tick ? `Send a new code in ${clock(resendAt - tick)}` : busy ? 'Sending…' : 'Send a new code'}</button><button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button></div>
           </form>)
         : <form className="auth-form auth-register-form" onSubmit={submit}>
           <div className="auth-register-selector" role="group" aria-label="Choose account type">{REGISTER_ROLES.map(item => <RoleCard key={item.value} role={item} selected={role === item.value} onSelect={value => { setRole(value); setError(''); }} />)}</div>

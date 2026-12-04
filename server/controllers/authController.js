@@ -1,5 +1,5 @@
 const bcrypt = require('bcryptjs');
-const { randomInt, createHash } = require('crypto');
+const { createHash } = require('crypto');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
 const { signAccessToken, assertJwtConfigured } = require('../utils/jwt');
@@ -7,7 +7,8 @@ const { recordAuthEvent } = require('../utils/authAudit');
 const cloudinary = require('../config/cloudinary');
 const { uploadImageBuffer } = require('../utils/uploadImage');
 const { isIloiloLocality } = require('../utils/iloiloPlaces');
-const { sendMail } = require('../utils/mailer');
+const { sendMail, emailConfigured } = require('../utils/mailer');
+const { CODE_TTL_MS, RESEND_COOLDOWN_MS, MAX_ATTEMPTS, newCode, hashCode, codeMatches } = require('../utils/oneTimeCode');
 const normalizePhone = require('../utils/phone');
 
 const PASSWORD_MIN_LENGTH = 10;
@@ -223,15 +224,15 @@ async function requestPasswordCode(req, res) {
   const user = await User.findOne({ _id: req.user.id, role: 'merchant' });
   if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Merchant account was not found.');
 
-  const code = String(randomInt(100000, 1000000));
-  user.passwordResetCodeHash = await bcrypt.hash(code, 12);
-  user.passwordResetExpires = new Date(Date.now() + 10 * 60 * 1000);
+  const code = newCode();
+  user.passwordResetCodeHash = hashCode(user._id, code);
+  user.passwordResetExpires = new Date(Date.now() + CODE_TTL_MS);
   await user.save();
   try {
     await sendMail({
       to: user.email,
       subject: 'SalbarKain password change verification code',
-      text: `Your SalbarKain password change code is ${code}. It expires in 10 minutes. If you did not request this, ignore this message.`,
+      text: `Your SalbarKain password change code is ${code}. It expires in 5 minutes. If you did not request this, ignore this message.`,
       devPreview: `code ${code}`,
     });
   } catch (error) {
@@ -256,7 +257,7 @@ async function confirmPasswordChange(req, res) {
   if (!user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date()) {
     throw httpError(410, 'VERIFICATION_CODE_EXPIRED', 'The verification code has expired. Request a new code.');
   }
-  if (!(await bcrypt.compare(code.trim(), user.passwordResetCodeHash))) {
+  if (!(await codeMatches(user._id, code.trim(), user.passwordResetCodeHash))) {
     await recordAuthEvent(req, 'password_change_failure', { email: user.email, userId: user._id });
     throw httpError(400, 'INVALID_VERIFICATION_CODE', 'That verification code is incorrect.');
   }
@@ -274,9 +275,6 @@ async function confirmPasswordChange(req, res) {
 // ---------------------------------------------------------------------------
 // Resident (buyer) accounts and password recovery for every account type.
 // ---------------------------------------------------------------------------
-const RESET_CODE_TTL_MS = 10 * 60 * 1000;
-const RESET_RESEND_COOLDOWN_MS = 60 * 1000;
-const RESET_MAX_ATTEMPTS = 5;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validNewPassword(value) {
@@ -316,35 +314,44 @@ async function registerUser(req, res) {
 async function forgotPassword(req, res) {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   if (!EMAIL_PATTERN.test(email)) throw httpError(400, 'INVALID_EMAIL', 'Enter the email address you signed up with.');
-  const genericReply = { success: true, message: 'If an account uses this email, a 6-digit code is on its way. It expires in 10 minutes.' };
+  // Checked before looking the account up, so this answer reveals nothing about who has an account.
+  if (!emailConfigured() && process.env.NODE_ENV === 'production') {
+    throw httpError(503, 'EMAIL_NOT_CONFIGURED', 'Email is not set up on this server yet. Contact the SalbarKain team.');
+  }
+  // The same reply for every address: whether or not an account exists, and whether or not the email sends.
+  const genericReply = {
+    success: true,
+    message: `If an account uses this email, a 6-digit code is on its way. It expires in ${CODE_TTL_MS / 60000} minutes.`,
+    data: { expiresInSeconds: CODE_TTL_MS / 1000, resendAfterSeconds: RESEND_COOLDOWN_MS / 1000 },
+  };
   const user = await User.findOne({ email }).select('+passwordResetRequestedAt');
   if (!user) {
     await recordAuthEvent(req, 'password_reset_requested', { email });
     return res.json(genericReply);
   }
-  if (user.passwordResetRequestedAt && Date.now() - user.passwordResetRequestedAt.getTime() < RESET_RESEND_COOLDOWN_MS) {
+  if (user.passwordResetRequestedAt && Date.now() - user.passwordResetRequestedAt.getTime() < RESEND_COOLDOWN_MS) {
     return res.json(genericReply);
   }
-  const code = String(randomInt(100000, 1000000));
-  user.passwordResetCodeHash = await bcrypt.hash(code, 12);
-  user.passwordResetExpires = new Date(Date.now() + RESET_CODE_TTL_MS);
+  const code = newCode();
+  const requestedAt = new Date();
+  user.passwordResetCodeHash = hashCode(user._id, code);
+  user.passwordResetExpires = new Date(requestedAt.getTime() + CODE_TTL_MS);
   user.passwordResetAttempts = 0;
-  user.passwordResetRequestedAt = new Date();
+  user.passwordResetRequestedAt = requestedAt;
   await user.save();
-  try {
-    await sendMail({
-      to: user.email,
-      subject: 'Your SalbarKain password reset code',
-      text: `Hello ${user.name},\n\nYour SalbarKain password reset code is ${code}. It expires in 10 minutes.\n\nIf you did not ask to reset your password, you can ignore this email; your password stays the same.`,
-      devPreview: `code ${code}`,
-    });
-  } catch (error) {
-    user.passwordResetCodeHash = null; user.passwordResetExpires = null; user.passwordResetRequestedAt = null;
-    await user.save();
-    throw error;
-  }
   await recordAuthEvent(req, 'password_reset_requested', { email: user.email, userId: user._id });
+  // Answer now and send the email in the background: nobody waits on the
+  // mail server, and the response time no longer hints whether the account exists.
   res.json(genericReply);
+  sendMail({
+    to: user.email,
+    subject: 'Your SalbarKain password reset code',
+    text: `Hello ${user.name},\n\nYour SalbarKain password reset code is ${code}. It expires in ${CODE_TTL_MS / 60000} minutes.\n\nIf you did not ask to reset your password, you can ignore this email; your password stays the same.`,
+    devPreview: `code ${code}`,
+  }).catch(async () => {
+    // sendMail already logged why. Lift the resend wait so the person can try again straight away.
+    await User.updateOne({ _id: user._id, passwordResetRequestedAt: requestedAt }, { $set: { passwordResetRequestedAt: null } }).catch(() => {});
+  });
 }
 
 async function resetPassword(req, res) {
@@ -355,11 +362,11 @@ async function resetPassword(req, res) {
   if (!validNewPassword(newPassword)) throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
   const invalid = () => httpError(400, 'INVALID_RESET_CODE', 'That code is wrong or has expired. Request a new code.');
   const user = await User.findOne({ email }).select('+passwordHash +passwordResetCodeHash +passwordResetExpires +passwordResetAttempts');
-  if (!user || !user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date() || user.passwordResetAttempts >= RESET_MAX_ATTEMPTS) {
+  if (!user || !user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date() || user.passwordResetAttempts >= MAX_ATTEMPTS) {
     await recordAuthEvent(req, 'password_reset_failure', { email, userId: user?._id });
     throw invalid();
   }
-  if (!(await bcrypt.compare(code, user.passwordResetCodeHash))) {
+  if (!(await codeMatches(user._id, code, user.passwordResetCodeHash))) {
     // Five wrong guesses use up the code; a new one must be requested.
     await User.updateOne({ _id: user._id }, { $inc: { passwordResetAttempts: 1 } });
     await recordAuthEvent(req, 'password_reset_failure', { email, userId: user._id });
