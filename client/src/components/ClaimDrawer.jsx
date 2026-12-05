@@ -4,6 +4,8 @@ import { api } from '../utils/api.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { getEffectiveUnitPrice, isFlashDropActive } from '../utils/pricing.js';
 import { serverNow } from '../utils/serverClock.js';
+import PhoneInput from './PhoneInput.jsx';
+import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
 
 const MAX_GUEST_QTY = 5;
 
@@ -29,6 +31,13 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
   const merchant = batch.merchantId || {};
   const merchantName = merchant.storeName || 'Local food partner';
   const merchantLocation = [merchant.barangay, merchant.municipality, 'Iloilo'].filter(value => value && !/^unspecified$/i.test(String(value).trim())).join(', ');
+  // How this store accepts payment. Stores that never set it up take payment at the store.
+  const payOptions = merchant.paymentOptions || { payAtStore: true, payOnline: false };
+  const freePickup = donationOnly || orderTotal === 0;
+  const [paymentMethod, setPaymentMethod] = useState(() => (payOptions.payAtStore ? 'store' : 'online'));
+  const payingOnline = !freePickup && paymentMethod === 'online';
+  // Paying online: the buyer must accept that SalbarKain gives no refunds.
+  const [refundAcknowledged, setRefundAcknowledged] = useState(false);
 
   useEffect(() => {
     function onKeyDown(event) { if (event.key === 'Escape') onClose(); }
@@ -56,9 +65,12 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
     event.preventDefault();
     setBusy(true);
     setError('');
-    saveGuestProfile({ name, phone });
+    if (payingOnline && !refundAcknowledged) { setError('Tick the box to confirm you understand online payments are not refundable through SalbarKain.'); setBusy(false); return; }
+    const localPhone = toLocalMobile(phone);
+    if (!isValidLocalMobile(localPhone)) { setError('Enter your 10-digit mobile number after +63, starting with 9 (e.g. 917 123 4567).'); setBusy(false); return; }
+    saveGuestProfile({ name, phone: toInternationalMobile(localPhone) });
     try {
-      await onSubmit({ buyerName: name.trim(), phone: phone.trim(), qty: Number(qty), quantity: Number(qty), safetyAcknowledged, deviceToken: getDeviceToken() });
+      await onSubmit({ buyerName: name.trim(), phone: toInternationalMobile(localPhone), qty: Number(qty), quantity: Number(qty), safetyAcknowledged, deviceToken: getDeviceToken(), ...(freePickup ? {} : { paymentMethod }), ...(payingOnline ? { refundPolicyAccepted: refundAcknowledged } : {}) });
     } catch (submitError) {
       const code = submitError.response?.data?.code;
       setError(['BATCH_UNAVAILABLE', 'PICKUP_PASS_EXPIRED', 'BATCH_EXPIRED', 'BATCH_RECALLED'].includes(code)
@@ -110,12 +122,26 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
           </div>
         </fieldset>
         <label className="field-label">Full Name<input className="field-input" autoComplete="name" minLength="2" maxLength="100" required value={name} onChange={event => setName(event.target.value)} /></label>
-        <label className="field-label">Mobile Number<input className="field-input" type="tel" autoComplete="tel" inputMode="numeric" pattern="09[0-9]{9}" maxLength="11" required value={phone} onChange={event => setPhone(event.target.value.replace(/\D/g, '').slice(0, 11))} placeholder="09XXXXXXXXX" /></label>
+        <label className="field-label">Mobile Number<PhoneInput required value={phone} onChange={setPhone} /></label>
+        {!freePickup && !ngoReserved && <fieldset className="claim-payment">
+          <legend>How you’ll pay</legend>
+          {payOptions.payAtStore && payOptions.payOnline ? <div className="claim-payment-options">
+            <label className={`claim-payment-option${paymentMethod === 'store' ? ' is-selected' : ''}`}><input type="radio" name="claim-payment" value="store" checked={paymentMethod === 'store'} onChange={() => setPaymentMethod('store')} /><span><strong>Pay at the store</strong><small>Pay when you pick up.</small></span></label>
+            <label className={`claim-payment-option${paymentMethod === 'online' ? ' is-selected' : ''}`}><input type="radio" name="claim-payment" value="online" checked={paymentMethod === 'online'} onChange={() => setPaymentMethod('online')} /><span><strong>Pay online now</strong><small>{payOptions.provider || 'E-wallet'} QR after you reserve.</small></span></label>
+          </div> : <p className="claim-payment-single">{payOptions.payOnline
+            ? <>This store takes <strong>{payOptions.provider || 'online'}</strong> payment before pickup. Its QR code appears on your pickup pass right after you reserve.</>
+            : <>Pay at the store counter when you pick up.</>}</p>}
+          {payingOnline && payOptions.payAtStore && <p className="form-note">The store’s QR code appears on your pickup pass right after you reserve. Pay only after that, so you never pay for food that’s gone.</p>}
+          {payingOnline && <div className="no-refund-notice" role="note">
+            <p><strong>No refunds for online payments.</strong> If you cancel or miss your pickup after paying, SalbarKain cannot refund you. Any refund is up to the store: you would need to visit or contact {merchant.storeName || 'the store'} directly.</p>
+            <label className="no-refund-check"><input type="checkbox" checked={refundAcknowledged} onChange={event => setRefundAcknowledged(event.target.checked)} /> <span><strong>I understand</strong> online payments are not refundable through SalbarKain.</span></label>
+          </div>}
+        </fieldset>}
         <label className="safety-acknowledgement"><input type="checkbox" checked={safetyAcknowledged} onChange={event => setSafetyAcknowledged(event.target.checked)} required /><span>I have reviewed the allergen and storage information.</span></label>
         <p className="form-note">Your details stay on this device for faster claiming. One active pickup at a time per device or mobile number.</p>
         {error && <p className="alert-banner" role="alert">{error}</p>}
-        <div className="order-total-summary" role="status" aria-live="polite">{donationOnly ? 'Free NGO Donation' : orderTotal === 0 ? `Free for verified NGOs (${qty} ${qty === 1 ? 'pack' : 'packs'})` : `Total to pay at counter: ₱${orderTotal.toFixed(2)} (${qty} ${qty === 1 ? 'pack' : 'packs'})`}</div>
-        <button className="primary-button w-full" disabled={busy || !safetyAcknowledged || ngoReserved || maxQty < 1}>{busy ? 'Reserving…' : ngoReserved ? 'Reserved for verified NGOs' : donationOnly ? 'Reserve donation' : 'Get pickup pass'}</button>
+        <div className="order-total-summary" role="status" aria-live="polite">{donationOnly ? 'Free NGO Donation' : orderTotal === 0 ? `Free for verified NGOs (${qty} ${qty === 1 ? 'pack' : 'packs'})` : `Total to pay ${payingOnline ? 'online' : 'at the counter'}: ₱${orderTotal.toFixed(2)} (${qty} ${qty === 1 ? 'pack' : 'packs'})`}</div>
+        <button className="primary-button w-full" disabled={busy || !safetyAcknowledged || (payingOnline && !refundAcknowledged) || ngoReserved || maxQty < 1}>{busy ? 'Reserving…' : ngoReserved ? 'Reserved for verified NGOs' : donationOnly ? 'Reserve donation' : payingOnline ? 'Reserve & pay online' : 'Get pickup pass'}</button>
       </form>
     </section>
   </div>;

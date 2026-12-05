@@ -10,6 +10,7 @@ const { batchCache, invalidateBatchCache } = require('../utils/cache');
 const ALLERGENS = ['None / Allergen-Free', 'Shrimp / Seafood', 'Peanuts / Tree Nuts', 'Dairy', 'Eggs', 'Gluten / Wheat', 'Pork (Non-Halal)'];
 const { ILOILO_LOCALITIES, LEGACY_LOCALITIES } = require('../utils/iloiloPlaces');
 const { TIME_PATTERN } = require('../utils/storeHours');
+const { PAYMENT_PROVIDERS, ownerPaymentSettings } = require('../utils/payment');
 
 const ILOILO_MUNICIPALITIES = [...ILOILO_LOCALITIES, ...LEGACY_LOCALITIES];
 
@@ -31,6 +32,9 @@ function profileFields(user) {
     defaultClosingTime: user.defaultClosingTime || '20:30',
     defaultOpeningTime: user.defaultOpeningTime || '',
     pickupInstructions: user.pickupInstructions || '',
+    paymentSettings: user.role === 'merchant' ? ownerPaymentSettings(user) : undefined,
+    about: user.role === 'ngo' ? user.about || '' : undefined,
+    contactPerson: user.role === 'ngo' ? user.name : undefined,
     defaultAllergens: Array.isArray(user.defaultAllergens) && user.defaultAllergens.length ? user.defaultAllergens : ['None / Allergen-Free'],
     verificationStatus: user.verified ? 'verified' : (user.verificationStatus || 'pending'),
     verifiedBy: user.verifiedBy ? { name: user.verifiedBy.name, municipality: user.verifiedBy.assignedMunicipality } : null,
@@ -165,6 +169,45 @@ async function updateMerchantProfile(req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { profile, user: sessionUser } });
 }
 
+// Form fields arrive as text ('true' / 'false') because the QR photo makes this multipart.
+function formBoolean(value, field) {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  throw httpError(400, 'INVALID_PAYMENT_SETTINGS', `Choose whether ${field} is on or off.`);
+}
+
+// Pay at the store and/or pay online to the store's own e-wallet or bank QR.
+async function updatePaymentSettings(req, res) {
+  const user = await User.findOne({ _id: req.user.id, role: 'merchant' });
+  if (!user) throw httpError(404, 'MERCHANT_NOT_FOUND', 'Merchant account was not found.');
+  const body = req.body || {};
+  const current = ownerPaymentSettings(user);
+  const payAtStore = formBoolean(body.payAtStore ?? current.payAtStore, 'paying at the store');
+  const payOnline = formBoolean(body.payOnline ?? current.payOnline, 'paying online');
+  if (!payAtStore && !payOnline) throw httpError(400, 'PAYMENT_METHOD_REQUIRED', 'Turn on at least one way for buyers to pay.');
+
+  const provider = body.provider ?? current.provider;
+  if (!PAYMENT_PROVIDERS.includes(provider)) throw httpError(400, 'INVALID_PAYMENT_PROVIDER', 'Choose GCash, Maya, Bank transfer, or Other.');
+  const accountName = typeof (body.accountName ?? current.accountName) === 'string' ? String(body.accountName ?? current.accountName).trim() : '';
+  const accountNumber = typeof (body.accountNumber ?? current.accountNumber) === 'string' ? String(body.accountNumber ?? current.accountNumber).trim() : '';
+  if (accountName.length > 80) throw httpError(400, 'INVALID_ACCOUNT_NAME', 'Account name must be 80 characters or fewer.');
+  if (accountNumber && !/^[0-9 +\-]{4,40}$/.test(accountNumber)) throw httpError(400, 'INVALID_ACCOUNT_NUMBER', 'Account number can only have digits, spaces, + and -.');
+
+  const removeQr = body.removeQr === 'true' || body.removeQr === true;
+  let qrUrl = removeQr ? '' : current.qrUrl;
+  if (req.file) qrUrl = await uploadImageBuffer(req.file, { folder: 'salbarkain/payment-qr' });
+  if (payOnline) {
+    if (!qrUrl) throw httpError(400, 'PAYMENT_QR_REQUIRED', 'Upload your payment QR code to accept online payment.');
+    if (accountName.length < 2) throw httpError(400, 'INVALID_ACCOUNT_NAME', 'Enter the account name buyers will see when they pay (at least 2 characters).');
+  }
+
+  user.paymentSettings = { payAtStore, payOnline, provider, accountName, accountNumber, qrUrl };
+  await user.save();
+  // Listings show which payment options each store accepts.
+  invalidateBatchCache();
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { paymentSettings: ownerPaymentSettings(user) } });
+}
+
 async function merchantRecognition(req, res) {
   const merchantId = req.user.id;
   const [rescues, batches] = await Promise.all([
@@ -230,7 +273,7 @@ async function listVerifiedNgos(req, res) {
   const [merchant, ngos] = await Promise.all([
     User.findById(req.user.id).select('location').lean(),
     User.find({ role: 'ngo', $or: [{ verificationStatus: 'verified' }, { verified: true }], verificationStatus: { $nin: ['suspended', 'rejected'] } })
-      .select('organizationName name barangay municipality location storefrontPhotoUrl activeNgoClaimCount').limit(300).lean(),
+      .select('organizationName name barangay municipality location storefrontPhotoUrl activeNgoClaimCount about contactNumber phone').limit(300).lean(),
   ]);
   const ids = ngos.map((ngo) => ngo._id);
   const totals = ids.length ? await Claim.aggregate([
@@ -245,6 +288,9 @@ async function listVerifiedNgos(req, res) {
     municipality: cleanProfilePart(ngo.municipality) || 'Iloilo City',
     location: ngo.location,
     photoUrl: ngo.storefrontPhotoUrl || '',
+    // From the NGO's own profile, so stores know who they are donating to and how to reach them.
+    about: ngo.about || '',
+    contactNumber: ngo.contactNumber || ngo.phone || '',
     activePasses: Math.max(0, Number(ngo.activeNgoClaimCount) || 0),
     completedPacks: packsById.get(String(ngo._id)) || 0,
     distanceKm: distanceKm(merchant?.location?.coordinates, ngo.location?.coordinates),
@@ -252,4 +298,4 @@ async function listVerifiedNgos(req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { ngos: result } });
 }
 
-module.exports = { listVerifiedNgos, getMerchantProfile, updateMerchantProfile, merchantRecognition, getMerchantReviews, getPublicMerchantReviews };
+module.exports = { listVerifiedNgos, getMerchantProfile, updateMerchantProfile, updatePaymentSettings, merchantRecognition, getMerchantReviews, getPublicMerchantReviews, profileFields, ILOILO_MUNICIPALITIES };

@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api } from '../utils/api.js';
+import { announceInboxChange, chatLink, timeAgo } from '../utils/inbox.js';
+
+const TYPE_ICON = {
+  message: 'M4 5h12v8H8l-4 3Z',
+  order_new: 'M5 7h10l-1 9H6Z M8 7a2 2 0 0 1 4 0',
+  payment_proof: 'M5 3h10v14l-2-1.2-1.7 1.2-1.3-1.2-1.3 1.2L7 16l-2 1Z M7.5 7h5 M7.5 10h5',
+  payment_confirmed: 'm5 10.5 3 3 7-7',
+  payment_rejected: 'M10 5v6 M10 14.5v.5',
+  order_cancelled: 'M6 6l8 8 M14 6l-8 8',
+  order_expired: 'M10 5v5l3 2 M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z',
+};
+
+// The bell in the header: notifications, plus a shortcut into Messages.
+export default function NotificationBell({ unreadNotifications = 0, unreadMessages = 0, compact = false }) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [clock, setClock] = useState(() => Date.now());
+  const rootRef = useRef(null);
+  const buttonRef = useRef(null);
+  // On phones the bell also carries unread messages, since there is no separate Messages icon.
+  const badge = compact ? unreadNotifications + unreadMessages : unreadNotifications;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get('/notifications');
+      setItems(Array.isArray(data?.data?.notifications) ? data.data.notifications : []);
+      setError('');
+      setClock(Date.now());
+    } catch (err) {
+      setError(err.response?.data?.message || 'Notifications could not load.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    void load();
+    const onPointer = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
+    const onKey = event => { if (event.key === 'Escape') { setOpen(false); buttonRef.current?.focus(); } };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey); };
+  }, [open, load]);
+
+  async function openItem(item) {
+    setOpen(false);
+    if (!item.read) {
+      setItems(current => current.map(row => (row.id === item.id ? { ...row, read: true } : row)));
+      try { await api.patch('/notifications/read', { ids: [item.id] }); } catch { /* the next poll corrects the count */ }
+      announceInboxChange();
+    }
+    if (item.orderId) navigate(chatLink(item.orderId));
+  }
+
+  async function markAllRead() {
+    setItems(current => current.map(row => ({ ...row, read: true })));
+    try { await api.patch('/notifications/read', { all: true }); } catch { /* the next poll corrects the count */ }
+    announceInboxChange();
+  }
+
+  const hasUnread = items.some(item => !item.read);
+  const label = `Notifications${badge > 0 ? `, ${badge} unread` : ''}`;
+
+  return <div className={`notify${compact ? ' is-compact' : ''}`} ref={rootRef}>
+    <button ref={buttonRef} type="button" className="header-icon-button" aria-label={label} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(value => !value)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 4.5 1.6 6 2 6.5H4c.4-.5 2-2 2-6.5Z M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /></svg>
+      {badge > 0 && <span className="header-icon-badge" aria-hidden="true">{badge > 9 ? '9+' : badge}</span>}
+    </button>
+    {open && <div className="notify-panel" role="region" aria-label="Notifications">
+      <div className="notify-head"><h2>Notifications</h2>{hasUnread && <button type="button" className="text-button" onClick={markAllRead}>Mark all as read</button>}</div>
+      <button type="button" className="notify-messages" onClick={() => { setOpen(false); navigate('/messages'); }}>
+        <span>Messages</span>{unreadMessages > 0 ? <strong>{unreadMessages} unread</strong> : <em>Open</em>}
+      </button>
+      {loading && !items.length ? <p className="notify-empty">Loading…</p>
+        : error ? <p className="notify-empty" role="alert">{error}</p>
+        : items.length === 0 ? <p className="notify-empty">No notifications yet. New orders, payments and messages will show up here.</p>
+        : <ul className="notify-list">{items.map(item => <li key={item.id}>
+          <button type="button" className={`notify-item is-${item.type}${item.read ? '' : ' is-unread'}`} onClick={() => openItem(item)}>
+            <span className="notify-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d={TYPE_ICON[item.type] || TYPE_ICON.message} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+            <span className="notify-copy">
+              <span className="notify-title">{item.title}{item.count > 1 ? ` (${item.count})` : ''}</span>
+              <span className="notify-body">{item.body}</span>
+              <time dateTime={item.createdAt}>{timeAgo(item.createdAt, clock)}</time>
+            </span>
+            {!item.read && <span className="notify-dot" aria-label="Unread" />}
+          </button>
+        </li>)}</ul>}
+    </div>}
+  </div>;
+}
+
+export function MessagesLink({ unread = 0, current = false }) {
+  const navigate = useNavigate();
+  return <a href="/messages" className={`header-icon-button${current ? ' is-current' : ''}`} aria-label={`Messages${unread > 0 ? `, ${unread} unread` : ''}`} aria-current={current ? 'page' : undefined} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); navigate('/messages'); }}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H10l-5 4v-4H4Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M8 10h8M8 13h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+    {unread > 0 && <span className="header-icon-badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
+  </a>;
+}

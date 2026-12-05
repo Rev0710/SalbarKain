@@ -7,6 +7,9 @@ import { api } from '../utils/api.js';
 import { ILOILO_CENTER, ILOILO_MAP_OPTIONS, isWithinIloilo } from '../utils/iloiloMap.js';
 import ReliableTileLayer from '../components/ReliableTileLayer.jsx';
 import OfflineIloiloLayer from '../components/OfflineIloiloLayer.jsx';
+import { leafletPinOptions } from '../utils/mapPin.js';
+import DirectionsLink from '../components/DirectionsLink.jsx';
+import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
@@ -94,8 +97,8 @@ function MapPins({ features }) {
     const lng = Number(coordinates[0]); const lat = Number(coordinates[1]);
     if (!isWithinIloilo(lat, lng)) return null;
     const info = asObject(feature?.properties);
-    const icon = L.divIcon({ className: 'iloilo-map-pin-wrap', html: '<span class="iloilo-map-pin" aria-hidden="true"><svg viewBox="0 0 28 36"><path d="M14 1C6.82 1 1 6.82 1 14c0 9.25 13 21 13 21s13-11.75 13-21C27 6.82 21.18 1 14 1Z"/><circle cx="14" cy="14" r="5"/></svg></span>', iconSize: [30, 40], iconAnchor: [15, 38], popupAnchor: [0, -35] });
-    return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon}><Popup>{asText(info.storeName, 'Food partner')} · {asText(info.barangay, '')}, {asText(info.municipality, '')}</Popup></Marker>;
+    const icon = L.divIcon(leafletPinOptions());
+    return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon}><Popup><p className="map-popup-title">{asText(info.storeName, 'Food partner')}</p><p className="map-popup-place">{[asText(info.barangay, ''), asText(info.municipality, '')].filter(Boolean).join(', ')}</p><DirectionsLink lat={lat} lng={lng} storeName={asText(info.storeName, 'Food partner')} /></Popup></Marker>;
   });
 }
 
@@ -297,7 +300,7 @@ function PartnerProgressSection({ title, partners, target, nameKey, busy, onCert
   return <section className="panel admin-partner-progress-section"><div className="admin-ledger-heading"><div><h2>{title}</h2><p className="panel-subtitle">Verified partners ranked by completed rescue packs.</p></div><span className="admin-count">{partners.length} partners</span></div>{partners.length ? <div className="admin-partner-progress-list">{partners.map(partner => { const rescues = Math.max(0, Number(partner?.rescues) || 0); const progress = Math.min(100, rescues / target * 100); const eligible = rescues >= target; const name = partner?.[nameKey] || 'Verified partner'; return <article className="admin-partner-progress-row" key={partner?.id || name}><div className="admin-partner-progress-head"><div><strong>{asText(name, 'Verified partner')}</strong><small>{locationText(partner?.barangay, 'General Area')}, {locationText(partner?.municipality, 'Iloilo City')}</small></div><b>{formatNumber(rescues)} / {formatNumber(target)} packs</b></div><div className="admin-grid-bar-track" role="progressbar" aria-label={`${name} progress to zero-waste certificate`} aria-valuemin="0" aria-valuemax={target} aria-valuenow={Math.min(target, rescues)}><span style={{ width: `${progress}%` }} /></div><div className="admin-partner-progress-foot"><span>{formatNumber(Math.round(progress))}% · {formatNumber(Number((rescues * 0.5).toFixed(2)), 2)} kg food diverted</span>{eligible ? <span className="admin-status-badge verified">{partner?.zeroWasteCertified ? 'Certified Zero-Waste Partner' : 'Certificate eligible'}</span> : <span className="admin-progress-remaining">{formatNumber(target - rescues)} packs to certificate</span>}</div><div className="admin-account-card-actions">{eligible && <><button type="button" className="secondary-button compact" onClick={() => onPreview(partner, target)}>Preview Certificate</button><button type="button" className={partner?.zeroWasteCertified ? 'secondary-button compact' : 'primary-button compact'} disabled={busy === partner?.id} onClick={() => onCertification(partner, !partner?.zeroWasteCertified)}>{partner?.zeroWasteCertified ? 'Revoke certificate' : 'Issue certificate badge'}</button></>}</div></article>; })}</div> : <div className="empty-state"><p>Verified partners will appear here as they post and rescue surplus food.</p></div>}</section>;
 }
 
-export default function AdminQueue({ session = {}, onNotice = () => {} }) {
+export default function AdminQueue({ session = {}, onNotice = () => {}, onSessionUpdate }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState('overview');
   const [overviewMapView, setOverviewMapView] = useState('map');
@@ -543,5 +546,6 @@ export default function AdminQueue({ session = {}, onNotice = () => {} }) {
     <ConfirmModal isOpen={Boolean(confirmation)} title={confirmation?.title || ''} message={confirmation?.message || ''} confirmLabel={confirmation?.confirmLabel} variant={confirmation?.variant || 'danger'} isLoading={confirmationBusy} confirmDisabled={Boolean(confirmation?.reasonLabel) && confirmReason.trim().length < 3} onConfirm={confirmAdminAction} onCancel={() => { if (!confirmationBusy) { setConfirmation(null); setConfirmReason(''); } }}>
       {confirmation?.reasonLabel && <label className="field-label confirm-modal-reason">{confirmation.reasonLabel}<textarea className="field-input" rows={3} maxLength={300} required value={confirmReason} onChange={event => setConfirmReason(event.target.value)} placeholder={confirmation.reasonPlaceholder} /><small>{confirmReason.trim().length < 3 ? 'At least 3 characters. Kept in the admin audit log.' : `${confirmReason.trim().length}/300 · Kept in the admin audit log.`}</small></label>}
     </ConfirmModal>
+    <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
   </main>;
 }

@@ -3,6 +3,7 @@ const Batch = require('../models/Batch');
 const Claim = require('../models/Claim');
 const User = require('../models/User');
 const { invalidateBatchCache } = require('./cache');
+const { orderEvent } = require('./orderEvents');
 
 async function expireClaimAndRestore(claimId, now = new Date(), { force = false } = {}) {
   const session = await mongoose.startSession();
@@ -45,7 +46,11 @@ async function expireClaimAndRestore(claimId, now = new Date(), { force = false 
     await session.endSession();
   }
 
-  if (expired) invalidateBatchCache();
+  if (expired) {
+    invalidateBatchCache();
+    // Tell the buyer, and the store too if the buyer had already paid.
+    await orderEvent(claimId, 'expired');
+  }
   return expired;
 }
 

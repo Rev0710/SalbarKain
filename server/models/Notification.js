@@ -1,0 +1,24 @@
+const mongoose = require('mongoose');
+const { Schema } = mongoose;
+
+const NOTIFICATION_TYPES = ['message', 'order_new', 'payment_proof', 'payment_confirmed', 'payment_rejected', 'order_cancelled', 'order_expired'];
+
+const notificationSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
+  type: { type: String, enum: NOTIFICATION_TYPES, required: true, immutable: true },
+  title: { type: String, trim: true, maxlength: 120, required: true },
+  body: { type: String, trim: true, maxlength: 240, default: '' },
+  claimId: { type: Schema.Types.ObjectId, ref: 'Claim', default: null, immutable: true },
+  // New messages in one chat collapse into a single unread notification.
+  count: { type: Number, min: 1, default: 1 },
+  readAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now },
+}, { strict: 'throw' });
+
+notificationSchema.index({ userId: 1, createdAt: -1 });
+notificationSchema.index({ userId: 1, readAt: 1 });
+// Old notifications clear themselves after 60 days.
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 24 * 60 * 60 });
+
+module.exports = mongoose.model('Notification', notificationSchema);
+module.exports.NOTIFICATION_TYPES = NOTIFICATION_TYPES;

@@ -3,6 +3,8 @@ import { api } from '../utils/api.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import './ProfilePage.css';
+import PhoneInput from '../components/PhoneInput.jsx';
+import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
 
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -39,11 +41,14 @@ function Status({ state }) {
   return <p className={state.type === 'error' ? 'profile-status is-error' : 'profile-status'} role={state.type === 'error' ? 'alert' : 'status'}>{state.text}</p>;
 }
 
-function Avatar({ user, size = 'large' }) {
-  const photo = safeImageUrl(user?.avatarUrl);
+function Avatar({ user, preview = '', size = 'large' }) {
+  // `preview` is the photo just chosen, shown while it uploads.
+  const photo = preview || safeImageUrl(user?.avatarUrl);
+  const [failedPhoto, setFailedPhoto] = useState('');
   const initial = (user?.name || 'R').trim().charAt(0).toUpperCase();
-  return photo
-    ? <img className={`profile-avatar profile-avatar-${size}`} src={photo} alt="" />
+  // A photo that cannot load falls back to the initial, not a broken-image icon.
+  return photo && failedPhoto !== photo
+    ? <img className={`profile-avatar profile-avatar-${size}`} src={photo} alt="" onError={() => setFailedPhoto(photo)} />
     : <span className={`profile-avatar profile-avatar-${size} profile-avatar-fallback`} aria-hidden="true">{initial}</span>;
 }
 
@@ -55,6 +60,7 @@ export default function ProfilePage({ session, onSessionUpdate }) {
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [photoState, setPhotoState] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState('');
   const [emailForm, setEmailForm] = useState({ email: '', currentPassword: '' });
   const [emailState, setEmailState] = useState(null);
   const [emailBusy, setEmailBusy] = useState(false);
@@ -83,11 +89,13 @@ export default function ProfilePage({ session, onSessionUpdate }) {
 
   async function saveDetails(event) {
     event.preventDefault();
+    const localPhone = toLocalMobile(details.phone);
+    if (localPhone && !isValidLocalMobile(localPhone)) { setDetailsState({ type: 'error', text: 'Enter all 10 digits of your mobile number after +63 (starting with 9), or leave it blank.' }); return; }
     setDetailsBusy(true); setDetailsState(null);
     try {
       const form = new FormData();
       form.append('name', details.name.trim());
-      form.append('phone', details.phone.trim());
+      form.append('phone', toInternationalMobile(localPhone));
       form.append('municipality', details.municipality);
       form.append('barangay', details.barangay.trim());
       const { data } = await api.patch('/auth/me', form);
@@ -105,15 +113,24 @@ export default function ProfilePage({ session, onSessionUpdate }) {
     if (!PHOTO_TYPES.includes(file.type)) { setPhotoState({ type: 'error', text: 'Choose a JPG, PNG, or WebP photo.' }); return; }
     if (file.size > PHOTO_MAX_BYTES) { setPhotoState({ type: 'error', text: 'Choose a photo under 5 MB.' }); return; }
     setPhotoBusy(true); setPhotoState({ type: 'ok', text: 'Uploading photo…' });
+    let previewUrl = '';
     try {
+      const resized = await resizeForAvatar(file);
+      // Show the chosen photo right away; the saved one replaces it after upload.
+      previewUrl = URL.createObjectURL(resized);
+      setPhotoPreview(previewUrl);
       const form = new FormData();
-      form.append('avatar', await resizeForAvatar(file));
+      form.append('avatar', resized);
       const { data } = await api.patch('/auth/me', form);
       applyUser(data.data.user);
       setPhotoState({ type: 'ok', text: 'Photo updated.' });
     } catch (error) {
       setPhotoState({ type: 'error', text: errorMessage(error, 'The photo could not be uploaded. Try again.') });
-    } finally { setPhotoBusy(false); }
+    } finally {
+      setPhotoBusy(false);
+      setPhotoPreview('');
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    }
   }
 
   async function removePhoto() {
@@ -163,7 +180,7 @@ export default function ProfilePage({ session, onSessionUpdate }) {
   return <main className="dashboard-shell profile-shell">
     <section className="profile-hero" aria-labelledby="profile-title">
       <div className="profile-photo-block">
-        <Avatar user={user} />
+        <Avatar user={user} preview={photoPreview} />
         <div className="profile-photo-actions">
           <input ref={fileInput} id="profile-photo-input" className="sr-only" type="file" accept={PHOTO_TYPES.join(',')} onChange={choosePhoto} disabled={photoBusy} />
           <button type="button" className="secondary-button" onClick={() => fileInput.current?.click()} disabled={photoBusy}>{user?.avatarUrl ? 'Change photo' : 'Add photo'}</button>
@@ -183,7 +200,7 @@ export default function ProfilePage({ session, onSessionUpdate }) {
       <p className="panel-subtitle">Your name and mobile number fill in your pickup reservations. Your town helps you find food near you.</p>
       <form className="profile-form" onSubmit={saveDetails}>
         <label className="field-label">Full name<input className="field-input" required minLength={2} maxLength={100} autoComplete="name" value={details.name} onChange={event => setDetails(current => ({ ...current, name: event.target.value }))} /></label>
-        <label className="field-label">Mobile number <span className="profile-optional">Optional</span><input className="field-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" value={details.phone} onChange={event => setDetails(current => ({ ...current, phone: event.target.value }))} /></label>
+        <label className="field-label">Mobile number <span className="profile-optional">Optional</span><PhoneInput value={details.phone} onChange={phone => setDetails(current => ({ ...current, phone }))} /></label>
         <label className="field-label">City or town<select className="field-select" value={details.municipality} onChange={event => setDetails(current => ({ ...current, municipality: event.target.value }))}><option value="">Not set</option>{ILOILO_LOCALITIES.map(town => <option key={town} value={town}>{town}</option>)}</select></label>
         <label className="field-label">Barangay <span className="profile-optional">Optional</span><input className="field-input" maxLength={100} autoComplete="address-level3" placeholder="e.g. Ungka, Jaro" value={details.barangay} onChange={event => setDetails(current => ({ ...current, barangay: event.target.value }))} /></label>
         <div className="profile-form-footer"><button className="primary-button" type="submit" disabled={detailsBusy}>{detailsBusy ? 'Saving…' : 'Save details'}</button><Status state={detailsState} /></div>

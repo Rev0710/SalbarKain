@@ -10,6 +10,7 @@ const ReportReporter = require('../models/ReportReporter');
 const Claim = require('../models/Claim');
 const mongoose = require('mongoose');
 const { nextOccurrence, isOpenNow } = require('../utils/storeHours');
+const { paymentOptions } = require('../utils/payment');
 
 const MAX_LISTING_MS = 24 * 60 * 60 * 1000;
 // How long a direct donation is held for the chosen NGO before any verified NGO can claim it.
@@ -260,7 +261,7 @@ async function listBatches(req, res) {
     }
 
     batches = await Batch.find(filter)
-      .populate('merchantId', 'storeName category address barangay municipality location verified verificationStatus storefrontPhotoUrl contactNumber pickupInstructions averageRating totalReviews defaultClosingTime defaultOpeningTime')
+      .populate('merchantId', 'storeName category address barangay municipality location verified verificationStatus storefrontPhotoUrl contactNumber pickupInstructions averageRating totalReviews paymentSettings defaultClosingTime defaultOpeningTime')
       .populate('reservedForNgoId', 'organizationName')
       .select('-reportNotes')
       .sort({ expiresAt: 1 })
@@ -298,7 +299,10 @@ async function listBatches(req, res) {
     && new Date(batch.safeUntil || batch.expiresAt).getTime() > currentTime
     && visibleToViewer(batch)).map((batch) => {
       const flashActive = isFlashDropActive(batch, currentTime);
-    return { ...batch, photoUrl: normalizeDemoPhotoUrl(batch.photoUrl), flashActive, flashPrice: flashActive ? Number((Number(batch.price || 0) * 0.5).toFixed(2)) : null, flashFreeForNgo: Boolean(flashActive && !batch.isDonationOnly) };
+    // Buyers see which payment options the store accepts, never its QR or
+    // account details (those come with a successful reservation).
+    const { paymentSettings, ...store } = batch.merchantId;
+    return { ...batch, merchantId: { ...store, paymentOptions: paymentOptions({ paymentSettings }) }, photoUrl: normalizeDemoPhotoUrl(batch.photoUrl), flashActive, flashPrice: flashActive ? Number((Number(batch.price || 0) * 0.5).toFixed(2)) : null, flashFreeForNgo: Boolean(flashActive && !batch.isDonationOnly) };
     });
   res.set('Cache-Control', 'no-store').status(200).json({ success: true, data: { batches: visible } });
 }
@@ -501,6 +505,28 @@ async function donateBatch(req, res) {
   } } });
 }
 
+// The merchant takes a live listing down (posted by mistake, food no longer
+// good). It disappears from the marketplace and maps at once, and any waiting
+// pickup passes are cancelled. The record stays for the merchant's archive and
+// for pickups that already happened.
+async function removeBatch(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
+  const batch = await Batch.findOneAndUpdate(
+    { _id: req.params.id, merchantId: req.user.id, status: { $in: ['active', 'sold_out'] } },
+    { $set: { status: 'withdrawn', withdrawnAt: new Date(), reservedForNgoId: null, reservedUntil: null } },
+    { new: true },
+  ).select('_id status withdrawnAt');
+  if (!batch) {
+    const exists = await Batch.exists({ _id: req.params.id, merchantId: req.user.id });
+    if (!exists) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found in your store.');
+    throw httpError(409, 'BATCH_NOT_REMOVABLE', 'Only live or sold-out batches can be removed. This one has already closed or is under review.');
+  }
+  const cancelledPasses = await Claim.countDocuments({ batchId: batch._id, status: 'pending' });
+  await recallPendingClaims(batch._id);
+  invalidateBatchCache();
+  res.json({ success: true, data: { batch: { id: String(batch._id), status: batch.status, withdrawnAt: batch.withdrawnAt }, cancelledPasses } });
+}
+
 // The chosen NGO cannot collect: release the hold so any verified NGO can claim it.
 async function declineDonation(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
@@ -515,4 +541,4 @@ async function declineDonation(req, res) {
   res.json({ success: true, data: { batch: { id: String(batch._id), reservedUntil: batch.reservedUntil } } });
 }
 
-module.exports = { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation };
+module.exports = { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation, removeBatch };

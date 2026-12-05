@@ -5,6 +5,8 @@ import 'leaflet/dist/leaflet.css';
 import { ILOILO_CENTER, ILOILO_MAP_OPTIONS, isWithinIloilo } from '../utils/iloiloMap.js';
 import ReliableTileLayer from './ReliableTileLayer.jsx';
 import OfflineIloiloLayer from './OfflineIloiloLayer.jsx';
+import { leafletPinOptions } from '../utils/mapPin.js';
+import DirectionsLink from './DirectionsLink.jsx';
 
 const buyerLocationIcon = L.divIcon({
   className: 'buyer-location-icon',
@@ -49,32 +51,24 @@ function RefreshMapSize() {
   return null;
 }
 
-function usePartnerPin(isFree) {
-  return useMemo(() => L.divIcon({
-    className: 'iloilo-map-pin-wrap',
-    html: `<span class="iloilo-map-pin ${isFree ? 'is-free' : ''}" aria-hidden="true"><svg viewBox="0 0 28 36" role="img"><path d="M14 1C6.82 1 1 6.82 1 14c0 9.25 13 21 13 21s13-11.75 13-21C27 6.82 21.18 1 14 1Z"/><circle cx="14" cy="14" r="5"/></svg></span>`,
-    iconSize: [30, 40], iconAnchor: [15, 38], popupAnchor: [0, -35],
-  }), [isFree]);
-}
+// Every store with food posted right now shows the SalbarKain pin.
+const batchPinIcon = L.divIcon(leafletPinOptions());
 
 function BatchPin({ batch, onSelect }) {
-  const icon = usePartnerPin(Boolean(batch.isDonationOnly));
+  const icon = batchPinIcon;
   const coordinates = coordinatesToLatLng(batch.merchantId?.location?.coordinates);
   if (!coordinates) return null;
   return <Marker position={coordinates} icon={icon} eventHandlers={{ click: () => onSelect(batch) }}>
-    <Popup><p className="map-popup-title">{batch.itemName}</p><p className="map-popup-price">{batch.merchantId?.storeName} · {batch.merchantId?.barangay || 'Barangay unspecified'}, {batch.merchantId?.municipality || ''}</p><p className="map-popup-price">{batch.isDonationOnly ? 'Free for verified NGOs' : `₱${Number(batch.price).toFixed(2)}`}</p></Popup>
+    <Popup><p className="map-popup-title">{batch.itemName}</p><p className="map-popup-place">{batch.merchantId?.storeName} · {batch.merchantId?.barangay || 'Barangay unspecified'}, {batch.merchantId?.municipality || ''}</p><p className="map-popup-price">{batch.isDonationOnly ? 'Free for verified NGOs' : `₱${Number(batch.price).toFixed(2)}`}</p><DirectionsLink lat={coordinates[0]} lng={coordinates[1]} storeName={batch.merchantId?.storeName} /></Popup>
   </Marker>;
 }
 
 function PartnerPin({ partner, focused = false }) {
-  const icon = useMemo(() => L.divIcon({
-    className: 'iloilo-map-pin-wrap',
-    html: `<span class="iloilo-map-pin${focused ? ' is-focused' : ''}" aria-hidden="true"><svg viewBox="0 0 28 36"><path d="M14 1C6.82 1 1 6.82 1 14c0 9.25 13 21 13 21s13-11.75 13-21C27 6.82 21.18 1 14 1Z"/><circle cx="14" cy="14" r="5"/></svg></span>`,
-    iconSize: [30, 40], iconAnchor: [15, 38], popupAnchor: [0, -35],
-  }), [focused]);
+  // A verified store with nothing posted right now: same pin, smaller and softer.
+  const icon = useMemo(() => L.divIcon(leafletPinOptions(focused ? 'is-focused' : 'is-quiet')), [focused]);
   const position = coordinatesToLatLng(partner?.location?.coordinates);
   if (!position) return null;
-  return <Marker position={position} icon={icon}><Popup><p className="map-popup-title">{partner.storeName || 'Verified food partner'}</p><p className="map-popup-price">{[partner.barangay, partner.municipality].filter(Boolean).join(' · ')}</p>{focused && <p className="map-popup-price">Selected partner</p>}</Popup></Marker>;
+  return <Marker position={position} icon={icon}><Popup><p className="map-popup-title">{partner.storeName || 'Verified food partner'}</p><p className="map-popup-place">{[partner.barangay, partner.municipality].filter(Boolean).join(', ')}</p><p className="map-popup-note">{focused ? 'Selected partner' : 'No food posted right now'}</p><DirectionsLink lat={position[0]} lng={position[1]} storeName={partner.storeName} /></Popup></Marker>;
 }
 
 function FocusMapView({ partner }) {

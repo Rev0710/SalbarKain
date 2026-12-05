@@ -1,5 +1,7 @@
 const bcrypt = require('bcryptjs');
-const { createHash } = require('crypto');
+const crypto = require('crypto');
+const { createHash } = crypto;
+const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
 const { signAccessToken, assertJwtConfigured } = require('../utils/jwt');
@@ -220,13 +222,19 @@ async function activateLguAdmin(req, res) {
   res.status(200).json({ success: true, data: { user: publicUser(user), token } });
 }
 
+// Merchants, NGOs and admins change their password with a code sent to their
+// email (residents use their current password on the profile page instead).
+const CODE_PASSWORD_ROLES = ['merchant', 'ngo', 'admin'];
+
 async function requestPasswordCode(req, res) {
-  const user = await User.findOne({ _id: req.user.id, role: 'merchant' });
-  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Merchant account was not found.');
+  const user = await User.findOne({ _id: req.user.id, role: { $in: CODE_PASSWORD_ROLES } });
+  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Partner account was not found.');
 
   const code = newCode();
   user.passwordResetCodeHash = hashCode(user._id, code);
   user.passwordResetExpires = new Date(Date.now() + CODE_TTL_MS);
+  user.passwordResetAttempts = 0;
+  user.markModified('passwordResetAttempts');
   await user.save();
   try {
     await sendMail({
@@ -247,15 +255,18 @@ async function requestPasswordCode(req, res) {
 async function confirmPasswordChange(req, res) {
   const { code, newPassword } = req.body || {};
   if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw httpError(400, 'INVALID_VERIFICATION_CODE', 'Enter the 6-digit code from your email.');
-  if (typeof newPassword !== 'string' || newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > PASSWORD_MAX_LENGTH) {
-    throw httpError(400, 'INVALID_PASSWORD', `New password must be at least 8 characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!validNewPassword(newPassword)) {
+    throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
   }
 
-  const user = await User.findOne({ _id: req.user.id, role: 'merchant' })
-    .select('+passwordHash +passwordResetCodeHash +passwordResetExpires');
-  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Merchant account was not found.');
+  const user = await User.findOne({ _id: req.user.id, role: { $in: CODE_PASSWORD_ROLES } })
+    .select('+passwordHash +passwordResetCodeHash +passwordResetExpires +passwordResetAttempts');
+  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Partner account was not found.');
   if (!user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date()) {
     throw httpError(410, 'VERIFICATION_CODE_EXPIRED', 'The verification code has expired. Request a new code.');
+  }
+  if (!(await countCodeGuess(user))) {
+    throw httpError(429, 'VERIFICATION_CODE_LOCKED', 'Too many wrong codes. Request a new code.');
   }
   if (!(await codeMatches(user._id, code.trim(), user.passwordResetCodeHash))) {
     await recordAuthEvent(req, 'password_change_failure', { email: user.email, userId: user._id });
@@ -265,6 +276,8 @@ async function confirmPasswordChange(req, res) {
   user.passwordHash = await bcrypt.hash(newPassword, 12);
   user.passwordResetCodeHash = null;
   user.passwordResetExpires = null;
+  user.passwordResetAttempts = 0;
+  user.markModified('passwordResetAttempts');
   user.passwordChangedAt = new Date();
   await user.save();
   await recordAuthEvent(req, 'password_change_success', { email: user.email, userId: user._id });
@@ -279,6 +292,17 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validNewPassword(value) {
   return typeof value === 'string' && value.length >= PASSWORD_MIN_LENGTH && Buffer.byteLength(value, 'utf8') <= PASSWORD_MAX_LENGTH;
+}
+
+// Count a code guess in the database before checking it. Reading the counter
+// and adding to it later would let many guesses sent at once all pass the
+// limit; this way each guess takes one of the MAX_ATTEMPTS slots, or is refused.
+async function countCodeGuess(user) {
+  const counted = await User.updateOne(
+    { _id: user._id, passwordResetCodeHash: user.passwordResetCodeHash, passwordResetAttempts: { $not: { $gte: MAX_ATTEMPTS } } },
+    { $inc: { passwordResetAttempts: 1 } },
+  );
+  return counted.modifiedCount === 1;
 }
 
 async function registerUser(req, res) {
@@ -366,9 +390,8 @@ async function resetPassword(req, res) {
     await recordAuthEvent(req, 'password_reset_failure', { email, userId: user?._id });
     throw invalid();
   }
-  if (!(await codeMatches(user._id, code, user.passwordResetCodeHash))) {
-    // Five wrong guesses use up the code; a new one must be requested.
-    await User.updateOne({ _id: user._id }, { $inc: { passwordResetAttempts: 1 } });
+  // Five guesses use up the code; a new one must be requested.
+  if (!(await countCodeGuess(user)) || !(await codeMatches(user._id, code, user.passwordResetCodeHash))) {
     await recordAuthEvent(req, 'password_reset_failure', { email, userId: user._id });
     throw invalid();
   }
@@ -376,6 +399,7 @@ async function resetPassword(req, res) {
   user.passwordResetCodeHash = null;
   user.passwordResetExpires = null;
   user.passwordResetAttempts = 0;
+  user.markModified('passwordResetAttempts');
   user.passwordChangedAt = new Date();
   await user.save();
   await recordAuthEvent(req, 'password_reset_success', { email: user.email, userId: user._id });
@@ -479,4 +503,69 @@ async function changeMyPassword(req, res) {
   res.status(200).json({ success: true, message: 'Password updated.', data: { token: signAccessToken(user) } });
 }
 
-module.exports = { getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };
+// ---------------------------------------------------------------------------
+// Sign in with Google (residents). The browser gets a signed ID token from
+// Google; we check its signature, audience and expiry with Google's library.
+// ---------------------------------------------------------------------------
+let googleClient = null;
+function googleIdClient() {
+  if (!googleClient) googleClient = new OAuth2Client();
+  return googleClient;
+}
+
+async function googleSignIn(req, res) {
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  if (!clientId) throw httpError(503, 'GOOGLE_SIGN_IN_DISABLED', 'Sign in with Google is not set up on this server yet.');
+  const credential = typeof req.body?.credential === 'string' ? req.body.credential.trim() : '';
+  if (!credential || credential.length > 4096) throw httpError(400, 'INVALID_GOOGLE_CREDENTIAL', 'Google sign-in did not complete. Try again.');
+
+  let payload;
+  try {
+    const ticket = await googleIdClient().verifyIdToken({ idToken: credential, audience: clientId });
+    payload = ticket.getPayload();
+  } catch {
+    await recordAuthEvent(req, 'google_login_failure', {});
+    throw httpError(401, 'INVALID_GOOGLE_CREDENTIAL', 'Google sign-in could not be verified. Try again.');
+  }
+  const email = typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  if (!payload?.sub || !email || payload.email_verified !== true) {
+    await recordAuthEvent(req, 'google_login_failure', { email });
+    throw httpError(401, 'GOOGLE_EMAIL_NOT_VERIFIED', 'Your Google account email is not verified. Verify it with Google, or sign up with email and password.');
+  }
+
+  let user = await User.findOne({ googleId: payload.sub });
+  let created = false;
+  if (!user) {
+    const existing = await User.findOne({ email });
+    if (existing && existing.role !== 'user') {
+      // Partner and admin accounts keep email-and-password sign-in only.
+      await recordAuthEvent(req, 'google_login_failure', { email, userId: existing._id });
+      throw httpError(409, 'GOOGLE_PARTNER_ACCOUNT', 'This email belongs to a partner or admin account. Sign in with your email and password.');
+    }
+    if (existing) {
+      // Google has verified this person owns the email, so link it to their resident account.
+      existing.googleId = payload.sub;
+      if (!existing.avatarUrl && typeof payload.picture === 'string' && payload.picture.startsWith('https://')) existing.avatarUrl = payload.picture;
+      await existing.save();
+      user = existing;
+    } else {
+      const name = (typeof payload.name === 'string' && payload.name.trim().length >= 2 ? payload.name.trim() : email.split('@')[0]).slice(0, 100);
+      // No password yet: a random one nobody knows. "Forgot password" can set a real one later.
+      user = await User.create({
+        role: 'user', name, email, googleId: payload.sub,
+        passwordHash: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10),
+        avatarUrl: typeof payload.picture === 'string' && payload.picture.startsWith('https://') ? payload.picture : '',
+        verified: true, verificationStatus: 'verified',
+      });
+      created = true;
+    }
+  }
+  if (user.role !== 'user' || user.verificationStatus === 'deleted') {
+    await recordAuthEvent(req, 'google_login_failure', { email, userId: user._id });
+    throw httpError(403, 'ACCOUNT_UNAVAILABLE', 'This account cannot sign in with Google.');
+  }
+  await recordAuthEvent(req, 'google_login_success', { email: user.email, userId: user._id });
+  res.status(created ? 201 : 200).json({ success: true, data: { user: publicUser(user), token: signAccessToken(user), created } });
+}
+
+module.exports = { googleSignIn, getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };

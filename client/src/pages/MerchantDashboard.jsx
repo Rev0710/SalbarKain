@@ -4,10 +4,16 @@ import { api } from '../utils/api.js';
 import { formatCutoff } from '../utils/time.js';
 import MerchantBatchForm from '../components/MerchantBatchForm.jsx';
 import MerchantScanner from '../components/MerchantScanner.jsx';
+import ConfirmModal from '../components/ConfirmModal.jsx';
+import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
+import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
+import MerchantPaymentsPanel, { ReceiptViewer } from '../components/MerchantPaymentsPanel.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
+import { Link } from 'react-router-dom';
+import { chatLink } from '../utils/inbox.js';
 
 const ILOILO_MUNICIPALITIES = ILOILO_LOCALITIES;
 
@@ -100,53 +106,6 @@ function StorefrontIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="storefront-placeholder-icon"><path d="M3 10.5 5 4h14l2 6.5"/><path d="M4 10v10h16V10M3 10.5a3 3 0 0 0 5 2.2 3 3 0 0 0 4 0 3 3 0 0 0 4 0 3 3 0 0 0 5-2.2M9 20v-5h6v5"/></svg>;
 }
 
-function AccountSecurityCard({ email }) {
-  const [code, setCode] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-
-  async function sendCode() {
-    setSending(true); setError(''); setNotice('');
-    try {
-      const { data } = await api.post('/auth/request-password-code');
-      setCodeSent(true);
-      setNotice(data?.message || 'A verification code was sent to your registered email.');
-    } catch (err) { setError(err.response?.data?.message || 'Could not send the verification code. Please try again.'); }
-    finally { setSending(false); }
-  }
-
-  async function updatePassword(event) {
-    event.preventDefault(); setSaving(true); setError(''); setNotice('');
-    try {
-      const { data } = await api.patch('/auth/confirm-password-change', { code: code.trim(), newPassword });
-      setNotice(data?.message || 'Password updated securely.');
-      // Older sessions are signed out by a password change; keep this one with the fresh token.
-      const freshToken = data?.data?.token;
-      if (freshToken) {
-        api.defaults.headers.common.Authorization = `Bearer ${freshToken}`;
-        try { const saved = JSON.parse(localStorage.getItem('salbarkain:auth') || 'null'); if (saved) localStorage.setItem('salbarkain:auth', JSON.stringify({ ...saved, token: freshToken })); } catch { /* the in-memory header still works */ }
-      }
-      setCode(''); setNewPassword(''); setCodeSent(false);
-    } catch (err) { setError(err.response?.data?.message || 'Password could not be updated. Request a new code and try again.'); }
-    finally { setSaving(false); }
-  }
-
-  return <section className="panel account-security-card" aria-labelledby="account-security-title">
-    <div><p className="eyebrow">Account protection</p><h3 id="account-security-title">Account Security &amp; Password</h3><p className="panel-subtitle">Change your password after confirming a one-time code sent to your registered email.</p></div>
-    <div className="security-email-row"><span><small>Registered email</small><strong>{email || 'Email unavailable'}</strong></span><button type="button" className="secondary-button" onClick={sendCode} disabled={sending || !email}>{sending ? 'Sending…' : codeSent ? 'Send another code' : 'Send Verification Code'}</button></div>
-    {codeSent && <form className="form-stack security-password-form" onSubmit={updatePassword}>
-      <label className="field-label">6-Digit Email Verification Code<input className="field-input security-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" /></label>
-      <label className="field-label">New Password<input className="field-input" type="password" autoComplete="new-password" minLength="8" maxLength="72" required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="At least 8 characters" /></label>
-      <button type="submit" className="primary-button" disabled={saving || code.length !== 6 || newPassword.length < 8}>{saving ? 'Updating…' : 'Confirm & Update Password'}</button>
-    </form>}
-    {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="verified-badge" role="status">{notice}</p>}
-  </section>;
-}
-
 function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues, onLogoPreviewChange }) {
   const [form, setForm] = useState({ storeName: '', category: 'bakery', municipality: 'Iloilo City', barangay: '', address: '', contactNumber: '', defaultClosingTime: '20:30', defaultOpeningTime: '', pickupInstructions: '', defaultAllergens: ['None / Allergen-Free'] });
   const [photo, setPhoto] = useState(null);
@@ -227,7 +186,8 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
       {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="verified-badge" role="status">{notice}</p>}
       <button className="primary-button" disabled={saving}>{saving ? 'Saving profile…' : 'Save store settings'}</button>
     </form>
-    <AccountSecurityCard email={profile?.email} />
+    <PaymentSettingsPanel settings={profile?.paymentSettings} onSaved={paymentSettings => onSaved({ ...profile, paymentSettings })} />
+    <AccountSecurityCard email={profile?.email} onSessionUpdate={onSessionUpdate} />
     <div className="merchant-profile-recognition"><div><strong>Zero-Waste Partner</strong><span>{completedRescues}/50 rescues · {completedRescues >= 50 ? 'Certificate unlocked' : `${Math.max(0, 50 - completedRescues)} to go`}</span></div><div className="merchant-progress" role="progressbar" aria-label="Zero-Waste Partner milestone progress" aria-valuemin="0" aria-valuemax="50" aria-valuenow={Math.min(50, completedRescues)}><span style={{ width: `${Math.min(100, completedRescues / 50 * 100)}%` }} /></div>{completedRescues >= 50 && <button type="button" className="secondary-button" onClick={() => downloadCertificate(profile?.storeName, completedRescues)}>Download Zero-Waste Storefront Certificate (PDF)</button>}</div>
   </section>;
 }
@@ -247,7 +207,7 @@ function VerifiedNgoDirectory({ ngos, loading, error, onRetry }) {
   return <section className="panel merchant-ngo-directory" aria-labelledby="merchant-ngo-title">
     <div className="merchant-section-heading"><div><p className="eyebrow">Donation partners</p><h2 id="merchant-ngo-title">Verified NGOs &amp; shelters</h2><p className="panel-subtitle">Choose one when you post a donation, or tap “Donate to an NGO” on a live batch to send its remaining packs.</p></div><span className="merchant-queue-count">{ngos.length} verified</span></div>
     {loading ? <p className="panel-subtitle">Loading verified NGOs…</p> : error ? <div className="merchant-inline-error" role="alert">{error}<button type="button" className="text-button" onClick={onRetry}>Try again</button></div> : ngos.length === 0 ? <div className="merchant-queue-empty"><strong>No verified NGOs yet</strong><span>Donation-only batches still reach every NGO once one is verified.</span></div> : <ul className="merchant-ngo-list">{ngos.map(ngo => <li key={ngo.id} className="merchant-ngo-row">
-      <div><strong>{ngo.organizationName}</strong><span>{ngoArea(ngo)}{Number.isFinite(ngo.distanceKm) ? ` · ${ngo.distanceKm} km away` : ''}</span></div>
+      <div><strong>{ngo.organizationName}</strong><span>{ngoArea(ngo)}{Number.isFinite(ngo.distanceKm) ? ` · ${ngo.distanceKm} km away` : ''}</span>{ngo.about && <span className="merchant-ngo-about">{ngo.about}</span>}{ngo.contactNumber && <a className="merchant-ngo-contact" href={`tel:${ngo.contactNumber}`}>{ngo.contactNumber}</a>}</div>
       <div className="merchant-ngo-meta"><span className={ngo.activePasses >= 3 ? 'is-full' : ''}>{ngo.activePasses}/3 pickups in progress</span><small>{ngo.completedPacks} packs collected</small></div>
     </li>)}</ul>}
   </section>;
@@ -287,6 +247,8 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [logoPreview, setLogoPreview] = useState('');
   const [profileError, setProfileError] = useState('');
   const [dashboardTab, setDashboardTab] = useState('operations');
+  // Receipt opened from the pickup list.
+  const [receiptClaim, setReceiptClaim] = useState(null);
   const [reviewsData, setReviewsData] = useState({ averageRating: 0, totalReviews: 0, reviews: [] });
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState('');
@@ -298,6 +260,9 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [ngosLoading, setNgosLoading] = useState(false);
   const [ngosError, setNgosError] = useState('');
   const [donateBatch, setDonateBatch] = useState(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState('');
   const [donateBusy, setDonateBusy] = useState(false);
   const [donateError, setDonateError] = useState('');
 
@@ -396,7 +361,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     && new Date(batch.safeUntil || batch.expiresAt).getTime() > now,
   ), [batches, now]);
   const expiredBatches = useMemo(() => batches.filter(batch =>
-    batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now || new Date(batch.safeUntil || batch.expiresAt).getTime() <= now,
+    ['expired', 'withdrawn'].includes(batch.status) || new Date(batch.expiresAt).getTime() <= now || new Date(batch.safeUntil || batch.expiresAt).getTime() <= now,
   ), [batches, now]);
   const activePacks = activeBatches.reduce((total, batch) => total + Math.max(0, Number(batch.remainingQty) || 0), 0);
   const listedBatches = inventoryView === 'active' ? activeBatches : expiredBatches;
@@ -408,6 +373,21 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     setPreviewUrl('');
     await reloadBatches();
     onNotice?.('Your surplus batch is live on the marketplace.');
+  }
+
+  async function confirmRemoval() {
+    if (!removeTarget) return;
+    setRemoveBusy(true); setRemoveError('');
+    try {
+      const { data } = await api.delete(`/batches/${encodeURIComponent(removeTarget._id)}`);
+      const cancelled = Number(data?.data?.cancelledPasses) || 0;
+      setRemoveTarget(null);
+      await reloadBatches();
+      onNotice?.(cancelled > 0
+        ? `${removeTarget.itemName} was removed. ${cancelled} waiting pickup ${cancelled === 1 ? 'pass was' : 'passes were'} cancelled.`
+        : `${removeTarget.itemName} was removed from the marketplace.`);
+    } catch (err) { setRemoveError(err.response?.data?.message || 'This batch could not be removed. Try again.'); }
+    finally { setRemoveBusy(false); }
   }
 
   async function confirmDonation(ngoId) {
@@ -445,12 +425,13 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
 
     <div className="merchant-dashboard-tabs" role="tablist" aria-label="Merchant workspace sections">
       <button type="button" role="tab" aria-selected={dashboardTab === 'operations'} className={dashboardTab === 'operations' ? 'active' : ''} onClick={() => setDashboardTab('operations')}>Operations</button>
+      <button type="button" role="tab" aria-selected={dashboardTab === 'payments'} className={dashboardTab === 'payments' ? 'active' : ''} onClick={() => setDashboardTab('payments')}>Payments{queue.filter(claim => claim.paymentStatus === 'proof_submitted').length > 0 && <span className="tab-count" aria-label={`${queue.filter(claim => claim.paymentStatus === 'proof_submitted').length} receipts to check`}>{queue.filter(claim => claim.paymentStatus === 'proof_submitted').length}</span>}</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'reviews'} className={dashboardTab === 'reviews' ? 'active' : ''} onClick={() => setDashboardTab('reviews')}>Customer reviews</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'history'} className={dashboardTab === 'history' ? 'active' : ''} onClick={() => setDashboardTab('history')}>Completed handoff logs</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'profile'} className={dashboardTab === 'profile' ? 'active' : ''} onClick={() => setDashboardTab('profile')}>Store profile</button>
     </div>
 
-    {dashboardTab === 'profile' ? <>
+    {dashboardTab === 'payments' ? <MerchantPaymentsPanel onChanged={() => void reloadQueue()} /> : dashboardTab === 'profile' ? <>
       {profileError && <div className="alert-banner" role="alert">{profileError} <button type="button" className="text-button" onClick={() => api.get('/merchants/profile').then(({ data }) => { setProfile(data?.data?.profile || null); setProfileError(''); }).catch(err => setProfileError(err.response?.data?.message || 'Store profile could not load.'))}>Try again</button></div>}
       <StoreProfilePanel profile={profile} onSaved={setProfile} onSessionUpdate={onSessionUpdate} completedRescues={completedRescues} onLogoPreviewChange={setLogoPreview} />
     </> : dashboardTab === 'history' ? <section className="panel" aria-labelledby="merchant-handoff-history-title"><div className="merchant-queue-heading"><div><p className="eyebrow">Counter audit trail</p><h2 id="merchant-handoff-history-title">Completed handoff logs</h2><p className="panel-subtitle">A permanent record of pickups verified by your store.</p></div><div className="flex gap-2"><button type="button" className="secondary-button compact" onClick={() => void reloadHandoffHistory()}>Refresh</button><button type="button" className="primary-button compact" disabled={!handoffHistory.length} onClick={exportHandoffHistory}>Export CSV</button></div></div>{historyLoading ? <p className="panel-subtitle">Loading completed pickups…</p> : historyError ? <div className="merchant-inline-error" role="alert">{historyError}</div> : handoffHistory.length ? <div className="admin-table-wrap"><table className="admin-impact-table"><thead><tr><th>Buyer</th><th>Pickup code</th><th>Item &amp; quantity</th><th>Amount collected</th><th>Verified date &amp; time</th></tr></thead><tbody>{handoffHistory.map(row => <tr key={row.id}><td>{row.buyerName}</td><td><code>{row.pickupCodeHint}</code>{row.needsLguReview && <small className="block text-amber-700">Admin review</small>}</td><td>{row.itemName} · {row.quantity}</td><td>{row.isDonationOnly ? 'Free NGO' : formatMoney(row.totalPrice)}</td><td>{new Date(row.completedAt).toLocaleString('en-PH')}</td></tr>)}</tbody></table></div> : <div className="merchant-queue-empty"><strong>No completed pickups yet</strong><span>Verified handoffs will be recorded here.</span></div>}</section> : dashboardTab === 'reviews' ? <section className="panel merchant-customer-reviews" aria-labelledby="merchant-reviews-title">
@@ -479,7 +460,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
             const urgent = new Date(claim.pickupDeadline).getTime() - now <= 10 * 60 * 1000;
             return <article className="merchant-reservation" key={claim.id}>
               <div className="merchant-reservation-main"><strong>{claim.buyerName}</strong><span>{claim.itemName} · {claim.qty} {claim.qty === 1 ? 'portion' : 'portions'}</span></div>
-              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : 'Cash / GCash at counter'}</small></div>
+              <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod !== 'online' ? 'Collect at counter' : claim.paymentStatus === 'awaiting_proof' ? 'Waiting for online payment' : claim.paymentStatus === 'payment_confirmed' ? 'Online payment confirmed' : claim.paymentStatus === 'proof_rejected' ? 'Payment not received' : `Receipt to check${claim.paymentReference ? ` · Ref ${claim.paymentReference}` : ''}`}</small>{claim.paymentProofUrl && <button type="button" className="text-button merchant-receipt-link" onClick={() => setReceiptClaim(claim)}>View receipt</button>}{claim.canMessage && <Link className="text-button merchant-receipt-link" to={chatLink(claim.id)}>Message buyer</Link>}</div>
               <span className="merchant-awaiting-scan" role="status">Awaiting QR scan</span>
             </article>;
           })}</div>}
@@ -491,19 +472,21 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
       <div id="merchant-batch-form"><MerchantBatchForm onCreated={createBatch} onNotice={onNotice} disabled={!isVerified} restockBatch={restockBatch} previewUrl={previewUrl} storeProfile={profile} ngos={ngos} /></div>
       <section className="panel merchant-inventory-panel">
         <div className="merchant-inventory-heading"><div><h2>Your listed batches</h2><p className="panel-subtitle">Review what is live and repost a previous batch when it returns.</p></div><div className="merchant-inventory-filters" role="group" aria-label="Filter listed batches"><button type="button" className={inventoryView === 'active' ? 'active' : ''} aria-pressed={inventoryView === 'active'} onClick={() => setInventoryView('active')}>Active <span>{activeBatches.length}</span></button><button type="button" className={inventoryView === 'expired' ? 'active' : ''} aria-pressed={inventoryView === 'expired'} onClick={() => setInventoryView('expired')}>Expired / archive <span>{expiredBatches.length}</span></button></div></div>
-        {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : 'No expired batches to archive'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : 'Past batches will collect here so they do not crowd your live inventory.'}</span></div> : <div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
+        {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : 'No expired or removed batches yet'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : 'Past batches will collect here so they do not crowd your live inventory.'}</span></div> : <div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
           <img src={safeImageUrl(batch.photoUrl) || '/demo-images/pandesal.svg'} alt={batch.itemName} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/demo-images/pandesal.svg'; }} />
           <div><h3>{batch.itemName}</h3><p>{batch.remainingQty} of {batch.quantity} portions · {batch.isDonationOnly ? 'Free NGO donation' : formatMoney(batch.price)} · until {formatCutoff(batch.expiresAt)}</p></div>
-          <span className={`status-tag ${batch.status}`}>{batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
+          <span className={`status-tag ${batch.status}`}>{batch.status === 'withdrawn' ? 'Removed' : batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
           {(() => {
             const held = inventoryView === 'active' ? ngoReservation(batch, now) : null;
             const canDonate = inventoryView === 'active' && !held && batch.status === 'active' && Number(batch.remainingQty) > 0 && new Date(batch.expiresAt).getTime() > now;
             const openDonation = inventoryView === 'active' && !held && batch.isDonationOnly;
-            if (inventoryView !== 'expired' && !held && !canDonate && !openDonation) return null;
+            const canRemove = inventoryView === 'active' && ['active', 'sold_out'].includes(batch.status);
+            if (inventoryView !== 'expired' && !held && !canDonate && !openDonation && !canRemove) return null;
             return <div className="merchant-inventory-actions">
               {inventoryView === 'expired' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)}>Repost</button>}
               {held && <span className="merchant-donation-held"><span aria-hidden="true">✓</span> Donated to {held.name} · held until {new Date(held.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
               {openDonation && <span className="merchant-donation-held is-open">Open to all verified NGOs</span>}
+              {canRemove && <button type="button" className="secondary-button compact merchant-remove-button" onClick={() => { setRemoveError(''); setRemoveTarget(batch); }}>Remove</button>}
               {canDonate && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => { setDonateError(''); setDonateBatch(batch); }}>Donate to an NGO</button>}
             </div>;
           })()}
@@ -512,6 +495,11 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     </section>
     {isVerified && <VerifiedNgoDirectory ngos={ngos} loading={ngosLoading} error={ngosError} onRetry={() => void reloadNgos()} />}
     </>}
+    <ConfirmModal isOpen={Boolean(removeTarget)} title={`Remove ${removeTarget?.itemName || 'this batch'}?`} message="It disappears from the marketplace and the maps right away. Anyone holding a pickup pass for it will see that pass cancelled, so only remove food you will not hand over." confirmLabel="Remove batch" variant="danger" isLoading={removeBusy} onConfirm={() => void confirmRemoval()} onCancel={() => { if (!removeBusy) setRemoveTarget(null); }}>
+      {removeTarget && Number(removeTarget.quantity) > Number(removeTarget.remainingQty) && <p className="merchant-remove-note">{Number(removeTarget.quantity) - Number(removeTarget.remainingQty)} of {removeTarget.quantity} portions are already reserved or picked up. Pickups that already happened stay in your records.</p>}
+      {removeError && <p className="merchant-remove-error" role="alert">{removeError}</p>}
+    </ConfirmModal>
+    {receiptClaim && <ReceiptViewer payment={{ id: receiptClaim.id, buyerName: receiptClaim.buyerName, total: receiptClaim.totalToCollect, quantity: receiptClaim.qty, itemName: receiptClaim.itemName, paymentReference: receiptClaim.paymentReference, paymentProofUrl: receiptClaim.paymentProofUrl, paymentStatus: receiptClaim.paymentStatus, status: 'pending', canMessage: receiptClaim.canMessage }} onClose={() => setReceiptClaim(null)} onReviewed={() => void reloadQueue()} />}
     {donateBatch && <DonateBatchDialog key={donateBatch._id} batch={donateBatch} ngos={ngos} busy={donateBusy} error={donateError} onCancel={() => setDonateBatch(null)} onConfirm={ngoId => void confirmDonation(ngoId)} />}
   </main>;
 }

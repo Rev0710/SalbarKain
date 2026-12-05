@@ -68,4 +68,37 @@ async function uploadImageBuffer(file, options = {}) {
   return `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
 }
 
-module.exports = { uploadImageBuffer };
+// Private images (payment receipts): stored as Cloudinary "authenticated"
+// assets that open only through a signed link the server creates for the store.
+// Without Cloudinary the image stays in the database (the client shrinks it first).
+function uploadPrivateToCloudinary(file, folder) {
+  return new Promise((resolve, reject) => {
+    cloudinary.uploader.upload_stream(
+      { folder, type: 'authenticated', resource_type: 'image', allowed_formats: ['jpg', 'jpeg', 'png', 'webp'] },
+      (error, result) => (error ? reject(error) : resolve(result)),
+    ).end(file.buffer);
+  });
+}
+
+async function uploadPrivateImage(file, folder) {
+  if (!file?.buffer?.length || !['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+    throw new TypeError('Upload a JPG, PNG, or WebP image.');
+  }
+  if (hasCloudinaryCredentials()) {
+    try {
+      const result = await uploadPrivateToCloudinary(file, folder);
+      if (result?.public_id) return { publicId: result.public_id, format: result.format || 'jpg' };
+    } catch (error) {
+      console.warn('Private image upload unavailable; keeping the image in the database.', { code: error?.http_code || error?.code || 'UPLOAD_FAILED' });
+    }
+  }
+  return { dataUrl: `data:${file.mimetype};base64,${file.buffer.toString('base64')}` };
+}
+
+function privateImageUrl(stored) {
+  if (!stored) return '';
+  if (stored.publicId) return cloudinary.url(stored.publicId, { type: 'authenticated', sign_url: true, secure: true, format: stored.format || 'jpg', resource_type: 'image' });
+  return stored.dataUrl || '';
+}
+
+module.exports = { uploadImageBuffer, uploadPrivateImage, privateImageUrl };

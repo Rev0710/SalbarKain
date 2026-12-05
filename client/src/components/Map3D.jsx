@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Map as MapLibreMap, Marker, Popup, NavigationControl, LngLatBounds } from 'maplibre-gl';
+import { Map as MapLibreMap, Marker, Popup, NavigationControl, LngLatBounds, setWorkerUrl } from 'maplibre-gl';
+// MapLibre 6 looks for its worker next to its own file, which a bundled build
+// never has (the site answered that request with the home page, so the 3D map
+// could not load). Vite builds the worker as its own file and we hand MapLibre
+// the exact address.
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { ILOILO_CENTER, isWithinIloilo } from '../utils/iloiloMap.js';
+import { SALBAR_PIN_SVG } from '../utils/mapPin.js';
+
+setWorkerUrl(maplibreWorkerUrl);
 
 // OpenFreeMap: free OpenStreetMap vector tiles with building heights, no API key.
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const BUILDINGS_FROM_ZOOM = 14.5;
-const PIN_SVG = '<svg viewBox="0 0 28 36" aria-hidden="true"><path d="M14 1C6.82 1 1 6.82 1 14c0 9.25 13 21 13 21s13-11.75 13-21C27 6.82 21.18 1 14 1Z"/><circle cx="14" cy="14" r="5"/></svg>';
+// Show the failure message if the map still has not drawn after this long.
+const LOAD_TIMEOUT_MS = 25_000;
 
 function toLngLat(value) {
   if (!Array.isArray(value) || value.length !== 2) return null;
@@ -33,12 +42,14 @@ function popupHtml(title, lines) {
   return `<p class="map-popup-title">${escapeHtml(title)}</p>${lines.filter(Boolean).map(line => `<p class="map-popup-price">${escapeHtml(line)}</p>`).join('')}`;
 }
 
-function pinElement(label, { focused = false } = {}) {
+function pinElement(label, { focused = false, quiet = false } = {}) {
   const element = document.createElement('button');
   element.type = 'button';
-  element.className = `map3d-pin${focused ? ' is-focused' : ''}`;
+  // MapLibre moves the marker with a CSS transform on this button, so the
+  // pin's own size changes go on an inner element.
+  element.className = 'map3d-pin';
   element.setAttribute('aria-label', label);
-  element.innerHTML = PIN_SVG;
+  element.innerHTML = `<span class="salbar-pin${focused ? ' is-focused' : ''}${quiet && !focused ? ' is-quiet' : ''}">${SALBAR_PIN_SVG}</span>`;
   return element;
 }
 
@@ -80,11 +91,16 @@ export default function Map3D({ batches = [], partners = [], focusedPartner = nu
     map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
     const updateZoomHint = () => setZoomedOut(map.getZoom() < BUILDINGS_FROM_ZOOM);
     map.on('zoomend', updateZoomHint);
-    map.on('load', () => { setReady(true); updateZoomHint(); });
-    // The style itself failed to download (offline or blocked network). A
-    // single missing tile later on just leaves a blank square.
-    map.on('error', () => { if (!map.isStyleLoaded()) setTileProblem(true); });
+    // Only a failure before the style arrives means the map cannot draw at all
+    // (offline, blocked network, worker missing). A tile that fails later just
+    // leaves one blank square, so it must not cover the whole map with an error.
+    let styleArrived = false;
+    const watchdog = window.setTimeout(() => setTileProblem(true), LOAD_TIMEOUT_MS);
+    map.once('style.load', () => { styleArrived = true; });
+    map.on('load', () => { window.clearTimeout(watchdog); setTileProblem(false); setReady(true); updateZoomHint(); });
+    map.on('error', () => { if (!styleArrived) setTileProblem(true); });
     return () => {
+      window.clearTimeout(watchdog);
       markersRef.current.forEach(marker => marker.remove());
       markersRef.current = [];
       map.remove();
@@ -110,7 +126,7 @@ export default function Map3D({ batches = [], partners = [], focusedPartner = nu
         onSelectRef.current(batch);
         map.flyTo({ center: position, zoom: 17, pitch: 62, essential: false });
       });
-      const popup = new Popup({ offset: 32, closeButton: true }).setHTML(popupHtml(batch.itemName, [
+      const popup = new Popup({ offset: 40, closeButton: true }).setHTML(popupHtml(batch.itemName, [
         batch.merchantId?.storeName,
         [batch.merchantId?.barangay, batch.merchantId?.municipality].filter(Boolean).join(', '),
         `${batch.remainingQty} left`,
@@ -123,9 +139,9 @@ export default function Map3D({ batches = [], partners = [], focusedPartner = nu
       if (!position) return;
       points.push(position);
       const focused = String(focusedPartner?._id) === String(partner._id);
-      const element = pinElement(partner.storeName || 'Verified food partner', { focused });
+      const element = pinElement(`${partner.storeName || 'Verified food partner'} (no food posted right now)`, { focused, quiet: true });
       element.addEventListener('click', () => map.flyTo({ center: position, zoom: 17, pitch: 62, essential: false }));
-      const popup = new Popup({ offset: 32 }).setHTML(popupHtml(partner.storeName || 'Verified food partner', [[partner.barangay, partner.municipality].filter(Boolean).join(', ')]));
+      const popup = new Popup({ offset: 40 }).setHTML(popupHtml(partner.storeName || 'Verified food partner', [[partner.barangay, partner.municipality].filter(Boolean).join(', ')]));
       markersRef.current.push(new Marker({ element, anchor: 'bottom' }).setLngLat(position).setPopup(popup).addTo(map));
     });
 
