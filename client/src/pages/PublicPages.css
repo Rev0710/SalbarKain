@@ -1,0 +1,106 @@
+/* How it works and About: built on the landing page's editorial system
+   (LandingPage.css: tokens, .lp-display, plates, figures, manifesto, pills).
+   Only the layouts these two pages add live here. */
+
+.pg-pill { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.pg .lp-underline { gap: 8px; text-decoration: none; }
+
+/* ---------- Hero: wide two-line title, then a plate beside the lede ---------- */
+.pg-hero { padding: clamp(40px, 6vw, 88px) 0 clamp(56px, 8vw, 104px); }
+.pg-hero .lp-kicker { animation: lp-rise 1s var(--lp-ease) both; }
+.pg-hero-title { margin-top: clamp(18px, 2.4vw, 30px); font-size: clamp(3.2rem, 9.4vw, 8.6rem); }
+.pg-hero-title .lp-line { animation: lp-rise 1s var(--lp-ease) both; }
+.pg-hero-title .lp-line:nth-child(2) { animation-delay: .12s; }
+.pg-hero-foot { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr); align-items: center; gap: clamp(28px, 6vw, 96px); margin-top: clamp(36px, 5vw, 64px); padding-top: clamp(28px, 4vw, 44px); border-top: 1px solid var(--lp-line); }
+.pg-hero-copy { max-width: 560px; }
+.pg-lede { color: var(--lp-ink); font-size: clamp(1.15rem, 1.8vw, 1.4rem); line-height: 1.5; }
+.pg-lede em { font-family: var(--lp-display); font-size: 1.15em; font-style: italic; }
+.pg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 30px; margin-top: clamp(24px, 3vw, 34px); }
+
+.pg-section-title { font-size: clamp(2.6rem, 6vw, 5.2rem); text-wrap: balance; }
+
+/* ---------- Steps: pinned heading on the left, steps scrolling on the right ---------- */
+.pg-steps { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(32px, 6vw, 96px); padding-block: clamp(56px, 9vw, 120px); border-top: 1px solid var(--lp-line); }
+.pg-steps-head { position: sticky; top: clamp(88px, 12vh, 120px); align-self: start; display: grid; gap: 18px; }
+.pg-steps-head .lp-small { max-width: 34ch; }
+.pg-step-list { display: grid; gap: clamp(20px, 3vw, 32px); }
+.pg-step { display: grid; grid-template-columns: clamp(120px, 14vw, 180px) minmax(0, 1fr); align-items: center; gap: clamp(20px, 3vw, 40px); padding: clamp(20px, 2.6vw, 30px); border: 1px solid var(--lp-line); border-radius: 28px; background: #fff; transition: transform .6s var(--lp-ease), box-shadow .6s var(--lp-ease); }
+/* .lp-motion's reveal rule is more specific, so match it for hover. */
+.pg-step:hover, .lp-motion .pg-step.is-in:hover { transform: translateY(-4px); box-shadow: 0 22px 50px rgb(17 26 21 / 8%); }
+.pg-step:nth-child(even) { grid-template-columns: minmax(0, 1fr) clamp(120px, 14vw, 180px); }
+.pg-step:nth-child(even) .pg-step-plate { order: 2; }
+.pg-step-num { display: block; color: var(--lp-coral); font-family: var(--lp-display); font-size: 1.5rem; line-height: 1; }
+.pg-step h3 { margin-top: 10px; color: #123524; font-family: var(--lp-display); font-size: clamp(1.9rem, 3vw, 2.6rem); font-weight: 400; line-height: 1; }
+.pg-step p { margin-top: 12px; color: var(--lp-muted); font-size: 1rem; line-height: 1.6; }
+
+/* ---------- Band heading + cards ---------- */
+.pg-band-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); align-items: end; gap: 20px 48px; }
+.pg-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 24px); margin-top: clamp(36px, 5vw, 64px); }
+.pg-card { position: relative; display: flex; flex-direction: column; padding: clamp(22px, 2.4vw, 30px); border-radius: 28px; background: var(--lp-paper); transition: transform .6s var(--lp-ease); }
+.pg-card:hover, .lp-motion .pg-card.is-in:hover { transform: translateY(-4px); }
+.pg-card-plate { width: 132px; margin: 0 0 22px auto; }
+.pg-card h3 { color: #123524; font-family: var(--lp-display); font-size: clamp(1.8rem, 2.6vw, 2.3rem); font-weight: 400; line-height: 1; }
+.pg-card p { margin-top: 12px; color: var(--lp-muted); font-size: .98rem; line-height: 1.6; }
+
+/* ---------- About: mission and vision split by a rule ---------- */
+.pg-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: clamp(56px, 9vw, 120px); border-top: 1px solid var(--lp-line); }
+.pg-split-item { position: relative; display: flex; flex-direction: column; padding-inline: clamp(0px, 4vw, 56px); }
+.pg-split-item:first-child { padding-left: 0; border-right: 1px solid var(--lp-line); }
+.pg-split-item:last-child { padding-right: 0; }
+.pg-split-label { color: var(--lp-coral); font-weight: 600; }
+.pg-statement { margin-top: 16px; color: #123524; font-family: var(--lp-display); font-size: clamp(2.4rem, 4.6vw, 4rem); font-weight: 400; line-height: 1; text-wrap: balance; }
+.pg-split-text { max-width: 40ch; margin-top: 18px; color: var(--lp-muted); }
+.pg-split-plate { width: clamp(140px, 16vw, 200px); margin-top: clamp(28px, 4vw, 48px); }
+.pg-split-item:last-child .pg-split-plate { align-self: flex-end; }
+
+/* ---------- About: four figures ---------- */
+.pg-figures-wrap { padding-block: clamp(40px, 6vw, 80px) clamp(64px, 9vw, 120px); border-top: 1px solid var(--lp-line); }
+.pg-figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pg-figures .lp-figure dt { font-size: clamp(2.8rem, 5vw, 4.6rem); }
+.pg-figure-unit { display: block; margin-bottom: 6px; color: var(--lp-ink); font-weight: 600; }
+
+/* ---------- About: closing forest band ---------- */
+.pg-model { overflow: hidden; background: #123524; color: #F4EAD6; }
+.pg-model-inner { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); align-items: center; gap: clamp(32px, 6vw, 96px); padding-block: clamp(64px, 10vw, 130px); }
+.pg-model-label { color: var(--lp-amber); font-weight: 600; }
+.pg-model-title { margin-top: 16px; color: #F4EAD6; font-size: clamp(2.8rem, 6.4vw, 5.6rem); text-wrap: balance; }
+.pg-model-text { max-width: 48ch; margin-top: 22px; color: rgb(244 234 214 / 78%); }
+.pg-model .pg-pill { margin-top: clamp(26px, 3.4vw, 38px); }
+.pg-pill-cream { border-color: #F4EAD6; background: #F4EAD6; color: #123524; }
+.pg-pill-cream:hover { border-color: var(--lp-amber); background: var(--lp-amber); color: var(--lp-ink); }
+.pg-model-plate { max-width: 380px; justify-self: end; }
+
+/* The page wrapper on the landing page sets bottom padding; the forest band should sit flush. */
+.pg:has(> .pg-model:last-child) { padding-bottom: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-step, .pg-card { transition: none; }
+}
+
+/* ---------- Smaller screens ---------- */
+@media (max-width: 900px) {
+  .pg-steps { grid-template-columns: minmax(0, 1fr); }
+  .pg-steps-head { position: static; }
+  .pg-band-head { grid-template-columns: minmax(0, 1fr); }
+  .pg-cards { grid-template-columns: minmax(0, 1fr); }
+  .pg-card { display: grid; grid-template-columns: minmax(0, 1fr) 110px; column-gap: 20px; }
+  .pg-card-plate { grid-column: 2; grid-row: 1 / span 2; width: 110px; margin: 0; }
+  .pg-card h3, .pg-card p { grid-column: 1; }
+  .pg-split { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  .pg-split-item, .pg-split-item:first-child, .pg-split-item:last-child { padding-inline: 0; border-right: 0; }
+  .pg-split-item:first-child { padding-bottom: 48px; border-bottom: 1px solid var(--lp-line); }
+  .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pg-model-inner { grid-template-columns: minmax(0, 1fr); }
+  .pg-model-plate { width: min(260px, 70%); justify-self: center; }
+}
+@media (max-width: 640px) {
+  .pg-hero-title .lp-line { white-space: normal; }
+  .pg-hero-foot { grid-template-columns: minmax(0, 1fr); }
+  .pg-hero-plate { width: min(220px, 64%); justify-self: center; }
+  .pg-actions .pg-pill { width: 100%; }
+  .pg-step, .pg-step:nth-child(even) { grid-template-columns: 96px minmax(0, 1fr); padding: 18px; border-radius: 22px; }
+  .pg-step:nth-child(even) .pg-step-plate { order: 0; }
+  .pg-card { grid-template-columns: minmax(0, 1fr) 84px; }
+  .pg-card-plate { width: 84px; }
+  .pg-figures { grid-template-columns: minmax(0, 1fr); }
+}

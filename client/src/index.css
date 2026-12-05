@@ -421,7 +421,10 @@ input[type="checkbox"] { accent-color:#15803D; }
 
 /* Fluid viewport and mobile-safe controls */
 html,body,#root { width:100%; max-width:100%; }
-html,body { overflow-x:hidden; }
+/* clip, not hidden: hidden turns body into a scroll container, which silently
+   disables position: sticky everywhere. Older browsers fall back to hidden. */
+html,body { overflow-x:clip; }
+@supports not (overflow:clip) { html,body { overflow-x:hidden; } }
 body { min-height:100dvh; }
 #root,.app-frame { min-width:0; }
 .app-frame { min-height:100dvh; overflow-x:clip; }

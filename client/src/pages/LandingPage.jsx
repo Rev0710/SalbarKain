@@ -4,6 +4,7 @@ import '@fontsource/instrument-serif/400-italic.css';
 import { api } from '../utils/api.js';
 import { useInstallPrompt } from '../utils/installPrompt.js';
 import { LogoMark } from '../components/Logo.jsx';
+import { Plate, InlinePlate, Arrow, useReveal, useScrubWords } from '../components/EditorialKit.jsx';
 import './LandingPage.css';
 
 const FIGURES = [
@@ -34,58 +35,6 @@ const PROMISES = [
   { kind: 'flag', swoosh: 'forest', title: 'Unsafe food comes down fast', detail: 'People who picked up a batch can report a problem. Repeated verified reports hide it right away.' },
 ];
 
-const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// Plate artwork lives in /public/plates (kept out of the offline precache).
-const PLATE_FILES = {
-  family: 'residents', city: 'iloilo-city', rescued: 'rescued-food', shelter: 'ngos-and-shelters',
-  kitchen: 'community-kitchens', store: 'partner-stores', pass: 'pickup-pass',
-  shield: 'verified-partners', scale: 'fair-share', flag: 'report-and-recall',
-};
-
-// A plate sits on a coloured crescent ("swoosh") that peeks out from one side.
-// at: bl / br / tl / tr picks the side; tb draws two arcs, above and below.
-// Each crescent rolls its own shape, tilt, size and pattern once, when the
-// plate mounts: the page differs per visit but never reshuffles mid-read.
-// Shapes and patterns are dealt from shuffled decks so neighbours don't repeat.
-const SWOOSH_SHAPES = ['circle', 'blob', 'blob-2', 'pebble', 'squircle', 'arch'];
-const SWOOSH_PATTERNS = ['dots', 'stripes', 'grid', 'waves', 'zigzag', 'rings'];
-const decks = {};
-function deal(name, items) {
-  if (!decks[name]?.length) decks[name] = [...items].sort(() => Math.random() - .5);
-  return decks[name].pop();
-}
-function rollSwoosh() {
-  return {
-    shape: deal('shape', SWOOSH_SHAPES),
-    pattern: deal('pattern', SWOOSH_PATTERNS),
-    style: { '--sr': `${Math.round(Math.random() * 50 - 25)}deg`, '--ss': (0.94 + Math.random() * 0.12).toFixed(3) },
-  };
-}
-
-function Swoosh({ extra = '' }) {
-  const [look] = useState(rollSwoosh);
-  return <span className={`lp-swoosh lp-shape-${look.shape} lp-pattern-${look.pattern} ${extra}`} style={look.style} />;
-}
-
-function Plate({ kind, className = '', eager = false, swoosh = 'amber', at = 'bl' }) {
-  return <div className={`lp-plate lp-swoosh-${swoosh} lp-at-${at} ${className}`} aria-hidden="true">
-    <Swoosh />
-    {at === 'tb' && <Swoosh extra="lp-swoosh-2" />}
-    <img className="lp-plate-img" src={`/plates/${PLATE_FILES[kind]}.png`} alt="" width="720" height="713" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable="false" />
-  </div>;
-}
-
-// Small plate set into a headline; uses the 200px cut of the artwork.
-// letter: the plate stands in for the letter O inside a word.
-function InlinePlate({ kind, letter = false }) {
-  return <span className={`lp-inline-plate ${letter ? 'lp-inline-o' : ''}`} aria-hidden="true"><img src={`/plates/${PLATE_FILES[kind]}-sm.png`} alt="" width="200" height="198" decoding="async" draggable="false" /></span>;
-}
-
-function Arrow() {
-  return <svg className="lp-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12L12 4M5 4h7v7" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>;
-}
-
 function InstallApp() {
   const { state, install } = useInstallPrompt();
   const [message, setMessage] = useState('');
@@ -96,44 +45,6 @@ function InstallApp() {
     {message && <p className="lp-small" role="status">{message}</p>}
   </div>;
   return <p className="lp-small">Open this page in Chrome, Edge or Safari on your phone and choose <strong>Add to Home Screen</strong>.</p>;
-}
-
-function useReveal(rootRef) {
-  const [motion, setMotion] = useState(false);
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root || reducedMotion() || !('IntersectionObserver' in window)) return undefined;
-    setMotion(true);
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('is-in'); observer.unobserve(entry.target); } });
-    }, { rootMargin: '0px 0px -10% 0px', threshold: 0.1 });
-    root.querySelectorAll('[data-reveal], .lp-plate').forEach(node => observer.observe(node));
-    return () => observer.disconnect();
-  }, [rootRef]);
-  return motion;
-}
-
-function useScrubWords(ref) {
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return undefined;
-    const words = [...element.querySelectorAll('[data-word]')];
-    if (reducedMotion()) { words.forEach(word => { word.style.opacity = '1'; }); return undefined; }
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const rect = element.getBoundingClientRect();
-      const viewport = window.innerHeight;
-      const progress = Math.min(1, Math.max(0, (viewport * 0.85 - rect.top) / (rect.height + viewport * 0.3)));
-      const lit = progress * words.length;
-      words.forEach((word, index) => { word.style.opacity = String(0.18 + 0.82 * Math.min(1, Math.max(0, lit - index))); });
-    };
-    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
-    update();
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    return () => { window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); if (frame) window.cancelAnimationFrame(frame); };
-  }, [ref]);
 }
 
 const MANIFESTO = 'We picture an Iloilo where the bread left on a shelf at eight in the evening becomes breakfast for a family by morning, and where every rescued pack is counted, so the whole city can see what it saved.';
@@ -161,7 +72,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
 
       <p className="lp-kicker"><LogoMark className="lp-kicker-mark" />A surplus-food rescue platform for Iloilo</p>
       <h1 id="lp-title" className="lp-display lp-hero-title">
-        <span className="lp-line"><span className="lp-sr">No good meal</span><span aria-hidden="true">No G<InlinePlate kind="family" letter />od meal</span></span>
+        <span className="lp-line"><span className="lp-sr">No good meal</span><span aria-hidden="true">No G<InlinePlate kind="donut" letter />od meal</span></span>
         <span className="lp-line">left behind</span>
       </h1>
 
@@ -174,7 +85,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
         </div>
         <button type="button" className="lp-orb" onClick={() => onRegister('user')}><span>Join the<br />rescue</span></button>
         <div className="lp-hero-side">
-          <Plate kind="city" swoosh="amber" at="br" className="lp-hero-plate-b" eager />
+          <Plate kind="pandesal" swoosh="forest" at="br" className="lp-hero-plate-b" eager />
           <p className="lp-small">Built for Iloilo City<br />and nearby towns</p>
         </div>
       </div>
@@ -186,7 +97,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
         <h2 id="lp-vision-title" className="lp-display lp-section-title">
           <span className="lp-line">Feed people,</span>
           <span className="lp-line">not the</span>
-          <span className="lp-line">landfill <InlinePlate kind="store" /></span>
+          <span className="lp-line">landfill <InlinePlate kind="ensaymada" /></span>
         </h2>
         <div className="lp-vision-foot">
           <img className="lp-thumb" src="/plates/ngos-and-shelters-sm.png" alt="" width="200" height="198" loading="lazy" decoding="async" />
@@ -230,7 +141,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
         </ul>
         <Plate kind="shelter" swoosh="tan" at="tr" className="lp-who-plate-b" />
         <p className="lp-who-note">Residents reserve food for less. Verified shelters receive donations for free. Stores recover income from food that would have been thrown out.</p>
-        <Plate kind="store" swoosh="forest" at="tl" className="lp-who-plate-c" />
+        <Plate kind="donut" swoosh="forest" at="tl" className="lp-who-plate-c" />
         <button type="button" className="lp-orb lp-orb-small" onClick={() => onRegister('merchant')}><span>Register<br />a store</span></button>
       </div>
     </section>
@@ -287,7 +198,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
 
     {/* ---------- Closing ---------- */}
     <section className="lp-frame lp-closing" aria-labelledby="lp-closing-title">
-      <h2 id="lp-closing-title" className="lp-display lp-closing-title">Let’s rescue it <InlinePlate kind="pass" /> together</h2>
+      <h2 id="lp-closing-title" className="lp-display lp-closing-title">Let’s rescue it <InlinePlate kind="pandesal" /> together</h2>
       <p className="lp-closing-lede">Create a free account to see what’s left near you tonight, or register your store or organization to start rescuing food with us.</p>
       <div className="lp-pills">
         <button type="button" className="lp-pill lp-pill-outline" onClick={() => onRegister('merchant')}>Register your store</button>

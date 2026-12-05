@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Client: http://localhost:5173 · API health: http://localhost:5000/api/health.
+Client: http://localhost:5173 · API health: http://localhost:5050/api/health.
 
 Never commit `.env` files. Create an Atlas Shared M0 cluster and database user. Allow your current IP for local work, copy the driver URI into `MONGODB_URI`, replace placeholders, and URL-encode reserved password characters. Atlas replica-set transactions keep inventory and claims consistent. In Cloudinary's free dashboard, copy cloud name, API key, and API secret into the matching server variables. Keep the secret server-side.
 

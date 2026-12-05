@@ -23,7 +23,7 @@ const notFound = require('./middleware/notFound');
 const { startExpiryWorker } = require('./utils/expiryWorker');
 
 const app = express();
-const port = Number(process.env.PORT) || 5000;
+const port = Number(process.env.PORT) || 5050;
 const allowedOrigins = new Set(
   (process.env.CLIENT_ORIGINS || 'http://localhost:5173')
     .split(',')
