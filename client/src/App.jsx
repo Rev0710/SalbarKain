@@ -14,6 +14,8 @@ import ConfirmModal from './components/ConfirmModal.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
 import AboutPage from './pages/AboutPage.jsx';
 import LandingPage from './pages/LandingPage.jsx';
+import Logo from './components/Logo.jsx';
+import './components/SiteHeader.css';
 import { serverNow } from './utils/serverClock.js';
 import { safeImageUrl } from './utils/safeImageUrl.js';
 
@@ -214,9 +216,9 @@ function AppShell() {
   const activeNavPassLabel = showNgoPasses && !showActivePass ? `Active QR Pass (${ngoPasses.length}) · ${activeNavPass?.qrToken}` : `Active QR Pass · ${activeNavPass?.qrToken}`;
   const openSavedPass = () => { if (activeNavPass) setPickupPass(activeNavPass); };
   return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}`}>
-    <header className="site-header">
+    <header className="site-header site-header-editorial">
       <div className="nav-inner">
-        <Link className="brand" to="/">SalbarKain<span>.</span></Link>
+        <Link className="brand" to="/" aria-label="SalbarKain home"><Logo title="SalbarKain" /></Link>
         <nav className="header-nav" aria-label="Main navigation">
           <Link className={view === 'market' ? 'nav-link is-current' : 'nav-link'} to="/">{session ? 'Explore' : 'Home'}</Link>
           <Link className={view === 'how' ? 'nav-link is-current' : 'nav-link'} to="/how-it-works">How it works</Link>
@@ -244,7 +246,8 @@ function AppShell() {
           <MealsSavedCounter className={showActivePass ? 'mobile-impact-hidden-when-pass' : ''} />
           {activeNavPass && <button type="button" className="active-pass-nav active-pass-nav-mobile" onClick={openSavedPass} aria-label={`${activeNavPassLabel}. Reopen pickup pass`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span className="active-pass-label-long">{activeNavPassLabel}</span><span className="active-pass-label-short">Active QR · {activeNavPass.qrToken}</span></button>}
           <button type="button" className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} onClick={() => setMobileMenuOpen(open => !open)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={mobileMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M4 6h16M4 12h16M4 18h16'} /></svg>
+            <span className="mobile-menu-label" aria-hidden="true">{mobileMenuOpen ? 'Close' : 'Menu'}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={mobileMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M3 9h18M9 15h12'} /></svg>
           </button>
           {mobileMenuOpen && <nav className="mobile-menu" id="mobile-navigation" aria-label="Mobile navigation">
             <Link to="/" onClick={() => setMobileMenuOpen(false)}>{session ? 'Explore' : 'Home'}</Link>

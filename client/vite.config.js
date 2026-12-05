@@ -34,7 +34,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         // The 3D map (MapLibre, ~1 MB) downloads only when someone opens it.
-        globIgnores: ['**/Map3D-*.js', '**/Map3D-*.css'],
+        // Landing-page plate artwork (~4 MB) loads on demand instead.
+        globIgnores: ['**/Map3D-*.js', '**/Map3D-*.css', 'plates/**'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {

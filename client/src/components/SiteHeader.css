@@ -1,0 +1,75 @@
+/* Editorial site header: links left, logo centred, actions right (modelled on
+   the "ifood" sample). Every selector carries two classes so it wins over the
+   older single-class header rules in index.css, including their media queries. */
+.site-header.site-header-editorial {
+  --sh-ink: #111A15;
+  --sh-muted: #55605A;
+  --sh-paper: #FAF8F3;
+  --sh-line: rgb(17 26 21 / 10%);
+  --sh-coral: #E4573D;
+  --logo-ink: #123528;
+  --logo-hole: var(--sh-paper);
+  height: auto;
+  min-height: 76px;
+  padding: 0;
+  border-bottom: 1px solid var(--sh-line);
+  background: var(--sh-paper);
+}
+.site-header.site-header-editorial .nav-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  max-width: 1340px;
+  height: 76px;
+  margin: 0 auto;
+  padding: 0 max(clamp(16px, 4.5vw, 56px), env(safe-area-inset-left));
+}
+.site-header.site-header-editorial .brand { grid-column: 2; grid-row: 1; display: block; line-height: 0; border-radius: 6px; }
+.site-header.site-header-editorial .brand:focus-visible { outline: 3px solid #F2A83B; outline-offset: 6px; }
+.site-header-editorial .sk-logo { display: block; width: auto; height: 30px; }
+
+/* Left: page links, small and quiet, with a coral underline that grows in. */
+.site-header.site-header-editorial .header-nav { grid-column: 1; grid-row: 1; justify-self: start; margin: 0; gap: clamp(20px, 2.6vw, 40px); }
+.site-header.site-header-editorial .nav-link { position: relative; min-height: 44px; padding: 0; color: var(--sh-ink); font-size: 14px; font-weight: 500; text-decoration: none; }
+.site-header.site-header-editorial .nav-link::after { content: ''; position: absolute; left: 0; right: 0; bottom: 10px; height: 1px; background: var(--sh-coral); transform: scaleX(0); transform-origin: left; transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
+.site-header.site-header-editorial .nav-link:hover, .site-header.site-header-editorial .nav-link.is-current { color: var(--sh-ink); }
+.site-header.site-header-editorial .nav-link:hover::after, .site-header.site-header-editorial .nav-link.is-current::after { transform: scaleX(1); }
+
+/* Right: rescue counter, account links and a black pill. */
+.site-header.site-header-editorial .header-actions { grid-column: 3; grid-row: 1; justify-self: end; gap: clamp(12px, 1.6vw, 22px); }
+.site-header.site-header-editorial .text-button { color: var(--sh-ink); font-size: 14px; font-weight: 500; }
+.site-header.site-header-editorial .text-button:hover { color: var(--sh-coral); }
+.site-header.site-header-editorial .primary-button.compact { min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--sh-ink); color: #fff; font-size: 14px; font-weight: 600; }
+.site-header.site-header-editorial .primary-button.compact:hover { background: #123528; }
+.site-header.site-header-editorial .impact-counter { border-color: var(--sh-line); background: transparent; color: #123528; }
+
+@media (min-width: 768px) {
+  .site-header.site-header-editorial .header-nav { display: flex; }
+  .site-header.site-header-editorial .header-actions { display: flex; }
+  .site-header.site-header-editorial .mobile-count { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1100px) {
+  .site-header.site-header-editorial .header-actions > .impact-counter { display: none; }
+  .site-header-editorial .sk-logo { height: 26px; }
+}
+
+/* Phones: logo left, "Menu" toggle right. */
+@media (max-width: 767px) {
+  .site-header.site-header-editorial { min-height: 64px; padding: env(safe-area-inset-top) 0 0; }
+  .site-header.site-header-editorial .nav-inner { grid-template-columns: auto minmax(0, 1fr); height: 64px; gap: 10px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+  .site-header.site-header-editorial .brand { grid-column: 1; }
+  .site-header-editorial .sk-logo { height: 24px; }
+  .site-header.site-header-editorial .header-nav, .site-header.site-header-editorial .header-actions { display: none; }
+  .site-header.site-header-editorial .mobile-count { grid-column: 2; grid-row: 1; display: flex; justify-content: flex-end; margin: 0; }
+  .site-header.site-header-editorial .mobile-menu-toggle { display: inline-flex; flex: none; align-items: center; gap: 8px; width: auto; height: 44px; padding: 0 2px 0 6px; border: 0; border-radius: 8px; background: transparent; color: var(--sh-ink); }
+  .site-header.site-header-editorial .mobile-menu-label { font-size: 14px; font-weight: 500; }
+  .site-header.site-header-editorial .mobile-menu-toggle svg { width: 24px; height: 24px; stroke-width: 1.6; }
+  .site-header.site-header-editorial .mobile-menu { border-color: var(--sh-line); border-radius: 16px; background: var(--sh-paper); box-shadow: 0 24px 48px -24px rgb(17 26 21 / 35%); }
+  .site-header.site-header-editorial .mobile-menu a, .site-header.site-header-editorial .mobile-menu button { border-radius: 10px; background: transparent; color: var(--sh-ink); }
+  .site-header.site-header-editorial .mobile-menu .primary-button { background: var(--sh-ink); color: #fff; }
+}
+@media (max-width: 359px) {
+  .site-header-editorial .sk-logo { height: 20px; }
+  .site-header.site-header-editorial .mobile-menu-label { display: none; }
+}
