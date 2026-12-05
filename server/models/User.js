@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const { PAYMENT_PROVIDERS } = require('../utils/payment');
+
 const { Schema } = mongoose;
 
 const pointSchema = new Schema({
@@ -7,6 +9,16 @@ const pointSchema = new Schema({
     type: [Number], required: true,
     validate: { validator(v) { return v.length === 2 && Number.isFinite(v[0]) && v[0] >= -180 && v[0] <= 180 && Number.isFinite(v[1]) && v[1] >= -90 && v[1] <= 90; }, message: 'Coordinates must be [longitude, latitude] within valid bounds.' },
   },
+}, { _id: false });
+
+// How a store accepts payment (see utils/payment.js).
+const paymentSettingsSchema = new Schema({
+  payAtStore: { type: Boolean, default: true },
+  payOnline: { type: Boolean, default: false },
+  provider: { type: String, enum: PAYMENT_PROVIDERS, default: 'GCash' },
+  accountName: { type: String, trim: true, maxlength: 80, default: '' },
+  accountNumber: { type: String, trim: true, maxlength: 40, default: '' },
+  qrUrl: { type: String, trim: true, default: '' },
 }, { _id: false });
 
 const userSchema = new Schema({
@@ -51,12 +63,18 @@ const userSchema = new Schema({
   storefrontPhotoUrl: { type: String, trim: true },
   // Resident profile photo (Cloudinary/ImgBB URL, or a small data URL fallback).
   avatarUrl: { type: String, trim: true, default: '' },
+  // Google account id (the ID token's "sub") for residents who use Sign in with Google.
+  googleId: { type: String, trim: true, index: { unique: true, sparse: true } },
   storefrontPhotoPublicId: { type: String, trim: true, select: false },
   contactNumber: { type: String, trim: true, maxlength: 24, default: '' },
   defaultClosingTime: { type: String, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/, default: '20:30' },
   // Empty until the store sets it; used for the public "Open now / Closed" label.
   defaultOpeningTime: { type: String, match: /^$|^(?:[01]\d|2[0-3]):[0-5]\d$/, default: '' },
   pickupInstructions: { type: String, trim: true, maxlength: 240, default: '' },
+  // Stores only: pay at the counter and/or online to the store's own QR.
+  paymentSettings: { type: paymentSettingsSchema, default: undefined },
+  // NGOs: a short line about who they serve, shown to stores that donate.
+  about: { type: String, trim: true, maxlength: 300, default: '' },
   defaultAllergens: { type: [{ type: String, enum: ['None / Allergen-Free', 'Shrimp / Seafood', 'Peanuts / Tree Nuts', 'Dairy', 'Eggs', 'Gluten / Wheat', 'Pork (Non-Halal)'] }], default: ['None / Allergen-Free'] },
   verificationReviewedAt: { type: Date },
   verificationNote: { type: String, trim: true, maxlength: 300, select: false },

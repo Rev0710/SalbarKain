@@ -2,7 +2,7 @@ const express = require('express');
 const asyncHandler = require('../middleware/asyncHandler');
 const { imageUpload } = require('../middleware/upload');
 const { authenticate, authorizeRoles, optionalAuth, requireVerified } = require('../middleware/auth');
-const { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation } = require('../controllers/batchController');
+const { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation, removeBatch } = require('../controllers/batchController');
 const { rateLimit } = require('express-rate-limit');
 
 const router = express.Router();
@@ -12,6 +12,7 @@ router.get('/partners', asyncHandler(listVerifiedPartners));
 router.get('/', optionalAuth, asyncHandler(listBatches));
 router.post('/', authenticate, authorizeRoles('merchant'), requireVerified, imageUpload.single('photo'), asyncHandler(createBatch));
 router.post('/:id/donate', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(donateBatch));
+router.delete('/:id', authenticate, authorizeRoles('merchant'), asyncHandler(removeBatch));
 router.post('/:id/decline-donation', authenticate, authorizeRoles('ngo'), requireVerified, asyncHandler(declineDonation));
 router.patch('/:id/report', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false }), imageUpload.single('photoProof'), asyncHandler(reportBatch));
 

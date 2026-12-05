@@ -37,6 +37,7 @@ const schema = new Schema({
   reservedForNgoId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   reservedUntil: { type: Date, default: null },
   donatedAt: { type: Date, default: null },
+  withdrawnAt: { type: Date, default: null },
   status: { type: String, enum: ['active', 'sold_out', 'expired', 'withdrawn', 'flagged'], default: 'active', required: true, index: true },
   reportCount: { type: Number, default: 0, min: 0 },
   spoilageReportCount: { type: Number, default: 0, min: 0 },

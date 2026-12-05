@@ -33,9 +33,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        // The 3D map (MapLibre, ~1 MB) downloads only when someone opens it.
         // Landing-page plate artwork (~4 MB) loads on demand instead.
-        globIgnores: ['**/Map3D-*.js', '**/Map3D-*.css', 'plates/**'],
+        globIgnores: ['plates/**'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
@@ -47,16 +46,6 @@ export default defineConfig({
             urlPattern: /^https:\/\/(?:[a-z0-9-]+\.)?tile\.openstreetmap\.org\//,
             handler: 'CacheFirst',
             options: { cacheName: 'salbarkain-map-tiles-v3', expiration: { maxEntries: 500, maxAgeSeconds: 7 * 24 * 60 * 60 } },
-          },
-          {
-            urlPattern: /\/assets\/Map3D-.*\.(?:js|css)$/,
-            handler: 'CacheFirst',
-            options: { cacheName: 'salbarkain-3d-map-code', expiration: { maxEntries: 4, maxAgeSeconds: 30 * 24 * 60 * 60 } },
-          },
-          {
-            urlPattern: /^https:\/\/tiles\.openfreemap\.org\//,
-            handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'salbarkain-3d-tiles', expiration: { maxEntries: 400, maxAgeSeconds: 7 * 24 * 60 * 60 } },
           },
         ],
       },

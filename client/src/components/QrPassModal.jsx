@@ -3,6 +3,9 @@ import { QRCodeSVG } from 'qrcode.react';
 import { formatTimeLeft } from '../utils/time.js';
 import { api } from '../utils/api.js';
 import { getDeviceToken } from '../utils/identity.js';
+import { safeImageUrl } from '../utils/safeImageUrl.js';
+import { useNavigate } from 'react-router-dom';
+import { chatLink } from '../utils/inbox.js';
 
 const ACTIVE_PASS_KEY = 'salbarkain_active_claim';
 const LEGACY_PASS_KEY = 'salbarkain:pickupPass';
@@ -12,9 +15,135 @@ function rankFor(rescues) {
   return rescues >= 50 ? 'Master Salbar Champion' : rescues >= 10 ? 'Eco-Warrior' : rescues >= 1 ? 'Rookie Food Saver' : 'New Food Saver';
 }
 
-export default function QrPassModal({ pass, onClose, onStatusChange }) {
+// Step 1 for online payment: the store's own QR and account, and the amount.
+// 11-digit PH numbers read better in groups: 0962 705 0824.
+function groupNumber(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  return /^09\d{9}$/.test(digits) ? `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}` : String(value || '');
+}
+
+function OnlinePayment({ payment, amount, storeName }) {
+  const qr = safeImageUrl(payment.qrUrl);
+  const [copied, setCopied] = useState(false);
+  const total = `₱${amount.toFixed(2)}`;
+  async function copyNumber() {
+    try { await navigator.clipboard.writeText(String(payment.accountNumber).replace(/\s/g, '')); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { setCopied(false); }
+  }
+  return <section className="pay-card" aria-labelledby="pass-payment-title">
+    <header className="pay-card-head">
+      <span className="pay-step" aria-hidden="true">1</span>
+      <div className="pay-card-heading"><p className="pay-card-kicker">Step 1 of 2</p><h3 id="pass-payment-title">Pay {storeName}</h3></div>
+      <p className="pay-amount"><span>Amount</span><strong>{total}</strong></p>
+    </header>
+    <div className="pay-card-body">
+      {qr && <a className="pay-qr" href={qr} target="_blank" rel="noreferrer" aria-label={`Open ${storeName}'s ${payment.provider} QR code full size`}>
+        <img src={qr} alt={`${storeName} ${payment.provider} payment QR code`} />
+        <span>Tap to enlarge</span>
+      </a>}
+      <dl className="pay-details">
+        <div><dt>Pay with</dt><dd>{payment.provider}</dd></div>
+        <div><dt>Account name</dt><dd>{payment.accountName}</dd></div>
+        {payment.accountNumber && <div><dt>Number</dt><dd className="pay-number"><span>{groupNumber(payment.accountNumber)}</span><button type="button" className="pay-copy" onClick={copyNumber} aria-live="polite">{copied ? 'Copied' : 'Copy'}</button></dd></div>}
+      </dl>
+    </div>
+    <ol className="pay-howto">
+      <li><span>Open {payment.provider} and scan the QR, or tap it to save the image.</span></li>
+      <li><span>Send exactly <strong>{total}</strong> to {payment.accountName}.</span></li>
+      <li><span>Screenshot the receipt for step 2.</span></li>
+    </ol>
+    <p className="pay-refund" role="note"><strong>No refunds through SalbarKain.</strong> Cancelling or missing the pickup after paying won’t refund you. Any refund is up to the store.</p>
+  </section>;
+}
+
+const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// Shrink a receipt screenshot before upload so it goes through on slow mobile data.
+async function shrinkReceipt(file) {
+  try {
+    const { default: imageCompression } = await import('browser-image-compression');
+    const smaller = await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1600, useWebWorker: true });
+    return new File([smaller], file.name.replace(/\.[^.]+$/, '') + (smaller.type === 'image/png' ? '.png' : smaller.type === 'image/webp' ? '.webp' : '.jpg'), { type: smaller.type || file.type });
+  } catch { return file; }
+}
+
+// Step 2: upload the receipt. That unlocks the pickup QR and code.
+function PaymentProofForm({ qrToken, canPayAtStore, onSettled }) {
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState('');
+  const [reference, setReference] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!file) { setPreview(''); return undefined; }
+    const url = URL.createObjectURL(file); setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  function choose(event) {
+    const chosen = event.target.files?.[0];
+    event.target.value = '';
+    if (!chosen) return;
+    if (!PROOF_TYPES.includes(chosen.type)) { setError('Choose a screenshot or photo (JPG, PNG or WebP) of your payment receipt.'); return; }
+    if (chosen.size > 15 * 1024 * 1024) { setError('That image is too large. Take a screenshot of the receipt instead.'); return; }
+    setError(''); setFile(chosen);
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (!file) { setError('Attach a screenshot of your payment receipt first.'); return; }
+    setBusy('upload'); setError('');
+    try {
+      const body = new FormData();
+      body.append('deviceToken', getDeviceToken());
+      body.append('reference', reference.trim());
+      body.append('proof', await shrinkReceipt(file));
+      const { data } = await api.post(`/claims/${encodeURIComponent(qrToken)}/payment-proof`, body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 });
+      onSettled(data.data);
+    } catch (err) {
+      setError(err.response?.data?.message || (navigator.onLine ? 'The receipt could not be uploaded. Try again.' : 'You are offline. Reconnect, then upload the receipt.'));
+      if (['PAYMENT_WINDOW_ENDED', 'CLAIM_NOT_PENDING'].includes(err.response?.data?.code)) onSettled({ status: 'expired' });
+    } finally { setBusy(''); }
+  }
+  async function payAtStore() {
+    setBusy('store'); setError('');
+    try {
+      const { data } = await api.patch(`/claims/${encodeURIComponent(qrToken)}/pay-at-store`, { deviceToken: getDeviceToken() });
+      onSettled(data.data);
+    } catch (err) { setError(err.response?.data?.message || 'Could not switch to paying at the store. Try again.'); }
+    finally { setBusy(''); }
+  }
+
+  return <form className="pass-proof" onSubmit={submit} aria-labelledby="pass-proof-title">
+    <header className="pay-card-head">
+      <span className="pay-step" aria-hidden="true">2</span>
+      <div className="pay-card-heading"><p className="pay-card-kicker">Step 2 of 2</p><h3 id="pass-proof-title">Upload your receipt</h3></div>
+    </header>
+    <p className="pass-proof-intro">Your pickup QR and code appear as soon as the receipt is uploaded.</p>
+    <label className={`pass-proof-drop${preview ? ' has-file' : ''}`}>
+      {preview ? <img src={preview} alt="Your payment receipt" /> : <span>Choose receipt screenshot</span>}
+      <input className="sr-only" type="file" accept={PROOF_TYPES.join(',')} onChange={choose} disabled={Boolean(busy)} />
+    </label>
+    {preview && <p className="pass-proof-hint">Tap the image to choose a different one.</p>}
+    <label className="pass-proof-reference"><span className="pass-proof-label">Reference number <em>Optional</em></span><input className="field-input" type="text" inputMode="numeric" maxLength="40" value={reference} onChange={event => setReference(event.target.value.replace(/[^A-Za-z0-9 -]/g, ''))} placeholder="e.g. 1029 384 756" /></label>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <button type="submit" className="primary-button w-full" disabled={Boolean(busy) || !file}>{busy === 'upload' ? 'Uploading receipt…' : 'Upload receipt & get pickup code'}</button>
+    {canPayAtStore && <button type="button" className="secondary-button w-full" disabled={Boolean(busy)} onClick={payAtStore}>{busy === 'store' ? 'Switching…' : 'Pay at the store instead'}</button>}
+  </form>;
+}
+
+export default function QrPassModal({ pass, onClose, onStatusChange, onPassChange, canMessage = false }) {
+  const navigate = useNavigate();
+  // Online payment progress: 'awaiting_proof' hides the pickup QR and code until
+  // the receipt is uploaded; the deadline is the payment window until then.
+  const [payment, setPayment] = useState(() => ({ method: pass.paymentMethod || 'store', status: pass.paymentStatus || 'not_required', deadline: pass.pickupDeadline, reference: pass.paymentReference || '', note: pass.paymentReviewNote || '' }));
   const [time, setTime] = useState(() => formatTimeLeft(pass.pickupDeadline));
   const [claimStatus, setClaimStatus] = useState(pass.status || 'pending');
+  // The pickup QR stays hidden while a receipt is needed: before the first one,
+  // or after the store marked the payment "not received".
+  const paymentRejected = payment.status === 'proof_rejected';
+  const awaitingProof = payment.status === 'awaiting_proof' || paymentRejected;
+  const paidOnline = ['proof_submitted', 'payment_confirmed', 'proof_rejected'].includes(payment.status);
+  const paymentRef = useRef(payment);
+  paymentRef.current = payment;
   const [impact, setImpact] = useState(() => { try { return JSON.parse(localStorage.getItem('salbarkain:myImpact') || 'null'); } catch { return null; } });
   const [celebrationRank, setCelebrationRank] = useState('Rookie Food Saver');
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -50,9 +179,10 @@ export default function QrPassModal({ pass, onClose, onStatusChange }) {
 
   useEffect(() => {
     if (claimStatus !== 'pending') return undefined;
-    const timer = window.setInterval(() => setTime(formatTimeLeft(pass.pickupDeadline)), 1000);
+    setTime(formatTimeLeft(payment.deadline));
+    const timer = window.setInterval(() => setTime(formatTimeLeft(payment.deadline)), 1000);
     return () => window.clearInterval(timer);
-  }, [claimStatus, pass.pickupDeadline]);
+  }, [claimStatus, payment.deadline]);
 
   useEffect(() => {
     if (claimStatus !== 'pending' || !pass.qrToken) return undefined;
@@ -62,6 +192,9 @@ export default function QrPassModal({ pass, onClose, onStatusChange }) {
         const { data } = await api.get(`/claims/${encodeURIComponent(pass.qrToken)}/status`);
         const status = data?.data?.status;
         if (alive && typeof status === 'string' && status !== claimStatus) setClaimStatus(status);
+        // Keep the payment step in sync (e.g. proof sent from another tab, or the window ran out).
+        const paymentStatus = data?.data?.paymentStatus;
+        if (alive && paymentStatus && status === 'pending') updatePayment({ status: paymentStatus, note: data.data.paymentReviewNote || '', ...(data.data.pickupDeadline ? { deadline: data.data.pickupDeadline } : {}) });
       } catch { /* Keep the pass visible if the network is temporarily unavailable. */ }
     }
     void pollStatus();
@@ -121,11 +254,31 @@ export default function QrPassModal({ pass, onClose, onStatusChange }) {
     } catch { setCopiedCode(false); }
   }
 
+  function updatePayment(changes) {
+    const current = paymentRef.current;
+    const next = { ...current, ...changes };
+    if (next.status === current.status && next.deadline === current.deadline && next.method === current.method && next.reference === current.reference && next.note === current.note) return;
+    paymentRef.current = next;
+    setPayment(next);
+    // Save on the device so the pass reopens at the right step, even offline.
+    const saved = { ...pass, paymentMethod: next.method, paymentStatus: next.status, pickupDeadline: next.deadline, paymentReference: next.reference, paymentReviewNote: next.note };
+    try {
+      const stored = JSON.parse(localStorage.getItem(ACTIVE_PASS_KEY) || 'null');
+      if (stored?.qrToken === pass.qrToken) localStorage.setItem(ACTIVE_PASS_KEY, JSON.stringify({ ...stored, ...saved }));
+    } catch { /* the in-memory pass still works */ }
+    onPassChange?.(saved);
+  }
+  function paymentSettled(result) {
+    if (result?.status && result.status !== 'pending') { setClaimStatus(result.status); return; }
+    updatePayment({ method: result.paymentMethod || payment.method, status: result.paymentStatus || 'proof_submitted', deadline: result.pickupDeadline || payment.deadline, reference: result.paymentReference ?? payment.reference, note: '' });
+  }
+
   async function cancelReservation() {
     setCancelBusy(true);
     setCancelError('');
     try {
-      await api.patch(`/claims/${encodeURIComponent(pass.qrToken)}/cancel`, { deviceToken: getDeviceToken() });
+      // After paying online the buyer confirmed the no-refund warning in the dialog.
+      await api.patch(`/claims/${encodeURIComponent(pass.qrToken)}/cancel`, { deviceToken: getDeviceToken(), ...(paidOnline ? { acknowledgeNoRefund: true } : {}) });
       localStorage.removeItem(ACTIVE_PASS_KEY);
       localStorage.removeItem(LEGACY_PASS_KEY);
       onClose({ cancelled: true, status: 'cancelled' });
@@ -177,23 +330,39 @@ export default function QrPassModal({ pass, onClose, onStatusChange }) {
         {!isCompleted && <button type="button" className="primary-button mt-5 w-full" onClick={() => onClose({ status: claimStatus })}>Done</button>}
       </> : <>
         <button className="close-button" onClick={() => onClose()} aria-label="Close">×</button>
-        <p className="eyebrow">Your digital pickup pass</p>
-        <h2 id="pass-title" className="mt-2 text-2xl font-semibold">Show this QR at pickup</h2>
-        <p className={`pass-countdown ${time === '00:00' ? 'expired' : ''}`} role="timer" aria-label="Time remaining">{time}</p>
+        <p className="eyebrow">{paymentRejected ? 'Payment not found by the store' : awaitingProof ? 'Pay online to confirm your reservation' : 'Your digital pickup pass'}</p>
+        <h2 id="pass-title" className="mt-2 text-2xl font-semibold">{paymentRejected ? 'Send a new receipt or pay at the store' : awaitingProof ? 'Pay first, then get your pickup code' : 'Show this QR at pickup'}</h2>
+        {awaitingProof && <p className="pass-countdown-label">{paymentRejected ? 'Time left to pick up' : 'Time left to pay and upload your receipt'}</p>}
+        <p className={`pass-countdown ${time === '00:00' ? 'expired' : ''}`} role="timer" aria-label={awaitingProof ? 'Time left to pay' : 'Time remaining'}>{time}</p>
+        {awaitingProof ? <>
+          {paymentRejected && <div className="pass-rejected" role="alert"><p><strong>{storeName} could not find your payment.</strong></p>{payment.note && <p>Store’s note: “{payment.note}”</p>}<p>Check that you paid the right account and amount, then upload the correct receipt, or pay at the store when you pick up.</p></div>}
+          {pass.payment && <OnlinePayment payment={pass.payment} amount={totalPrice} storeName={storeName} />}
+          <PaymentProofForm qrToken={pass.qrToken} canPayAtStore={pass.canPayAtStore !== false} onSettled={paymentSettled} />
+          {!paymentRejected && <p className="pass-proof-footnote">If no receipt arrives before the timer ends, the reservation is released so others can buy the food.</p>}
+        </> : <>
         <div className="pass-qr"><QRCodeSVG value={displayToken} size={190} level="M" includeMargin /></div>
         <div className="pickup-code-block"><span>Pickup code</span><div><code>{displayToken}</code><button type="button" className="secondary-button compact" onClick={copyPickupCode}>{copiedCode ? 'Copied' : 'Copy code'}</button></div></div>
         <p className="text-sm font-semibold">{itemName} · {storeName}</p>
         {(pass.storeAddress || batch.merchantId?.address) && <p className="mt-1 text-xs text-muted">{pass.storeAddress || batch.merchantId.address}</p>}
         {(pass.storeContactNumber || batch.merchantId?.contactNumber) && <p className="mt-1 text-xs text-muted">Store contact: <a href={`tel:${pass.storeContactNumber || batch.merchantId.contactNumber}`}>{pass.storeContactNumber || batch.merchantId.contactNumber}</a></p>}
         {(pass.pickupInstructions || batch.merchantId?.pickupInstructions) && <p className="pickup-instructions-note">Pickup instructions: {pass.pickupInstructions || batch.merchantId.pickupInstructions}</p>}
-        <p className="mt-1 text-xs text-muted">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} by cash or GCash at the store counter. ` : 'Free pickup. '}Pickup before the timer ends.</p>
+        </>}
+        {!awaitingProof && (payment.method === 'online' && payment.status === 'proof_submitted'
+          ? <p className="pass-paid-note" role="status"><span aria-hidden="true">✓</span> Payment receipt sent{payment.reference ? ` · Ref ${payment.reference}` : ''}. The store is checking it; you can pick up before the timer ends.</p>
+          : !awaitingProof && payment.status === 'payment_confirmed'
+          ? <p className="pass-paid-note is-confirmed" role="status"><span aria-hidden="true">✓</span> {storeName} confirmed your payment{payment.reference ? ` · Ref ${payment.reference}` : ''}. Show this QR at pickup.</p>
+          : <p className="mt-1 text-xs text-muted">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} at the store counter when you pick up. ` : 'Free pickup. '}Pickup before the timer ends.</p>)}
+        {!awaitingProof && paidOnline && <p className="no-refund-inline is-compact"><strong>Paid online, no refunds through SalbarKain.</strong> Pick up before the timer ends; a missed pickup is not refunded.</p>}
         {impact && <div className="pass-impact"><strong>{impact.tier || 'New Food Saver'}</strong><span>{Number(impact.rescues || 0)} completed rescues · ₱{Number(impact.moneySaved || 0).toFixed(2)} saved · {Number(impact.co2eKg || 0).toFixed(2)} kg CO₂e diverted</span></div>}
         <p className="offline-pass-note">Saved on this device and available offline.</p>
         <a className="primary-button mt-5 w-full" href={directions} target="_blank" rel="noreferrer">Open walking directions</a>
+        {canMessage && pass.id && <button type="button" className="secondary-button pass-message-button mt-2 w-full" onClick={() => { onClose?.(); navigate(chatLink(pass.id)); }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5h13v9h-8l-4 3v-3h-1Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>Message {storeName}</button>}
         {cancelError && <p className="form-error mt-3" role="alert">{cancelError}</p>}
-        {confirmCancel ? <div className="cancel-pass-confirm" role="group" aria-label="Confirm pickup cancellation"><p>Cancel this reservation? The portions will return to the marketplace and this QR pass will stop working.</p><div><button type="button" className="secondary-button" disabled={cancelBusy} onClick={() => setConfirmCancel(false)}>Keep pass</button><button type="button" className="cancel-pass-button" disabled={cancelBusy} onClick={cancelReservation}>{cancelBusy ? 'Cancelling…' : 'Yes, cancel reservation'}</button></div></div> : <button type="button" className="cancel-pass-button mt-3 w-full" disabled={time === '00:00' || cancelBusy} onClick={() => setConfirmCancel(true)}>Cancel pickup reservation</button>}
+        {confirmCancel ? <div className={`cancel-pass-confirm${paidOnline ? ' is-paid' : ''}`} role="group" aria-label="Confirm pickup cancellation">{paidOnline
+          ? <><p className="no-refund-warning"><strong>You already paid online. Cancelling will NOT refund your payment through SalbarKain.</strong></p><p>The food goes back on sale and this pass stops working. If you want a refund, you must ask {storeName} directly{(pass.storeContactNumber || batch.merchantId?.contactNumber) ? ` (${pass.storeContactNumber || batch.merchantId?.contactNumber})` : ''}; it is up to the store.</p></>
+          : <p>Cancel this reservation? The portions will return to the marketplace and this QR pass will stop working.</p>}<div><button type="button" className="secondary-button" disabled={cancelBusy} onClick={() => setConfirmCancel(false)}>Keep pass</button><button type="button" className="cancel-pass-button" disabled={cancelBusy} onClick={cancelReservation}>{cancelBusy ? 'Cancelling…' : paidOnline ? 'Cancel without refund' : 'Yes, cancel reservation'}</button></div></div> : <button type="button" className="cancel-pass-button mt-3 w-full" disabled={time === '00:00' || cancelBusy} onClick={() => setConfirmCancel(true)}>Cancel pickup reservation</button>}
         {time === '00:00' && <p className="mt-2 text-xs text-muted" role="status">Checking whether this pickup pass has expired…</p>}
-        <p className="mt-4"><span className="pass-code">Show the QR or give this code to the merchant.</span></p>
+        {!awaitingProof && <p className="mt-4"><span className="pass-code">Show the QR or give this code to the merchant.</span></p>}
       </>}
     </section>
   </div>;

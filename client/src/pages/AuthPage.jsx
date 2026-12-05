@@ -3,9 +3,12 @@ import { Link } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { isWithinIloilo } from '../utils/iloiloMap.js';
 import LocationPicker from '../components/LocationPicker.jsx';
+import GoogleSignInButton from '../components/GoogleSignInButton.jsx';
 import { ILOILO_LOCALITIES, mismatchedLocality } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
 import './AuthPage.css';
+import PhoneInput from '../components/PhoneInput.jsx';
+import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
 
 function clock(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -92,6 +95,15 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
     sendResetCode();
   }
 
+  async function signInWithGoogle(credential) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { data } = await api.post('/auth/google', { credential });
+      onLogin(data.data);
+    } catch (requestError) { setError(requestError.response?.data?.message || 'Google sign-in did not complete. Try again.'); }
+    finally { setBusy(false); }
+  }
+
   async function submitNewPassword(event) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
@@ -122,7 +134,9 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
     const registration = mode === 'register';
     let body = { email, password };
     if (registration && role === 'user') {
-      body = { name: name.trim(), email: email.trim(), password, phone: phone.trim() };
+      const localPhone = toLocalMobile(phone);
+      if (localPhone && !isValidLocalMobile(localPhone)) { setError('Enter all 10 digits of your mobile number after +63 (starting with 9), or leave it blank.'); setBusy(false); return; }
+      body = { name: name.trim(), email: email.trim(), password, phone: toInternationalMobile(localPhone) };
     } else if (registration) {
       if (!lat || !lng || !isWithinIloilo(Number(lat), Number(lng))) { setError('Choose your location on the map within Iloilo Province.'); setBusy(false); return; }
       if (!municipality) { setError('Choose your municipality or city.'); setBusy(false); return; }
@@ -173,10 +187,11 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           <form className="auth-form" onSubmit={submit}>
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
-            <button type="button" className="auth-forgot-link" onClick={() => switchMode('forgot')}>Forgot password?</button>
+            <button type="button" className="auth-forgot-link is-under-field" onClick={() => switchMode('forgot')}>Forgot password?</button>
             {notice && <p className="auth-success-note" role="status">{notice}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Please wait…' : role === 'user' ? 'Sign in' : 'Sign in to your workspace'}<span aria-hidden="true">→</span></button>
+            {role === 'user' && <GoogleSignInButton text="signin_with" onCredential={signInWithGoogle} disabled={busy} />}
             {SHOW_DEMO_LOGINS && <div className="auth-demo-bar"><div><strong>Hackathon Demo Quick-Fill</strong><small>Fills the account email and role; enter the stage password privately.</small></div><div className="auth-demo-buttons">{DEMO_EMAILS.map(demo => <button type="button" key={demo.email} onClick={() => fillDemo(demo.email, demo.role)}>{demo.label}</button>)}</div></div>}
           </form>
         </> : mode === 'forgot' ? (resetStep === 'request'
@@ -185,7 +200,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
             {error && <p className="form-error" role="alert">{error}</p>}
             {slowServer && <p className="auth-wait-note" role="status">Waking up the server. The first request after a quiet spell can take up to a minute.</p>}
             <button className="auth-submit" type="submit" disabled={busy || !email.trim()}>{busy ? 'Sending code…' : 'Email me a reset code'}<span aria-hidden="true">→</span></button>
-            <button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button>
+            <button type="button" className="auth-forgot-link is-centered" onClick={() => switchMode('login')}>Back to sign in</button>
           </form>
           : <form className="auth-form" onSubmit={submitNewPassword}>
             {notice && <p className="auth-success-note" role="status">{notice}</p>}
@@ -203,9 +218,9 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           {role === 'user' ? <section className="auth-form-group"><div className="auth-form-group-heading"><span>01</span><div><h2>Your details</h2><p>No address or documents needed. Your mobile number fills in your pickup reservations.</p></div></div>
             <label className="auth-field"><span className="auth-field-label">Full name</span><input className="auth-input" autoComplete="name" required minLength="2" maxLength="100" value={name} onChange={event => setName(event.target.value)} /></label>
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
-            <label className="auth-field"><span className="auth-field-label">Mobile number <span className="auth-optional">Optional</span></span><input className="auth-input" type="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="09XX XXX XXXX" /></label>
+            <label className="auth-field"><span className="auth-field-label">Mobile number <span className="auth-optional">Optional</span></span><PhoneInput variant="auth" value={phone} onChange={setPhone} /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
-            <p className="auth-review-note">Use at least 10 characters. You can reset it any time with a code sent to this email.</p>
+            <p className="auth-review-note">Forgot it later? You can reset it any time with a code sent to this email.</p>
           </section> : <>
           <section className="auth-form-group"><div className="auth-form-group-heading"><span>01</span><div><h2>Partner details</h2><p>Your organization contact and storefront information.</p></div></div>
             <label className="auth-field"><span className="auth-field-label">Contact name</span><input className="auth-input" autoComplete="name" required value={name} onChange={event => setName(event.target.value)} /></label>
@@ -225,6 +240,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           </section></>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="auth-submit" type="submit" disabled={busy}>{busy ? (role === 'user' ? 'Creating account…' : 'Submitting application…') : role === 'user' ? 'Create resident account' : 'Submit verification application'}<span aria-hidden="true">→</span></button>
+          {role === 'user' && <GoogleSignInButton text="signup_with" onCredential={signInWithGoogle} disabled={busy} />}
         </form>}
         <p className="auth-workspace-footnote">Secure sign-in · Your password is never stored in readable form.</p>
       </div>

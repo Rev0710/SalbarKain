@@ -25,6 +25,14 @@ if (!testUri) {
   process.env.ALLOW_GUEST_RESERVATIONS = 'true';
   process.env.JWT_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
   process.env.AUTH_LOG_HMAC_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
+  // Sign in with Google: the test stands in for Google by treating the credential as the token's JSON payload.
+  process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
+  require('google-auth-library').OAuth2Client.prototype.verifyIdToken = async function ({ idToken, audience }) {
+    if (audience !== process.env.GOOGLE_CLIENT_ID) throw new Error('wrong audience');
+    const payload = JSON.parse(idToken);
+    if (payload.bad) throw new Error('bad signature');
+    return { getPayload: () => payload };
+  };
 
   const mongoose = require('mongoose');
   const bcrypt = require('bcryptjs');
@@ -36,13 +44,16 @@ if (!testUri) {
   const AuthLog = require('../models/AuthLog');
   const ImpactEntry = require('../models/ImpactEntry');
   const AdminAuditLog = require('../models/AdminAuditLog');
+  const Conversation = require('../models/Conversation');
+  const Message = require('../models/Message');
+  const Notification = require('../models/Notification');
   const crypto = require('node:crypto');
   const { signAccessToken } = require('../utils/jwt');
   const { hashIdentifier } = require('../utils/authAudit');
 
   test('atomic claims, QR ownership and expiry, abuse logging, rate limits, and upload caps', async (t) => {
     await mongoose.connect(testUri);
-    await Promise.all([User.createIndexes(), Batch.createIndexes(), Claim.createIndexes(), AuthLog.createIndexes(), ImpactEntry.createIndexes()]);
+    await Promise.all([User.createIndexes(), Batch.createIndexes(), Claim.createIndexes(), AuthLog.createIndexes(), ImpactEntry.createIndexes(), Conversation.createIndexes(), Message.createIndexes(), Notification.createIndexes()]);
     const server = app.listen(0, '127.0.0.1');
     await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -402,6 +413,129 @@ if (!testUri) {
         assert.equal(afterDecline.status, 201, 'a declined donation opens to every verified NGO');
       });
 
+      await t.test('a store can remove its own live batch, which cancels waiting pickup passes', async () => {
+        const merchant = await createMerchant('remove-owner');
+        const stranger = await createMerchant('remove-stranger');
+        const batch = await createBatch(merchant.user, 'remove me', 5);
+        const reserved = await guestClaim(batch._id, 501, '203.0.113.190');
+        assert.equal(reserved.status, 201);
+
+        const removeAs = (who, id = batch._id) => requestJson(`/api/batches/${id}`, { method: 'DELETE', ip: '203.0.113.191', headers: { authorization: `Bearer ${who.token}` } });
+        const notMine = await removeAs(stranger);
+        assert.equal(notMine.status, 404, 'another store cannot remove this batch');
+        assert.equal((await Batch.findById(batch._id).lean()).status, 'active');
+        const guestDelete = await requestJson(`/api/batches/${batch._id}`, { method: 'DELETE', ip: '203.0.113.192' });
+        assert.equal(guestDelete.status, 401);
+
+        const removed = await removeAs(merchant);
+        assert.equal(removed.status, 200);
+        assert.equal(removed.body.data.cancelledPasses, 1);
+        const stored = await Batch.findById(batch._id).lean();
+        assert.equal(stored.status, 'withdrawn');
+        assert.ok(stored.withdrawnAt);
+        assert.equal((await Claim.findOne({ batchId: batch._id }).lean()).status, 'recalled', 'the waiting pickup pass is cancelled');
+
+        const publicList = await requestJson('/api/batches?limit=100', { ip: '203.0.113.193' });
+        assert.ok(!publicList.body.data.batches.some((listed) => listed._id === batch._id.toString()), 'a removed batch leaves the marketplace');
+        const lateClaim = await guestClaim(batch._id, 502, '203.0.113.194');
+        assert.equal(lateClaim.status, 409);
+        const again = await removeAs(merchant);
+        assert.equal(again.status, 409);
+        assert.equal(again.body.code, 'BATCH_NOT_REMOVABLE');
+      });
+
+      await t.test('stores choose pay-at-store or online payment; the QR only reaches a buyer who reserved', async () => {
+        const merchant = await createMerchant('payment');
+        const qrUrl = 'https://res.cloudinary.com/demo/image/upload/v1/salbarkain/payment-qr/test.png';
+        await User.updateOne({ _id: merchant.user._id }, { $set: { paymentSettings: { payAtStore: false, payOnline: true, provider: 'GCash', accountName: 'Test Store', accountNumber: '0917 000 0000', qrUrl } } });
+        const batch = await createBatch(merchant.user, 'payment test', 6);
+        const claimWith = (paymentMethod, index, ip) => requestJson('/api/claims', { ip, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: `Pay Buyer ${index}`, phone: `0917${String(2000000 + index).padStart(7, '0')}`, deviceToken: `pay-device-${Date.now()}-${index}`, safetyAcknowledged: true, ...(paymentMethod ? { paymentMethod } : {}), ...(paymentMethod === 'online' && index !== 600 ? { refundPolicyAccepted: true } : {}) }) });
+
+        const listing = await requestJson('/api/batches?limit=100', { ip: '203.0.113.200' });
+        const listed = listing.body.data.batches.find((row) => row._id === batch._id.toString());
+        assert.deepEqual(listed.merchantId.paymentOptions, { payAtStore: false, payOnline: true, provider: 'GCash' });
+        assert.ok(!JSON.stringify(listing.body).includes(qrUrl), 'the marketplace never shows the payment QR');
+
+        const atStore = await claimWith('store', 601, '203.0.113.201');
+        assert.equal(atStore.status, 400);
+        assert.equal(atStore.body.code, 'PAYMENT_METHOD_UNAVAILABLE');
+        const bogus = await claimWith('crypto', 602, '203.0.113.202');
+        assert.equal(bogus.status, 400);
+        assert.equal(bogus.body.code, 'INVALID_PAYMENT_METHOD');
+        const noPolicy = await claimWith('online', 600, '203.0.113.212');
+        assert.equal(noPolicy.status, 400);
+        assert.equal(noPolicy.body.code, 'REFUND_POLICY_REQUIRED', 'paying online needs the no-refund acknowledgement');
+        const online = await claimWith('online', 603, '203.0.113.203');
+        assert.equal(online.status, 201);
+        assert.equal(online.body.data.claim.paymentMethod, 'online');
+        assert.equal(online.body.data.claim.payment.qrUrl, qrUrl);
+        assert.equal(online.body.data.claim.payment.accountName, 'Test Store');
+        assert.equal((await Claim.findById(online.body.data.claim.id).lean()).paymentMethod, 'online');
+        const preview = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/preview`, { ip: '203.0.113.204', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(preview.body.data.claim.paymentMethod, 'online', 'the store sees the buyer chose to pay online');
+        assert.equal(online.body.data.claim.paymentStatus, 'awaiting_proof');
+        assert.ok(new Date(online.body.data.claim.pickupDeadline).getTime() - Date.now() <= 15 * 60 * 1000 + 5000, 'an unpaid online hold lasts only the payment window');
+        const tooEarly = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/verify`, { method: 'PATCH', ip: '203.0.113.206', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(tooEarly.status, 409);
+        assert.equal(tooEarly.body.code, 'PAYMENT_PROOF_REQUIRED', 'the pickup code alone cannot complete an unpaid online reservation');
+        const proofForm = (deviceToken) => { const form = new FormData(); form.append('deviceToken', deviceToken); form.append('reference', '1029 384 756'); form.append('proof', new Blob([Buffer.from('/9j/4AAQSkZJRgABAQ', 'base64')], { type: 'image/jpeg' }), 'receipt.jpg'); return form; };
+        const postProof = (deviceToken) => fetch(`${base}/api/claims/${online.body.data.claim.qrToken}/payment-proof`, { method: 'POST', headers: ipHeader('203.0.113.207'), body: proofForm(deviceToken) }).then(async (response) => ({ status: response.status, body: await response.json() }));
+        const stranger = await postProof('someone-else-device-0000001');
+        assert.equal(stranger.status, 404, 'only the device that reserved can upload the proof');
+        const onlineDevice = JSON.parse(JSON.stringify((await Claim.findById(online.body.data.claim.id).select('+deviceToken').lean()).deviceToken));
+        const proof = await postProof(onlineDevice);
+        assert.equal(proof.status, 200);
+        assert.equal(proof.body.data.paymentStatus, 'proof_submitted');
+        const withProof = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/preview`, { ip: '203.0.113.208', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(withProof.body.data.claim.paymentReference, '1029 384 756');
+        assert.ok(withProof.body.data.claim.paymentProofUrl, 'the store can open the receipt');
+        const storeAuth = { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' };
+        const payments = await requestJson('/api/claims/merchant-payments', { ip: '203.0.113.213', headers: storeAuth });
+        const record = payments.body.data.payments.find((row) => row.id === online.body.data.claim.id);
+        assert.ok(record?.paymentProofUrl, 'the store sees the receipt in Payments');
+        const rejected = await requestJson(`/api/claims/merchant-payments/${record.id}/review`, { method: 'PATCH', ip: '203.0.113.214', headers: storeAuth, body: JSON.stringify({ decision: 'reject', note: 'No GCash payment from this name' }) });
+        assert.equal(rejected.body.data.payment.paymentStatus, 'proof_rejected');
+        const blocked = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/verify`, { method: 'PATCH', ip: '203.0.113.215', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(blocked.body.code, 'PAYMENT_NOT_RECEIVED');
+        const buyerView = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/status`, { ip: '203.0.113.216' });
+        assert.equal(buyerView.body.data.paymentReviewNote, 'No GCash payment from this name', 'the buyer sees why');
+        const confirmed = await requestJson(`/api/claims/merchant-payments/${record.id}/review`, { method: 'PATCH', ip: '203.0.113.217', headers: storeAuth, body: JSON.stringify({ decision: 'confirm' }) });
+        assert.equal(confirmed.body.data.payment.paymentStatus, 'payment_confirmed');
+        const cancelPaid = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/cancel`, { method: 'PATCH', ip: '203.0.113.218', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: onlineDevice }) });
+        assert.equal(cancelPaid.status, 409);
+        assert.equal(cancelPaid.body.code, 'NO_REFUND_ACKNOWLEDGEMENT_REQUIRED', 'cancelling after paying needs the no-refund confirmation');
+        const handover = await requestJson(`/api/claims/${online.body.data.claim.qrToken}/verify`, { method: 'PATCH', ip: '203.0.113.209', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(handover.status, 200, 'with the payment confirmed the store can complete the pickup');
+
+        await User.updateOne({ _id: merchant.user._id }, { $set: { 'paymentSettings.payAtStore': true, 'paymentSettings.payOnline': false } });
+        const second = await createBatch(merchant.user, 'store only', 4);
+        const storeDefault = await requestJson('/api/claims', { ip: '203.0.113.205', method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: second._id.toString(), qty: 1, buyerName: 'Counter Buyer', phone: '09172000604', deviceToken: `pay-device-${Date.now()}-604`, safetyAcknowledged: true }) });
+        assert.equal(storeDefault.status, 201);
+        assert.equal(storeDefault.body.data.claim.paymentMethod, 'store');
+        assert.equal(storeDefault.body.data.claim.payment, undefined, 'no QR for a pay-at-store reservation');
+      });
+
+      await t.test('NGOs edit their profile and map pin; name and municipality lock after verification', async () => {
+        const ngo = await User.create({ role: 'ngo', name: 'Profile Contact', email: `ngo-profile-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, organizationName: 'Profile Pantry', address: 'Integration NGO location, Iloilo City', municipality: 'Iloilo City', barangay: 'Jaro', location: { type: 'Point', coordinates: [122.56, 10.72] }, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(ngo._id);
+        const token = signAccessToken(ngo);
+        const patch = (fields) => requestJson('/api/ngos/profile', { method: 'PATCH', ip: '203.0.113.210', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(fields) });
+        const rename = await patch({ organizationName: 'Another Pantry' });
+        assert.equal(rename.status, 409);
+        assert.equal(rename.body.code, 'IDENTITY_LOCKED');
+        const outside = await patch({ latitude: 14.6, longitude: 121.0 });
+        assert.equal(outside.status, 400);
+        const saved = await patch({ contactPerson: 'Maria Santos', barangay: 'Molo', address: 'Beside Molo Church', contactNumber: '09171234567', about: 'Nightly meals for 40 children.', latitude: 10.695, longitude: 122.545 });
+        assert.equal(saved.status, 200);
+        assert.equal(saved.body.data.profile.about, 'Nightly meals for 40 children.');
+        const stored = await User.findById(ngo._id).lean();
+        assert.deepEqual(stored.location.coordinates, [122.545, 10.695]);
+        assert.equal(stored.name, 'Maria Santos');
+        const merchant = await createMerchant('ngo-profile-viewer');
+        const asMerchant = await requestJson('/api/ngos/profile', { ip: '203.0.113.211', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(asMerchant.status, 403, 'only NGOs can open the NGO profile');
+      });
+
       await t.test('pickup cutoffs cannot run past the store closing time', async () => {
         const merchant = await createMerchant('closing');
         const manila = (offsetMinutes) => { const d = new Date(Date.now() + offsetMinutes * 60000 + 8 * 3600000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
@@ -556,6 +690,34 @@ if (!testUri) {
         assert.equal(newSession.status, 200);
       });
 
+      await t.test('Sign in with Google creates or links residents only, and needs a verified Google email', async () => {
+        const google = (payload, ip) => requestJson('/api/auth/google', { method: 'POST', ip, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential: JSON.stringify(payload) }) });
+        const stamp = Date.now();
+        const fresh = await google({ sub: `g-new-${stamp}`, email: `google-new-${stamp}@test.invalid`, email_verified: true, name: 'Google Resident' }, '203.0.113.180');
+        assert.equal(fresh.status, 201);
+        assert.equal(fresh.body.data.user.role, 'user');
+        assert.ok(fresh.body.data.token);
+        const created = await User.findOne({ email: `google-new-${stamp}@test.invalid` }).lean();
+        createdUserIds.push(created._id);
+        assert.equal(created.googleId, `g-new-${stamp}`);
+        const again = await google({ sub: `g-new-${stamp}`, email: `google-new-${stamp}@test.invalid`, email_verified: true }, '203.0.113.180');
+        assert.equal(again.status, 200, 'the same Google account signs back in');
+
+        const resident = await User.create({ role: 'user', name: 'Existing Resident', email: `google-link-${stamp}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(resident._id);
+        const linked = await google({ sub: `g-link-${stamp}`, email: `google-link-${stamp}@test.invalid`, email_verified: true }, '203.0.113.181');
+        assert.equal(linked.status, 200);
+        assert.equal((await User.findById(resident._id).lean()).googleId, `g-link-${stamp}`);
+
+        const merchant = await createMerchant('google-partner');
+        const partner = await google({ sub: `g-partner-${stamp}`, email: merchant.user.email, email_verified: true }, '203.0.113.182');
+        assert.equal(partner.status, 409, 'partner and admin accounts cannot be taken over through Google');
+        const unverified = await google({ sub: `g-unverified-${stamp}`, email: `google-unverified-${stamp}@test.invalid`, email_verified: false }, '203.0.113.183');
+        assert.equal(unverified.status, 401);
+        const forged = await google({ bad: true }, '203.0.113.184');
+        assert.equal(forged.status, 401);
+      });
+
       await t.test('suspending needs a reason, and only suspended or rejected partners can be deleted', async () => {
         const admin = await User.create({ role: 'admin', name: 'Deletion Admin', email: `admin-del-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Admin office, Iloilo', location: { type: 'Point', coordinates: [122.56, 10.72] }, assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified' });
         createdUserIds.push(admin._id);
@@ -583,8 +745,61 @@ if (!testUri) {
         assert.ok(!list.body.data.applicants.some((item) => item.id === String(merchant.user._id)), 'deleted accounts leave the admin list');
         assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_deleted', targetId: merchant.user._id }));
       });
+
+      await t.test('order chat: only the store and the buyer can talk, it stays open after a paid order expires, and both get notified', async () => {
+        const store = await createMerchant('chat'); const otherStore = await createMerchant('chat-other');
+        const resident = await User.create({ role: 'user', name: 'Chat Resident', email: `chat-res-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        const stranger = await User.create({ role: 'user', name: 'Chat Stranger', email: `chat-str-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(resident._id, stranger._id);
+        const auth = (token) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
+        const residentAuth = auth(signAccessToken(resident)); const storeAuth = auth(store.token);
+        const batch = await createBatch(store.user, 'chat batch', 3);
+        const created = await requestJson('/api/claims', { method: 'POST', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: 'Chat Resident', phone: '09171234588', deviceToken: `chat-device-${Date.now()}`, safetyAcknowledged: true }) });
+        assert.equal(created.status, 201);
+        const orderId = created.body.data.claim.id;
+        assert.ok(await Notification.findOne({ userId: store.user._id, type: 'order_new', claimId: orderId }), 'the store is notified of a new reservation');
+
+        const inbox = await requestJson('/api/messages/threads', { ip: '203.0.113.240', headers: residentAuth });
+        assert.ok(inbox.body.data.threads.some((row) => row.orderId === orderId), 'the order shows in the resident inbox before anyone writes');
+        const sent = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ body: 'Running 10 minutes late, please hold it.' }) });
+        assert.equal(sent.status, 201);
+        const summary = await requestJson('/api/notifications/summary', { ip: '203.0.113.241', headers: storeAuth });
+        assert.equal(summary.body.data.unreadMessages, 1);
+        for (const [who, headers] of [['other store', auth(otherStore.token)], ['stranger', auth(signAccessToken(stranger))]]) {
+          const peek = await requestJson(`/api/messages/orders/${orderId}`, { ip: '203.0.113.242', headers });
+          assert.equal(peek.status, 404, `${who} cannot read the chat`);
+          const post = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.242', headers, body: JSON.stringify({ body: 'hi' }) });
+          assert.equal(post.status, 404, `${who} cannot write in the chat`);
+        }
+        const anonymous = await requestJson(`/api/messages/orders/${orderId}`, { ip: '203.0.113.242' });
+        assert.equal(anonymous.status, 401);
+
+        const opened = await requestJson(`/api/messages/orders/${orderId}`, { ip: '203.0.113.241', headers: storeAuth });
+        assert.equal(opened.body.data.messages[0].from, 'them');
+        assert.equal(opened.body.data.order.counterpart.name, 'Chat Resident');
+        assert.equal((await requestJson('/api/notifications/summary', { ip: '203.0.113.241', headers: storeAuth })).body.data.unreadMessages, 0, 'opening the chat marks it read');
+
+        // The pickup time runs out: the portion goes back on sale but the chat stays open.
+        await Claim.updateOne({ _id: orderId }, { $set: { pickupDeadline: new Date(Date.now() - 1000) } });
+        await require('../utils/claimExpiry').expireClaimAndRestore(orderId);
+        assert.ok(await Notification.findOne({ userId: resident._id, type: 'order_expired', claimId: orderId }), 'the buyer is told the pickup time ended');
+        const late = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.241', headers: storeAuth, body: JSON.stringify({ body: 'We still have one, come by before 6.' }) });
+        assert.equal(late.status, 201, 'the store can still reply after the pickup expired');
+        assert.ok(await Notification.findOne({ userId: resident._id, type: 'message', claimId: orderId, readAt: null }));
+        await Claim.updateOne({ _id: orderId }, { $set: { pickupDeadline: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) } });
+        const closed = await requestJson(`/api/messages/orders/${orderId}`, { method: 'POST', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ body: 'hello?' }) });
+        assert.equal(closed.body.code, 'CHAT_CLOSED', 'the chat closes 7 days after the order ended');
+
+        const marked = await requestJson('/api/notifications/read', { method: 'PATCH', ip: '203.0.113.240', headers: residentAuth, body: JSON.stringify({ all: true }) });
+        assert.equal(marked.status, 200);
+        assert.equal(await Notification.countDocuments({ userId: resident._id, readAt: null }), 0);
+      });
     } finally {
       await AdminAuditLog.deleteMany({ actorId: { $in: createdUserIds } });
+      const chatIds = (await Conversation.find({ merchantId: { $in: createdUserIds } }).select('_id').lean()).map((row) => row._id);
+      await Message.deleteMany({ conversationId: { $in: chatIds } });
+      await Conversation.deleteMany({ _id: { $in: chatIds } });
+      await Notification.deleteMany({ userId: { $in: createdUserIds } });
       await Claim.deleteMany({ merchantId: { $in: createdUserIds } });
       await ImpactEntry.deleteMany({ merchantId: { $in: createdUserIds } });
       await Batch.deleteMany({ _id: { $in: createdBatchIds } });
