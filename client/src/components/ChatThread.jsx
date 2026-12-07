@@ -164,7 +164,7 @@ export default function ChatThread({ orderId, side, onBack, onActivity }) {
       <Avatar src={counterpart.photoUrl} name={counterpart.name} />
       <div className="chat-head-copy">
         <h2 id="chat-title">{counterpart.name}</h2>
-        <p>{side === 'merchant' ? (counterpart.kind === 'ngo' ? 'Verified NGO' : 'Resident') : 'Food partner'}{counterpart.address ? ` · ${counterpart.address}` : ''}</p>
+        <p>{side === 'merchant' ? (counterpart.kind === 'ngo' ? 'Verified NGO' : 'Buyer') : 'Food partner'}{counterpart.address ? ` · ${counterpart.address}` : ''}</p>
       </div>
       <div className="chat-head-actions">
         {counterpart.phone && <a className="chat-head-button" href={`tel:${counterpart.phone}`} aria-label={`Call ${counterpart.name}`}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.6 3.5 8.4 7 6.9 8.5a9.8 9.8 0 0 0 4.6 4.6L13 11.6l3.5 1.8-.6 2.6c-.2.6-.7 1-1.4 1A12.4 12.4 0 0 1 3 5.5c0-.7.4-1.2 1-1.4Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg><span>Call</span></a>}

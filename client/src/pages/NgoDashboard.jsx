@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { jsPDF } from 'jspdf';
 import { api } from '../utils/api.js';
 import { getDeviceToken } from '../utils/identity.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
@@ -48,7 +47,7 @@ function StoreAvatar({ src, name, className = '' }) {
   const [imageFailed, setImageFailed] = useState(false);
   const imageUrl = safeImageUrl(src);
   const initial = String(name || 'S').trim().charAt(0).toUpperCase() || 'S';
-  return <span className={`ngo-store-avatar ${className}`} aria-label={name || 'Food partner'}>
+  return <span className={`ngo-store-avatar ${className}`} role="img" aria-label={name || 'Food partner'}>
     {imageUrl && !imageFailed ? <img src={imageUrl} alt="" onError={() => setImageFailed(true)} /> : <span aria-hidden="true">{initial}</span>}
   </span>;
 }
@@ -62,7 +61,8 @@ function BatchPhoto({ batch }) {
   </div>;
 }
 
-function downloadHungerHeroCertificate(organizationName, completedPacks) {
+async function downloadHungerHeroCertificate(organizationName, completedPacks) {
+  const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const width = pdf.internal.pageSize.getWidth();
   const height = pdf.internal.pageSize.getHeight();

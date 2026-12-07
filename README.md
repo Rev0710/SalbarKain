@@ -18,9 +18,10 @@ Never commit `.env` files. Create an Atlas Shared M0 cluster and database user. 
 ## API routes
 
 - `POST /api/auth/register` — multipart KYB application for only `merchant` or `ngo`; permit upload is private and the account starts pending. Merchants and NGOs provide a street address, barangay, municipality/city, and map-selected GeoJSON point.
-- `POST /api/auth/login` — returns a 7-day bearer JWT.
+- `POST /api/auth/login` — returns a 7-day bearer JWT. Admin accounts are refused here.
+- `POST /api/auth/admin-login` — admin sign-in with `email`, `password` and `adminCode` (the code is `ADMIN_ACCESS_CODE` on the server, or the team default). The client page is `/admin/login`, linked as “Sign in as admin” on the home page and footer.
 - `PATCH /api/auth/verification` — authenticated pending/rejected partners can submit or replace permit documents for review.
-- `POST /api/batches` — verified-merchant-only multipart upload with a freshness attestation, a safe-until time, storage/allergen tags, optional 15-minute NGO priority, dynamic last-30-minute flash discount, Magic Bayong metadata, or an owned `restockBatchId`.
+- `POST /api/batches` — verified-merchant-only multipart upload with a freshness attestation, a safe-until time, storage/allergen tags, optional 15-minute NGO priority, dynamic last-30-minute flash discount, Magic Bayong metadata, `maxPerBuyer` (packs one buyer may reserve per pickup; default 5, up to the batch quantity), or an owned `restockBatchId`.
 - `GET /api/batches/my-history` — verified merchant’s previous batches for one-click photo/tag restocking.
 - `GET /api/batches?lat=...&lng=...` — active nearby batches, including free NGO-only donations; claims on those donations remain restricted to verified NGOs.
 - `PATCH /api/batches/:id/report` — pseudonymized general reports (hidden after 3 unique devices) or spoilage reports (hidden after 2); hidden listings appear in the admin review queue.
@@ -28,13 +29,12 @@ Never commit `.env` files. Create an Atlas Shared M0 cluster and database user. 
 - `PATCH /api/claims/:qrToken/verify` — verified merchant-only pickup verification; completion and impact ledger entry are atomic.
 - `GET /api/stats/meals-saved` — completed pickup portions for the live navbar count.
 - `GET /api/stats/impact?municipality=...&barangay=...` — global or area-filtered meal packs rescued, food kilograms saved, and CO₂e diverted.
-- `GET /api/impact/export?municipality=...&barangay=...` — admin-only CSV export for MENRO reporting, with optional exact municipality and barangay filters.
 - `POST /api/impact/mine` — returns a role-specific rescue tier and savings totals; guest lookups require both the saved phone and device token.
-- `GET /api/impact/heatmap?municipality=...&barangay=...` — admin-only rescue and current surplus points with optional area filters.
 - `GET /api/health` — API and configuration status.
-- `/api/admin/verifications` and `/api/admin/flagged-batches` — admin-only review queues; permit links are short-lived and admin-only.
+- `/api/admin/verifications` and `/api/admin/flagged` — admin-only review queues; permit links are short-lived and admin-only.
+- `/api/admin/overview` (KPIs and heatmap) and `/api/admin/export-menro` (CSV impact ledger for MENRO reporting) — admin-only.
 
-Auth requests are limited to 10 per IP per 15 minutes. Claim and verification requests are limited to 5 per IP per 15 minutes. A pending claim is unique by device token and normalized Philippine mobile number. The stock decrement and claim insert run in one MongoDB transaction; partial unique indexes enforce the one-pending-claim rule. Every 60 seconds, the worker expires unredeemed claims and restores their stock, then marks past-cutoff active or sold-out batches expired.
+Failed sign-ins are limited to 10 per network and email (and 60 per network across all emails) every 15 minutes; successful sign-ins are not counted, so people sharing Wi-Fi do not lock each other out. Sign-ups are limited to 20 per network. Reservation attempts are limited to 5 per account every 15 minutes (per network for guests). Guests may hold 2 pending passes per network; signed-in residents are limited to one pending pass per account instead. A pending claim is unique by device token and normalized Philippine mobile number. The stock decrement and claim insert run in one MongoDB transaction; partial unique indexes enforce the one-pending-claim rule. Every 60 seconds, the worker expires unredeemed claims and restores their stock, then marks past-cutoff active or sold-out batches expired.
 
 ## Development seed
 

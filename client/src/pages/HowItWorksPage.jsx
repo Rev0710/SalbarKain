@@ -8,7 +8,7 @@ import './PublicPages.css';
 
 const STEPS = [
   { kind: 'store', swoosh: 'forest', title: 'Food partners post', detail: 'Verified merchants add a photo, portions, price, pickup cutoff, and clear storage and allergen information. Smart Restock reuses yesterday’s details.' },
-  { kind: 'family', swoosh: 'amber', title: 'Neighbors reserve', detail: 'Residents sign in with a free account, browse nearby listings, reserve up to 5 packs, and keep a QR pickup pass that lasts until the store’s cutoff.' },
+  { kind: 'family', swoosh: 'amber', title: 'Neighbors reserve', detail: 'Buyers sign in with a free account, browse nearby listings, reserve as many packs as the store allows per buyer, and keep a QR pickup pass that lasts until the store’s cutoff.' },
   { kind: 'shelter', swoosh: 'tan', title: 'NGOs collect', detail: 'Verified shelters can reserve donation batches and get first access during optional 15-minute priority windows.' },
 ];
 
@@ -67,7 +67,7 @@ export default function HowItWorksPage() {
       <div className="lp-frame">
         <div className="pg-band-head">
           <h2 id="pg-safety-title" className="lp-display pg-section-title" data-reveal>Food safety stays visible</h2>
-          <p className="lp-small" data-reveal>Three rules every listing follows, so residents and shelters know exactly what they are picking up.</p>
+          <p className="lp-small" data-reveal>Three rules every listing follows, so buyers and shelters know exactly what they are picking up.</p>
         </div>
         <div className="pg-cards">
           {SAFETY.map((item, index) => <article className="pg-card" key={item.title} data-reveal style={{ '--d': `${index * 90}ms` }}>
@@ -85,7 +85,7 @@ export default function HowItWorksPage() {
 
     <section className="lp-frame lp-closing" aria-labelledby="pg-closing-title">
       <h2 id="pg-closing-title" className="lp-display lp-closing-title">Ready when the shop <InlinePlate kind="store" /> closes</h2>
-      <p className="lp-closing-lede">See what’s left near you tonight. A free resident account lets you reserve it and keep your pickup pass on your phone.</p>
+      <p className="lp-closing-lede">See what’s left near you tonight. A free buyer account lets you reserve it and keep your pickup pass on your phone.</p>
       <div className="lp-pills">
         <Link className="lp-pill pg-pill" to="/">Explore live batches</Link>
         <Link className="lp-pill lp-pill-outline pg-pill" to="/about">About SalbarKain</Link>

@@ -182,14 +182,14 @@ export default function ProfilePage({ session, onSessionUpdate }) {
       <div className="profile-photo-block">
         <Avatar user={user} preview={photoPreview} />
         <div className="profile-photo-actions">
-          <input ref={fileInput} id="profile-photo-input" className="sr-only" type="file" accept={PHOTO_TYPES.join(',')} onChange={choosePhoto} disabled={photoBusy} />
+          <input ref={fileInput} id="profile-photo-input" className="sr-only" type="file" tabIndex={-1} aria-label="Choose a profile photo" accept={PHOTO_TYPES.join(',')} onChange={choosePhoto} disabled={photoBusy} />
           <button type="button" className="secondary-button" onClick={() => fileInput.current?.click()} disabled={photoBusy}>{user?.avatarUrl ? 'Change photo' : 'Add photo'}</button>
           {user?.avatarUrl && <button type="button" className="profile-link-button" onClick={removePhoto} disabled={photoBusy}>Remove photo</button>}
         </div>
       </div>
       <div className="profile-identity">
         <h1 id="profile-title">{user?.name || 'Your profile'}</h1>
-        <p className="profile-meta"><span className="profile-role">Resident</span>{user?.email}{place ? <> · {place}</> : null}</p>
+        <p className="profile-meta"><span className="profile-role">Buyer</span>{user?.email}{place ? <> · {place}</> : null}</p>
         <Status state={photoState} />
         {loadError && <p className="profile-status is-error" role="alert">{loadError}</p>}
       </div>

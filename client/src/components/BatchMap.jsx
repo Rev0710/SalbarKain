@@ -58,7 +58,7 @@ function BatchPin({ batch, onSelect }) {
   const icon = batchPinIcon;
   const coordinates = coordinatesToLatLng(batch.merchantId?.location?.coordinates);
   if (!coordinates) return null;
-  return <Marker position={coordinates} icon={icon} eventHandlers={{ click: () => onSelect(batch) }}>
+  return <Marker position={coordinates} icon={icon} title={`${batch.itemName || 'Food batch'} at ${batch.merchantId?.storeName || 'a partner store'}`} alt={`${batch.itemName || 'Food batch'} map pin`} eventHandlers={{ click: () => onSelect(batch) }}>
     <Popup><p className="map-popup-title">{batch.itemName}</p><p className="map-popup-place">{batch.merchantId?.storeName} · {batch.merchantId?.barangay || 'Barangay unspecified'}, {batch.merchantId?.municipality || ''}</p><p className="map-popup-price">{batch.isDonationOnly ? 'Free for verified NGOs' : `₱${Number(batch.price).toFixed(2)}`}</p><DirectionsLink lat={coordinates[0]} lng={coordinates[1]} storeName={batch.merchantId?.storeName} /></Popup>
   </Marker>;
 }
@@ -68,7 +68,7 @@ function PartnerPin({ partner, focused = false }) {
   const icon = useMemo(() => L.divIcon(leafletPinOptions(focused ? 'is-focused' : 'is-quiet')), [focused]);
   const position = coordinatesToLatLng(partner?.location?.coordinates);
   if (!position) return null;
-  return <Marker position={position} icon={icon}><Popup><p className="map-popup-title">{partner.storeName || 'Verified food partner'}</p><p className="map-popup-place">{[partner.barangay, partner.municipality].filter(Boolean).join(', ')}</p><p className="map-popup-note">{focused ? 'Selected partner' : 'No food posted right now'}</p><DirectionsLink lat={position[0]} lng={position[1]} storeName={partner.storeName} /></Popup></Marker>;
+  return <Marker position={position} icon={icon} title={partner.storeName || 'Verified food partner'} alt={`${partner.storeName || 'Verified food partner'} map pin`}><Popup><p className="map-popup-title">{partner.storeName || 'Verified food partner'}</p><p className="map-popup-place">{[partner.barangay, partner.municipality].filter(Boolean).join(', ')}</p><p className="map-popup-note">{focused ? 'Selected partner' : 'No food posted right now'}</p><DirectionsLink lat={position[0]} lng={position[1]} storeName={partner.storeName} /></Popup></Marker>;
 }
 
 function FocusMapView({ partner }) {
@@ -88,7 +88,7 @@ function FocusMapView({ partner }) {
 function CurrentLocationPin({ coordinates }) {
   const position = coordinatesToLatLng(coordinates);
   if (!position) return null;
-  return <Marker position={position} icon={buyerLocationIcon} zIndexOffset={1000}><Popup><p className="map-popup-title">Your current location</p></Popup></Marker>;
+  return <Marker position={position} icon={buyerLocationIcon} title="Your current location" alt="Your current location" zIndexOffset={1000}><Popup><p className="map-popup-title">Your current location</p></Popup></Marker>;
 }
 
 export default function BatchMap({ batches = [], partners = [], focusedPartner = null, userCoords = null, onSelect = () => {}, className = '' }) {

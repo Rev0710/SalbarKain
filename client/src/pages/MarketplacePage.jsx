@@ -10,6 +10,8 @@ import { BatchSkeletons } from '../components/LoadingSkeletons.jsx';
 import { getDeviceToken, getGuestProfile } from '../utils/identity.js';
 import { getEffectiveUnitPrice, isFlashDropActive } from '../utils/pricing.js';
 import { serverNow } from '../utils/serverClock.js';
+import usePullToRefresh from '../utils/usePullToRefresh.js';
+import { MARKET_REFRESHED_EVENT } from '../utils/events.js';
 
 const FILTERS = ['All', 'Under ₱30', 'Surprise Magic Bayong', 'Last-Hour Flash Drop', 'Free for NGOs'];
 function matchesMunicipality(value = '', selected = 'All Iloilo') {
@@ -46,13 +48,22 @@ function formatDistance(km) {
   return `${km.toFixed(1)} km away`;
 }
 
+// The circle that drops in under the header while pulling, then spins.
+function PullIndicator({ distance, phase, threshold }) {
+  const progress = Math.min(1, distance / threshold);
+  return <>
+    <div className={`pull-indicator is-${phase}`} style={{ '--pull': `${distance}px`, '--pull-progress': progress }} aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
+    </div>
+    <p className="sr-only" role="status" aria-live="polite">{phase === 'refreshing' ? 'Updating listings' : ''}</p>
+  </>;
+}
+
 export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
   // NGO-only food (donations, priority windows) is listed for verified NGOs only.
   const viewerIsVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true);
   const navigate = useNavigate();
-  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [isRefreshing, setIsRefreshing] = useState(false); const [pullState, setPullState] = useState('idle'); const [selected, setSelected] = useState(null);
-  const touchStartY = useRef(null);
-  const touchDeltaY = useRef(0);
+  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [selected, setSelected] = useState(null);
   const [now, setNow] = useState(serverNow());
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [userCoords, setUserCoords] = useState(null);
@@ -137,63 +148,32 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
   }
-  const refreshMarketplace = useCallback(async () => {
-    if (isRefreshing) return;
+  // Pull down to refresh (touch, wheel or trackpad), plus a quiet refresh every
+  // minute while the page is open and whenever the person comes back to it.
+  const refreshingRef = useRef(false);
+  const lastRefreshAt = useRef(Date.now());
+  const refreshMarketplace = useCallback(async ({ quiet = false } = {}) => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     const controller = new AbortController();
-    setIsRefreshing(true);
-    setPullState('refreshing');
-    setPartnersLoading(true);
-    setPartnerError('');
     try {
-      await Promise.all([
-        refresh(controller.signal, origin),
-        api.get('/batches/partners', { signal: controller.signal })
-          .then(({ data }) => setPartners(Array.isArray(data?.data?.partners) ? data.data.partners : []))
-          .catch((err) => {
-            if (err.code !== 'ERR_CANCELED') {
-              setPartnerError(err.response?.data?.message || 'Verified partner locations are temporarily unavailable.');
-              setPartners([]);
-            }
-          })
-          .finally(() => setPartnersLoading(false)),
-      ]);
+      await Promise.all([refresh(controller.signal, origin, { quiet }), loadPartners(controller.signal, { quiet: true })]);
+      lastRefreshAt.current = Date.now();
+      window.dispatchEvent(new Event(MARKET_REFRESHED_EVENT));
     } finally {
-      setIsRefreshing(false);
-      setPullState('idle');
+      refreshingRef.current = false;
     }
-  }, [isRefreshing, origin, refresh]);
-
-  function onTouchStart(event) {
-    if (window.scrollY !== 0 || event.touches.length !== 1 || isRefreshing) {
-      touchStartY.current = null;
-      return;
-    }
-    touchStartY.current = event.touches[0].clientY;
-    touchDeltaY.current = 0;
-  }
-
-  function onTouchMove(event) {
-    if (touchStartY.current === null || window.scrollY !== 0 || event.touches.length !== 1) return;
-    const delta = event.touches[0].clientY - touchStartY.current;
-    touchDeltaY.current = Math.max(0, delta);
-    if (delta > 0) setPullState(delta > 75 ? 'ready' : 'pulling');
-    else setPullState('idle');
-  }
-
-  function onTouchEnd() {
-    const shouldRefresh = touchStartY.current !== null && touchDeltaY.current > 75 && window.scrollY === 0;
-    touchStartY.current = null;
-    touchDeltaY.current = 0;
-    if (shouldRefresh) void refreshMarketplace();
-    else if (pullState !== 'refreshing') setPullState('idle');
-  }
-
-  function onTouchCancel() {
-    touchStartY.current = null;
-    touchDeltaY.current = 0;
-    if (!isRefreshing) setPullState('idle');
-  }
-  // Residents, merchants and guests only see food they can reserve now. The
+  }, [origin, refresh, loadPartners]);
+  const pull = usePullToRefresh(refreshMarketplace);
+  useEffect(() => {
+    const quietRefresh = () => { if (document.visibilityState === 'visible' && navigator.onLine) void refreshMarketplace({ quiet: true }); };
+    const timer = window.setInterval(quietRefresh, 60_000);
+    const onReturn = () => { if (Date.now() - lastRefreshAt.current > 30_000) quietRefresh(); };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('online', quietRefresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onReturn); window.removeEventListener('online', quietRefresh); };
+  }, [refreshMarketplace]);
+  // Buyers, merchants and guests only see food they can reserve now. The
   // server already leaves out donations and NGO-priority batches; this second
   // check (on server time) also drops a batch whose priority window started
   // after the list loaded.
@@ -240,11 +220,11 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
   const [mobileTab, setMobileTab] = useState('list');
   function resetFilters() { setFilter('All'); setMunicipality('All Iloilo'); }
   function postSurplus() { if (session?.role === 'merchant') navigate('/workspace'); else onPartnerSignIn(); }
-  return <main className="market-shell" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
-    {pullState !== 'idle' && <div className="pull-refresh-indicator" role="status" aria-live="polite">{isRefreshing && <span className="market-refresh-icon animate-spin" aria-hidden="true">↻</span>}{isRefreshing ? 'Updating Iloilo listings...' : pullState === 'ready' ? 'Release to refresh live surplus...' : 'Pull down to refresh live surplus...'}</div>}
+  return <main className="market-shell">
+    <PullIndicator {...pull} />
     {offline && <div className="alert-banner mb-4" role="alert">You’re offline. Reconnect to refresh batches and make a pickup reservation.</div>}
     <div className="market-heading">
-      <div><p className="eyebrow">Local food rescue · Philippines</p><h1>Good food, close by.</h1><p>Discover surplus from nearby food partners wherever you are.</p></div>
+      <div><p className="eyebrow">Local food rescue · Philippines</p><h1>Good food, Near by.</h1><p>Discover surplus from nearby food partners wherever you are.</p></div>
       <div className={`location-label location-${locationStatus}`} aria-live="polite">
         {locationStatus === 'locating' ? <button type="button" className="location-action locating" disabled><svg className="location-spinner" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="42 16" /></svg>Locating...</button> : <>
           {locationStatus === 'active' && <span className="live-dot" aria-hidden="true" />}
@@ -254,7 +234,7 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
       </div>
     </div>
     {locationStatus === 'denied' && <div className="location-denied-notice" role="status"><span>Location blocked — enable GPS in browser settings</span><button type="button" onClick={locateMe}>Retry</button></div>}
-    <div className="market-filter-toolbar"><div className="filter-row" role="group" aria-label="Filter food batches">{(viewerIsVerifiedNgo ? FILTERS : FILTERS.filter(label => label !== 'Free for NGOs')).map(label => <button key={label} className={`filter-pill ${filter === label ? 'active' : ''}`} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}</div><button type="button" className="market-refresh-button" onClick={() => void refreshMarketplace()} disabled={isRefreshing} aria-label={isRefreshing ? 'Updating marketplace' : 'Refresh marketplace'}><span className={`market-refresh-icon ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true">↻</span><span>{isRefreshing ? 'Updating' : 'Refresh'}</span></button></div>
+    <div className="market-filter-toolbar"><div className="filter-row" role="group" aria-label="Filter food batches">{(viewerIsVerifiedNgo ? FILTERS : FILTERS.filter(label => label !== 'Free for NGOs')).map(label => <button key={label} className={`filter-pill ${filter === label ? 'active' : ''}`} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}</div></div>
     <div className="mobile-market-tabs" role="tablist" aria-label="Marketplace view"><button role="tab" aria-selected={mobileTab === 'map'} className={mobileTab === 'map' ? 'active' : ''} onClick={() => setMobileTab('map')}>Partner hubs</button><button role="tab" aria-selected={mobileTab === 'list'} className={mobileTab === 'list' ? 'active' : ''} onClick={() => setMobileTab('list')}>Batches <span>{visible.length}</span></button></div>
     <div className="market-grid"><section className={`batch-list ${mobileTab === 'map' ? 'mobile-market-hidden' : ''}`} aria-label="Available surplus batches">{loading && <BatchSkeletons />}{error && <div className="empty-state" role="alert"><h2>Marketplace paused</h2><p>{error}</p><button className="secondary-button mt-4" onClick={() => void refreshMarketplace()}>Try again</button></div>}{!loading && !error && visible.length === 0 && <section className="evening-empty-state" aria-labelledby="evening-empty-title"><p className="eyebrow">Iloilo evening rescue schedule</p><h2 id="evening-empty-title">No batches match these filters yet</h2><p>Local bakeries and eateries typically post surplus between <strong>7:00 PM and 9:00 PM</strong>, near closing time.</p><div className="evening-schedule-window"><span>Typical drop window</span><strong>7:00–9:00 PM</strong></div><div className="evening-empty-actions"><button type="button" className="secondary-button" onClick={resetFilters}>Reset filters</button><button type="button" className="text-button" onClick={postSurplus}>Merchant? Post a batch</button></div></section>}{visible.map(batch => <div key={batch._id} data-batch={batch._id} className={selected === batch._id ? 'ring-2 ring-forest rounded-lg' : ''}><BatchCard batch={batch} isNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} distanceLabel={formatDistance(batch.distanceKm)} onClaim={claim} onSignIn={onPartnerSignIn} onReport={setReportBatch} /></div>)}</section><div className={mobileTab === 'list' ? 'mobile-market-hidden' : ''}><IloiloPartnerPanel partners={partners} fallbackBatches={viewableBatches} loading={partnersLoading} error={partnerError} selectedMunicipality={municipality} onMunicipalityChange={setMunicipality} onNavigate={navigateToPartner} userCoords={userCoords} distanceKmFromGeoJson={distanceKmFromGeoJson} formatDistance={formatDistance} /></div></div>
     <section className="buyer-map-showcase" aria-labelledby="buyer-map-title">

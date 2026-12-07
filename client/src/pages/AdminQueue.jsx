@@ -1,5 +1,4 @@
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { CircleMarker, MapContainer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -13,9 +12,13 @@ import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
+import { InlinePlate, Plate } from '../components/EditorialKit.jsx';
+import '@fontsource/instrument-serif/400.css';
+import './LandingPage.css';
+import './AdminTheme.css';
 
-// The municipal LGU officer tab (LguInviteManager below) is hidden until
-// SalbarKain partners with LGUs; the server keeps those routes switched off.
+// Municipal LGU officer accounts are paused until SalbarKain partners with LGUs;
+// the server keeps those routes switched off (ENABLE_LGU_OFFICERS).
 const TABS = [
   ['overview', 'Overview'], ['verifications', 'Partner verification'], ['flagged', 'Trust & safety'],
   ['ledger', 'Impact ledger'], ['leaderboard', 'Partner recognition'],
@@ -98,7 +101,7 @@ function MapPins({ features }) {
     if (!isWithinIloilo(lat, lng)) return null;
     const info = asObject(feature?.properties);
     const icon = L.divIcon(leafletPinOptions());
-    return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon}><Popup><p className="map-popup-title">{asText(info.storeName, 'Food partner')}</p><p className="map-popup-place">{[asText(info.barangay, ''), asText(info.municipality, '')].filter(Boolean).join(', ')}</p><DirectionsLink lat={lat} lng={lng} storeName={asText(info.storeName, 'Food partner')} /></Popup></Marker>;
+    return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon} title={asText(info.storeName, 'Food partner')} alt={`${asText(info.storeName, 'Food partner')} map pin`}><Popup><p className="map-popup-title">{asText(info.storeName, 'Food partner')}</p><p className="map-popup-place">{[asText(info.barangay, ''), asText(info.municipality, '')].filter(Boolean).join(', ')}</p><DirectionsLink lat={lat} lng={lng} storeName={asText(info.storeName, 'Food partner')} /></Popup></Marker>;
   });
 }
 
@@ -158,91 +161,6 @@ function AdminSkeleton() {
   return <div className="admin-skeleton" aria-label="Loading admin command center" aria-busy="true"><div className="admin-skeleton-kpis">{[1, 2, 3, 4].map(item => <div key={item} className="admin-skeleton-block" />)}</div><div className="admin-skeleton-block admin-skeleton-content" /><div className="admin-skeleton-block admin-skeleton-content" /></div>;
 }
 
-function LguInviteManager({ onNotice }) {
-  const municipalities = ['Iloilo City', 'Pavia', 'Santa Barbara', 'Oton', 'Leganes', 'Zarraga', 'Cabatuan', 'Pototan', 'Passi City', 'Miagao', 'Tubungan', 'Other Iloilo Municipality'];
-  const [form, setForm] = useState({ officerName: '', email: '', assignedMunicipality: 'Pavia' });
-  const [officers, setOfficers] = useState([]); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [officerBusy, setOfficerBusy] = useState(''); const [error, setError] = useState(''); const [invite, setInvite] = useState(null); const [copied, setCopied] = useState(false); const [officerConfirmation, setOfficerConfirmation] = useState(null);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { const { data } = await api.get('/admin/lgu-officers'); setOfficers(asArray(data?.data?.officers)); setError(''); }
-    catch (requestError) { setError(requestError.response?.data?.message || 'Municipal LGU officers could not be loaded.'); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-  async function submit(event) {
-    event.preventDefault(); setBusy(true); setError(''); setInvite(null);
-    try {
-      const { data } = await api.post('/admin/invite-lgu', form);
-      setInvite(data?.data || null); setForm(current => ({ ...current, officerName: '', email: '' }));
-      await load();
-      onNotice(data?.data?.emailSent ? 'LGU invitation email sent.' : 'Invite created. Copy the activation link to share it securely.');
-    } catch (requestError) { setError(requestError.response?.data?.message || 'The LGU invitation could not be created.'); }
-    finally { setBusy(false); }
-  }
-  async function copyLink() {
-    try { await navigator.clipboard.writeText(invite.inviteUrl); setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
-    catch { setError('Copy was blocked by the browser. Select and copy the activation link below.'); }
-  }
-  async function copyOfficerInvite(officer) {
-    setOfficerBusy(officer.id); setError('');
-    try {
-      const { data } = await api.post(`/admin/officers/${encodeURIComponent(officer.id)}/activation-link`);
-      const nextInvite = data?.data || null; setInvite(nextInvite);
-      let copiedNow = false; let clipboardBlocked = false;
-      if (nextInvite?.inviteUrl) {
-        try { await navigator.clipboard.writeText(nextInvite.inviteUrl); setCopied(true); copiedNow = true; window.setTimeout(() => setCopied(false), 1800); }
-        catch { clipboardBlocked = true; }
-      }
-      await load();
-      if (clipboardBlocked) setError('A fresh link was prepared, but copying was blocked. Select it from the confirmation box.');
-      else if (copiedNow) onNotice('A fresh activation link was copied. The previous pending link has been replaced.');
-    } catch (requestError) { setError(requestError.response?.data?.message || 'A new activation link could not be created.'); }
-    finally { setOfficerBusy(''); }
-  }
-  async function resendOfficerInvite(officer) {
-    setOfficerBusy(officer.id); setError('');
-    try { const { data } = await api.post(`/admin/officers/${encodeURIComponent(officer.id)}/resend-invite`); setInvite(data?.data || null); await load(); onNotice(data?.data?.emailSent ? 'A fresh activation email was sent.' : 'SMTP is unavailable; a fresh activation link is ready to copy.'); }
-    catch (requestError) { setError(requestError.response?.data?.message || 'The invitation email could not be resent.'); }
-    finally { setOfficerBusy(''); }
-  }
-  async function changeOfficerStatus(officer, status) {
-    const officerName = officer.officerName || 'This officer';
-    const municipality = officer.assignedMunicipality || 'their municipality';
-    setOfficerConfirmation({
-      title: status === 'suspended' ? 'Revoke LGU Officer Access?' : 'Restore LGU Officer Access?',
-      message: status === 'suspended' ? `${officerName} (${municipality}) will immediately lose access to the LGU Command Center.` : `${officerName} (${municipality}) will regain access to the LGU Command Center.`,
-      confirmLabel: status === 'suspended' ? 'Revoke Access' : 'Restore Access',
-      variant: status === 'suspended' ? 'danger' : 'primary',
-      status,
-      officer,
-    });
-  }
-  async function confirmOfficerStatus() {
-    if (!officerConfirmation) return;
-    const { officer, status } = officerConfirmation;
-    setOfficerBusy(officer.id); setError('');
-    try { await api.patch(`/admin/officers/${encodeURIComponent(officer.id)}/status`, { status }); await load(); onNotice(status === 'suspended' ? 'Municipal LGU access revoked.' : 'Municipal LGU access restored.'); }
-    catch (requestError) { setError(requestError.response?.data?.message || 'Municipal officer access could not be updated.'); }
-    finally { setOfficerBusy(''); setOfficerConfirmation(null); }
-  }
-  return <div className="admin-invite-layout">
-    <section className="panel"><h2>Invite a municipal LGU admin</h2><p className="panel-subtitle">Only the Provincial Super-Admin can issue these one-time invitations. The officer sets their own password from the link, which expires after 24 hours.</p>
-      <form className="admin-officer-form" onSubmit={submit}>
-        <label className="field-label">Officer / office name<input className="field-input" required minLength="2" maxLength="100" value={form.officerName} onChange={event => setForm({ ...form, officerName: event.target.value })} /></label>
-        <label className="field-label">Official email<input className="field-input" type="email" required maxLength="254" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} /></label>
-        <label className="field-label">Assigned Iloilo municipality<select className="field-select" value={form.assignedMunicipality} onChange={event => setForm({ ...form, assignedMunicipality: event.target.value })}>{municipalities.map(place => <option key={place} value={place}>{place}</option>)}</select></label>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Creating secure invite…' : 'Send LGU Invite'}</button>
-      </form>
-      {invite?.inviteUrl && <div className="lgu-invite-confirmation" role="status"><strong>{invite.emailSent ? 'Invite email sent via SMTP.' : 'Invite is ready to share.'}</strong><p>{invite.message}</p><div className="lgu-invite-copy-row"><input aria-label="LGU activation link" className="field-input" readOnly value={invite.inviteUrl} onFocus={event => event.target.select()} /><button className="secondary-button" type="button" onClick={copyLink}>{copied ? 'Copied' : 'Copy activation link'}</button></div><small>Single-use · expires {new Date(invite.officer?.inviteExpires).toLocaleString()}</small></div>}
-    </section>
-    <section className="panel"><div className="admin-ledger-heading"><div><h2>Municipal LGU officers</h2><p className="panel-subtitle">Pending invitations and active municipal admin accounts across Iloilo.</p></div><button className="secondary-button compact" type="button" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh list'}</button></div>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {loading ? <p className="panel-subtitle" role="status">Loading municipal admins…</p> : officers.length ? <div className="admin-account-cards">{officers.map(officer => { const status = officer.verificationStatus === 'verified' ? 'Active' : officer.verificationStatus === 'suspended' ? 'Suspended' : officer.inviteExpires && new Date(officer.inviteExpires) < new Date() ? 'Invite expired' : 'Pending activation'; return <article className="admin-account-card" key={officer.id}><div className="admin-account-card-head"><div className="admin-account-avatar admin-officer-avatar">{String(officer.officerName || 'LG').trim().charAt(0).toUpperCase()}</div><div className="admin-account-card-title"><strong>{asText(officer.officerName, 'LGU officer')}</strong><div><span className="admin-role-tag">Municipal LGU Admin</span><span className={`admin-status-badge ${status === 'Active' ? 'verified' : status === 'Suspended' ? 'suspended' : 'pending'}`}>{status}</span></div></div></div><div className="admin-account-card-meta"><span>{asText(officer.email)} · {asText(officer.assignedMunicipality)}</span><span>{officer.createdAt ? `Added ${new Date(officer.createdAt).toLocaleDateString()}` : 'Date unavailable'}</span></div><div className="admin-account-card-actions">{status !== 'Active' && status !== 'Suspended' && <><button type="button" className="secondary-button compact" disabled={officerBusy === officer.id} onClick={() => copyOfficerInvite(officer)}>{officerBusy === officer.id ? 'Preparing…' : 'Copy Invite Link'}</button><button type="button" className="primary-button compact" disabled={officerBusy === officer.id} onClick={() => resendOfficerInvite(officer)}>{officerBusy === officer.id ? 'Sending…' : 'Resend SMTP Email'}</button></>}{status === 'Active' && <button type="button" className="secondary-button compact admin-suspend-button" disabled={officerBusy === officer.id} onClick={() => changeOfficerStatus(officer, 'suspended')}>Revoke Access</button>}{status === 'Suspended' && <button type="button" className="primary-button compact" disabled={officerBusy === officer.id} onClick={() => changeOfficerStatus(officer, 'verified')}>Restore Access</button>}</div></article>; })}</div> : <div className="empty-state"><h3>No municipal officers yet</h3><p>Invited officers will appear here until they activate their accounts.</p></div>}
-    </section>
-    <ConfirmModal isOpen={Boolean(officerConfirmation)} title={officerConfirmation?.title || ''} message={officerConfirmation?.message || ''} confirmLabel={officerConfirmation?.confirmLabel} variant={officerConfirmation?.variant || 'primary'} isLoading={Boolean(officerBusy)} onConfirm={confirmOfficerStatus} onCancel={() => { if (!officerBusy) setOfficerConfirmation(null); }} />
-  </div>;
-}
 function statusLabel(value) {
   const status = value === 'verified' ? 'verified' : ['rejected', 'suspended'].includes(value) ? value : 'pending';
   return status.charAt(0).toUpperCase() + status.slice(1);
@@ -300,8 +218,7 @@ function PartnerProgressSection({ title, partners, target, nameKey, busy, onCert
   return <section className="panel admin-partner-progress-section"><div className="admin-ledger-heading"><div><h2>{title}</h2><p className="panel-subtitle">Verified partners ranked by completed rescue packs.</p></div><span className="admin-count">{partners.length} partners</span></div>{partners.length ? <div className="admin-partner-progress-list">{partners.map(partner => { const rescues = Math.max(0, Number(partner?.rescues) || 0); const progress = Math.min(100, rescues / target * 100); const eligible = rescues >= target; const name = partner?.[nameKey] || 'Verified partner'; return <article className="admin-partner-progress-row" key={partner?.id || name}><div className="admin-partner-progress-head"><div><strong>{asText(name, 'Verified partner')}</strong><small>{locationText(partner?.barangay, 'General Area')}, {locationText(partner?.municipality, 'Iloilo City')}</small></div><b>{formatNumber(rescues)} / {formatNumber(target)} packs</b></div><div className="admin-grid-bar-track" role="progressbar" aria-label={`${name} progress to zero-waste certificate`} aria-valuemin="0" aria-valuemax={target} aria-valuenow={Math.min(target, rescues)}><span style={{ width: `${progress}%` }} /></div><div className="admin-partner-progress-foot"><span>{formatNumber(Math.round(progress))}% · {formatNumber(Number((rescues * 0.5).toFixed(2)), 2)} kg food diverted</span>{eligible ? <span className="admin-status-badge verified">{partner?.zeroWasteCertified ? 'Certified Zero-Waste Partner' : 'Certificate eligible'}</span> : <span className="admin-progress-remaining">{formatNumber(target - rescues)} packs to certificate</span>}</div><div className="admin-account-card-actions">{eligible && <><button type="button" className="secondary-button compact" onClick={() => onPreview(partner, target)}>Preview Certificate</button><button type="button" className={partner?.zeroWasteCertified ? 'secondary-button compact' : 'primary-button compact'} disabled={busy === partner?.id} onClick={() => onCertification(partner, !partner?.zeroWasteCertified)}>{partner?.zeroWasteCertified ? 'Revoke certificate' : 'Issue certificate badge'}</button></>}</div></article>; })}</div> : <div className="empty-state"><p>Verified partners will appear here as they post and rescue surplus food.</p></div>}</section>;
 }
 
-export default function AdminQueue({ session = {}, onNotice = () => {}, onSessionUpdate }) {
-  const navigate = useNavigate();
+export default function AdminQueue({ session = {}, onNotice = () => {}, onSessionUpdate, onSessionEnded = () => {} }) {
   const [tab, setTab] = useState('overview');
   const [overviewMapView, setOverviewMapView] = useState('map');
   const [focusedArea, setFocusedArea] = useState(null);
@@ -321,7 +238,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [waking, setWaking] = useState(false);
   const [confirmation, setConfirmation] = useState(null); const [confirmationBusy, setConfirmationBusy] = useState(false); const [confirmReason, setConfirmReason] = useState('');
 
-  const load = useCallback(async ({ manual = false } = {}) => {
+  const load = useCallback(async () => {
     setLoading(true); setError(''); setWaking(false);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -346,7 +263,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
         setLeaderboard({ merchants: asArray(leaderboardData.merchants), ngos: asArray(leaderboardData.ngos) });
         setLoading(false); setWaking(false); return true;
       } catch (loadError) {
-        if (isAuthError(loadError)) { setLoading(false); navigate('/login', { replace: true }); return false; }
+        if (isAuthError(loadError)) { setLoading(false); onSessionEnded(loadError?.response?.data?.message); return false; }
         if (isWakeError(loadError) && attempt === 0) { setWaking(true); await delay(1700); continue; }
         setError(isWakeError(loadError)
           ? 'The server is still waking up. Please retry in a moment.'
@@ -355,7 +272,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
       }
     }
     setLoading(false); return false;
-  }, [navigate]);
+  }, [onSessionEnded]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -497,11 +414,18 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
   const ledgerTotals = useMemo(() => visibleLedger.reduce((total, row) => ({ meals: total.meals + (Number(row?.mealsSaved) || 0), foodKg: total.foodKg + (Number(row?.foodDivertedKg) || 0), co2Kg: total.co2Kg + (Number(row?.co2PreventedKg) || 0) }), { meals: 0, foodKg: 0, co2Kg: 0 }), [visibleLedger]);
   const filteredFlaggedBatches = useMemo(() => flaggedBatches.filter(batch => flaggedFilter === 'all' || (flaggedFilter === 'safety' ? batch?.foodSafetyFlagged : !batch?.foodSafetyFlagged)), [flaggedBatches, flaggedFilter]);
 
-  return <main className="dashboard-shell admin-command-center">
-    <header className="admin-command-header"><div><p className="eyebrow">SalbarKain admin console</p><h1>SalbarKain Admin</h1><p>Partner verification, food safety reports, and barangay impact across all partners.</p></div><span className="admin-jurisdiction">{jurisdiction}</span></header>
-    <div className="admin-tabs" role="tablist" aria-label="Admin command center sections">{TABS.filter(([key]) => key !== 'officers' || session.assignedMunicipality === 'ALL').map(([key, label]) => { const count = key === 'verifications' ? pendingCount : key === 'flagged' ? flaggedBatches.length : 0; return <button key={key} type="button" role="tab" aria-selected={tab === key} className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => { if (key === 'verifications') setStatusFilter('pending'); setTab(key); }}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} items need review`}>{formatNumber(count)}</span>}</button>; })}<button type="button" className="secondary-button" onClick={() => load({ manual: true })} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
-    {waking && <div className="alert-banner admin-wake-banner" role="status"><span>Waking up the server—retrying…</span><button className="secondary-button compact" onClick={() => load({ manual: true })} disabled={loading}>Retry now</button></div>}
-    {error && <div className="alert-banner admin-error-banner" role="alert"><span>{error}</span><button className="secondary-button compact" onClick={() => load({ manual: true })} disabled={loading}>Retry</button></div>}
+  return <main className="dashboard-shell admin-command-center ad-dashboard">
+    <header className="ad-hero">
+      <div className="ad-hero-copy">
+        <h1 className="ad-display">Admin c<InlinePlate kind="rescued" letter />mmand center</h1>
+        <p>Verify partners, review food-safety reports and follow rescues barangay by barangay.</p>
+        <div className="ad-hero-meta"><span className="ad-jurisdiction">{jurisdiction}</span><span>Signed in as {asText(session.name, 'SalbarKain admin')}</span></div>
+      </div>
+      <div className="ad-hero-art" aria-hidden="true"><Plate kind="shield" swoosh="amber" at="bl" eager sizes="(max-width: 760px) 120px, 300px" /><Plate kind="pandesal" swoosh="coral" at="tr" eager sizes="140px" /></div>
+    </header>
+    <div className="admin-tabs" role="tablist" aria-label="Admin command center sections">{TABS.filter(([key]) => key !== 'officers' || session.assignedMunicipality === 'ALL').map(([key, label]) => { const count = key === 'verifications' ? pendingCount : key === 'flagged' ? flaggedBatches.length : 0; return <button key={key} type="button" role="tab" aria-selected={tab === key} className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => { if (key === 'verifications') setStatusFilter('pending'); setTab(key); }}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} items need review`}>{formatNumber(count)}</span>}</button>; })}<button type="button" className="secondary-button" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+    {waking && <div className="alert-banner admin-wake-banner" role="status"><span>Waking up the server—retrying…</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry now</button></div>}
+    {error && <div className="alert-banner admin-error-banner" role="alert"><span>{error}</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry</button></div>}
     {loading ? <AdminSkeleton /> : <>
       {tab === 'overview' && <>
         <section className="admin-kpi-grid">
@@ -521,7 +445,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
           <aside className="admin-intelligence-side">
             <section className="panel admin-breakdown-card"><div className="admin-section-heading"><div><p className="eyebrow">Area performance</p><h2>Barangay impact breakdown</h2></div><span className="admin-count">Top {barangayRows.length}</span></div>{barangayRows.length ? <ol className="admin-breakdown-list">{barangayRows.map((row, index) => <li key={row.key}><div className="admin-breakdown-top"><span className="admin-breakdown-rank">{index + 1}</span><div><strong>{row.barangay}</strong><small>{row.municipality}</small></div><b>{formatNumber(row.foodDivertedKg, 1)} kg</b></div><div className="admin-grid-bar-track"><span style={{ width: `${Math.max(row.foodDivertedKg ? 7 : 0, row.foodDivertedKg / maxBarangayKg * 100)}%` }} /></div><small className="admin-breakdown-meta">{activeBatchesAvailable ? formatNumber(row.activeStores) : '—'} active stores · {formatNumber(row.mealsSaved)} packs rescued</small></li>)}</ol> : <div className="admin-grid-empty"><p>No barangay rescue records yet. The list fills as pickups are verified.</p></div>}</section>
 
-            <section className="panel admin-action-card"><div><p className="eyebrow">For action</p><h2>Priority alerts</h2></div><ul className="admin-action-list"><li><span className={`admin-action-dot ${pendingCount ? 'urgent' : ''}`} /><div><strong>{pendingCount ? `${formatNumber(pendingCount)} merchant / NGO KYB ${pendingCount === 1 ? 'permit awaits' : 'permits await'} review` : 'No KYB permits awaiting review'}</strong><small>{pendingCount ? 'Account verification is needed before approved partners can post.' : 'Verification queue is clear.'}</small></div>{pendingCount > 0 && <button type="button" onClick={() => { setStatusFilter('pending'); setTab('verifications'); }}>Review</button>}</li><li><span className={`admin-action-dot ${safetyReviewCount ? 'urgent' : ''}`} /><div><strong>{safetyReviewCount ? `${formatNumber(safetyReviewCount)} listing${safetyReviewCount === 1 ? '' : 's'} need food-safety review` : '0 active food-safety alerts'}</strong><small>{safetyReviewCount ? 'Open Trust & Safety to inspect reported listings.' : 'No active food-safety reports require action.'}</small></div>{safetyReviewCount > 0 && <button type="button" onClick={() => setTab('flagged')}>Review</button>}</li></ul><div className="admin-export-action"><div><strong>Impact report</strong><small>Download current barangay totals as a CSV file.</small></div><button type="button" className="primary-button compact" onClick={exportLedger}>Export CSV</button></div></section>
+            <section className="panel admin-action-card"><div><p className="eyebrow">For action</p><h2>Priority alerts</h2></div><ul className="admin-action-list"><li><span className={`admin-action-dot ${pendingCount ? 'urgent' : ''}`} /><div><strong>{pendingCount ? `${formatNumber(pendingCount)} merchant / NGO KYB ${pendingCount === 1 ? 'permit awaits' : 'permits await'} review` : 'No KYB permits awaiting review'}</strong><small>{pendingCount ? 'Account verification is needed before approved partners can post.' : 'Verification queue is clear.'}</small></div>{pendingCount > 0 && <button type="button" onClick={() => { setStatusFilter('pending'); setTab('verifications'); }}>Review</button>}</li><li><span className={`admin-action-dot ${safetyReviewCount ? 'urgent' : ''}`} /><div><strong>{safetyReviewCount ? `${formatNumber(safetyReviewCount)} ${safetyReviewCount === 1 ? 'listing needs' : 'listings need'} food-safety review` : '0 active food-safety alerts'}</strong><small>{safetyReviewCount ? 'Open Trust & Safety to inspect reported listings.' : 'No active food-safety reports require action.'}</small></div>{safetyReviewCount > 0 && <button type="button" onClick={() => setTab('flagged')}>Review</button>}</li></ul><div className="admin-export-action"><div><strong>Impact report</strong><small>Download current barangay totals as a CSV file.</small></div><button type="button" className="primary-button compact" onClick={exportLedger}>Export CSV</button></div></section>
           </aside>
         </section>
       </>}
@@ -547,5 +471,6 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
       {confirmation?.reasonLabel && <label className="field-label confirm-modal-reason">{confirmation.reasonLabel}<textarea className="field-input" rows={3} maxLength={300} required value={confirmReason} onChange={event => setConfirmReason(event.target.value)} placeholder={confirmation.reasonPlaceholder} /><small>{confirmReason.trim().length < 3 ? 'At least 3 characters. Kept in the admin audit log.' : `${confirmReason.trim().length}/300 · Kept in the admin audit log.`}</small></label>}
     </ConfirmModal>
     <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
+    <footer className="ad-closing"><p>Every approval, suspension and certificate here is recorded in the admin audit log.</p><div className="ad-closing-plates" aria-hidden="true"><Plate kind="family" swoosh="forest" at="bl" sizes="96px" /><Plate kind="kitchen" swoosh="amber" at="tr" sizes="96px" /><Plate kind="ensaymada" swoosh="coral" at="br" sizes="96px" /></div></footer>
   </main>;
 }

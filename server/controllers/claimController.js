@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Batch = require('../models/Batch');
+const { DEFAULT_MAX_PER_BUYER } = require('../models/Batch');
 const Claim = require('../models/Claim');
 const User = require('../models/User');
 const ImpactEntry = require('../models/ImpactEntry');
@@ -34,8 +35,8 @@ const GUEST_HOLD_SHARE = 0.6;
 // Completed pickups with no risk flags; only these count toward certificates.
 const COUNTS_FOR_RECOGNITION = { 'riskFlags.0': { $exists: false } };
 
-function guestHoldCap(quantity) {
-  return Math.max(5, Math.ceil((Number(quantity) || 0) * GUEST_HOLD_SHARE));
+function guestHoldCap(quantity, perBuyerLimit = DEFAULT_MAX_PER_BUYER) {
+  return Math.max(perBuyerLimit, Math.ceil((Number(quantity) || 0) * GUEST_HOLD_SHARE));
 }
 
 // Stores see only the last two characters of a pickup code, so they cannot
@@ -104,10 +105,9 @@ async function createClaim(req, res) {
     throw httpError(401, 'ACCOUNT_REQUIRED', 'Sign in or create a free account to reserve food.');
   }
   if (req.user && ['merchant', 'admin'].includes(req.user.role)) {
-    throw httpError(403, 'PARTNER_CANNOT_RESERVE', 'Store and admin accounts cannot reserve food. Sign out to reserve as a resident.');
+    throw httpError(403, 'PARTNER_CANNOT_RESERVE', 'Store and admin accounts cannot reserve food. Sign out to reserve as a buyer.');
   }
   const verifiedNgoBuyer = req.user?.role === 'ngo' && (req.user.verificationStatus === 'verified' || req.user.verified === true);
-  if (!verifiedNgoBuyer && requestedQty > 5) throw httpError(400, 'QUANTITY_LIMIT_EXCEEDED', 'Everyday buyers can reserve up to 5 packs per pickup.');
   const input = validateClaimBody(req.body, requestedQty);
   const requestedPayment = req.body?.paymentMethod;
   if (requestedPayment !== undefined && !['store', 'online'].includes(requestedPayment)) {
@@ -139,7 +139,7 @@ async function createClaim(req, res) {
         throw httpError(409, 'ACTIVE_CLAIM_EXISTS', 'You already have a pending pickup. Complete or wait for it to expire before claiming another batch.');
       }
 
-      const candidateBatch = await Batch.findById(input.batchId).session(session).select('itemName merchantId quantity isDonationOnly ngoPriorityUntil reservedForNgoId reservedUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
+      const candidateBatch = await Batch.findById(input.batchId).session(session).select('itemName merchantId quantity maxPerBuyer isDonationOnly ngoPriorityUntil reservedForNgoId reservedUntil expiresAt safeUntil price originalPrice retailValue isFlashDropEnabled status').lean();
       if (candidateBatch?.status === 'flagged') throw httpError(410, 'BATCH_RECALLED', 'This listing is under a food safety review and cannot be claimed.');
       const merchant = candidateBatch && await User.findOne({ _id: candidateBatch.merchantId, role: 'merchant', $or: [{ verificationStatus: 'verified' }, { verified: true }] }).session(session).select('_id municipality barangay phone contactNumber paymentSettings').lean();
       if (!merchant) throw httpError(404, 'BATCH_UNAVAILABLE', 'This batch is not currently available.');
@@ -154,9 +154,17 @@ async function createClaim(req, res) {
       if (pickupDeadline.getTime() - now.getTime() < MIN_PICKUP_WINDOW_MS) {
         throw httpError(410, 'PICKUP_WINDOW_TOO_SHORT', 'This batch closes in less than 5 minutes, so there is not enough time to reserve and pick it up.');
       }
-      const verifiedNgo = req.user?.role === 'ngo' && (req.user.verificationStatus === 'verified' || req.user.verified);
+      const verifiedNgo = verifiedNgoBuyer;
+      // Each store sets how many packs one buyer may take per pickup.
+      const perBuyerLimit = Number.isInteger(candidateBatch.maxPerBuyer) && candidateBatch.maxPerBuyer > 0 ? candidateBatch.maxPerBuyer : DEFAULT_MAX_PER_BUYER;
+      if (!verifiedNgo && requestedQty > perBuyerLimit) {
+        throw httpError(400, 'QUANTITY_LIMIT_EXCEEDED', `This store allows up to ${perBuyerLimit} ${perBuyerLimit === 1 ? 'pack' : 'packs'} per buyer.`);
+      }
       if (!verifiedNgo) {
-        if (creatorIpHash) {
+        // Guests have no account, so their holds are capped per network.
+        // Signed-in residents are already limited to one pending pickup per
+        // account, so people on shared Wi-Fi are not blocked by each other.
+        if (creatorIpHash && !req.user) {
           const pendingOnNetwork = await Claim.countDocuments({ status: 'pending', isNgoClaim: false, creatorIpHash, pickupDeadline: { $gt: now } }).session(session);
           if (pendingOnNetwork >= MAX_PENDING_GUEST_CLAIMS_PER_NETWORK) {
             throw httpError(429, 'NETWORK_HOLD_LIMIT', 'Too many active pickups were reserved from this network. Complete or cancel one before reserving another.');
@@ -166,7 +174,7 @@ async function createClaim(req, res) {
           { $match: { batchId: input.batchId, status: 'pending', isNgoClaim: false, pickupDeadline: { $gt: now } } },
           { $group: { _id: null, qty: { $sum: { $ifNull: ['$quantity', '$qty'] } } } },
         ]).session(session);
-        if ((Number(held?.qty) || 0) + requestedQty > guestHoldCap(candidateBatch.quantity)) {
+        if ((Number(held?.qty) || 0) + requestedQty > guestHoldCap(candidateBatch.quantity, perBuyerLimit)) {
           throw httpError(409, 'GUEST_HOLD_LIMIT', 'The remaining packs are already reserved by other neighbors. Check again after their pickup window.');
         }
       }

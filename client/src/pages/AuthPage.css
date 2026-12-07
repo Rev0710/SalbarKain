@@ -109,8 +109,8 @@
 .auth-role-mark { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 50%; color: var(--au-forest); background: rgb(18 53 36 / 7%); font-family: var(--au-display); font-size: 1.15rem; transition: background .2s ease, color .2s ease; }
 .auth-role-card.is-selected .auth-role-mark { color: var(--au-cream); background: var(--au-forest); }
 .auth-role-copy { display: grid; min-width: 0; gap: 2px; }
-.auth-role-copy strong { overflow: hidden; color: var(--au-ink); font-size: .9rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.auth-role-copy small { overflow: hidden; color: var(--au-soft); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+.auth-role-copy strong { color: var(--au-ink); font-size: .9rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.auth-role-copy small { color: var(--au-soft); font-size: .76rem; line-height: 1.35; overflow-wrap: anywhere; }
 .auth-role-indicator { width: 18px; height: 18px; flex: 0 0 auto; margin-left: auto; border: 1.5px solid var(--au-line-strong); border-radius: 50%; transition: border-color .2s ease, box-shadow .2s ease; }
 .auth-role-card.is-selected .auth-role-indicator { border-color: var(--au-forest); box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 9px var(--au-forest); }
 
@@ -172,7 +172,9 @@ select.auth-input { appearance: none; padding-right: 40px; background: #fff url(
 /* ---------- Registration ---------- */
 .auth-register-form { gap: 18px; }
 .auth-register-selector { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.auth-register-selector > .auth-role-card:first-child { grid-column: 1 / -1; }
+.auth-register-selector > .auth-role-card:first-child, .auth-role-grid > .auth-role-card:first-child { grid-column: 1 / -1; }
+.auth-admin-note { margin: 18px 0 0; color: var(--au-muted); font-size: .85rem; line-height: 1.5; text-align: center; }
+.auth-admin-note a { display: inline-flex; align-items: center; min-height: 32px; color: var(--au-forest); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .auth-form-group { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--au-line); border-radius: 20px; background: #fff; }
 .auth-form-group-heading { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 2px; }
 .auth-form-group-heading h2 { margin: 0; color: var(--au-forest); font-family: var(--au-display); font-size: 1.7rem; font-weight: 400; line-height: 1; }

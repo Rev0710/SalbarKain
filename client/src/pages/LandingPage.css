@@ -58,7 +58,7 @@
 .lp-section-title { font-size: clamp(2.8rem, 7vw, 6rem); }
 
 /* Links and buttons */
-.lp-underline { display: inline-flex; align-items: flex-end; min-height: 44px; padding: 0 0 6px; border: 0; border-bottom: 1px solid currentColor; border-radius: 0; background: none; color: var(--lp-ink); font: inherit; font-size: .95rem; font-weight: 600; cursor: pointer; transition: color .2s ease, border-color .2s ease; }
+.lp-underline { display: inline-flex; align-items: flex-end; min-height: 44px; padding: 0 0 6px; border: 0; border-bottom: 1px solid currentColor; border-radius: 0; background: none; color: var(--lp-ink); font: inherit; font-size: .95rem; font-weight: 600; cursor: pointer; text-decoration: none; transition: color .2s ease, border-color .2s ease; }
 .lp-underline:hover { color: var(--lp-coral); }
 .lp-orb { display: grid; place-items: center; flex: none; width: clamp(112px, 10vw, 140px); aspect-ratio: 1; border: 0; border-radius: 50%; background: var(--lp-ink); color: #fff; font: inherit; font-size: .95rem; font-weight: 600; line-height: 1.25; text-align: center; cursor: pointer; transition: transform .5s var(--lp-ease), background-color .3s ease; }
 .lp-orb:hover { background: var(--lp-forest); transform: scale(1.06) rotate(-4deg); }

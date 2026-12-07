@@ -31,7 +31,6 @@ export default function ReliableTileLayer({ onStatus, retryKey = 0 }) {
     const timeout = window.setTimeout(() => { if (tileCounts.current.loaded === 0) advanceProvider(); }, 8000);
     return () => window.clearTimeout(timeout);
     // Provider changes start a new tile request batch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [providerIndex, retryKey]);
 
   useEffect(() => { onStatus?.(status); }, [onStatus, status]);
