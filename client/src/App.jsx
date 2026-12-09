@@ -17,12 +17,8 @@ import { MARKET_REFRESHED_EVENT } from './utils/events.js';
 import { setIconBadge, turnOffPhoneAlerts } from './utils/pushAlerts.js';
 import { safeImageUrl } from './utils/safeImageUrl.js';
 import NotificationBell, { MessagesLink } from './components/NotificationBell.jsx';
-<<<<<<< HEAD
-import { announceInboxChange, canUseMessages, useInboxSummary } from './utils/inbox.js';
-=======
 import ResidentTabBar from './components/ResidentTabBar.jsx';
-import { canUseMessages, useInboxSummary } from './utils/inbox.js';
->>>>>>> 5cdff0062e5989915b4e81ffb3b46de0e2152063
+import { announceInboxChange, canUseMessages, useInboxSummary } from './utils/inbox.js';
 
 const PartnerDashboardPage = lazy(() => import('./pages/PartnerDashboardPage.jsx'));
 const AdminQueue = lazy(() => import('./pages/AdminQueue.jsx'));
@@ -109,11 +105,7 @@ function AppShell() {
     if (item.type === 'message' && location.pathname === '/messages') return;
     setNotice(`${item.title} — ${item.body}`);
   });
-<<<<<<< HEAD
-  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/admin/login' ? 'adminLogin' : location.pathname === '/admin/activate' ? 'adminActivate' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : location.pathname === '/messages' ? 'messages' : 'market';
-=======
-  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/admin/login' ? 'adminLogin' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : location.pathname === '/messages' ? 'messages' : location.pathname === '/map' ? 'map' : 'market';
->>>>>>> 5cdff0062e5989915b4e81ffb3b46de0e2152063
+  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/admin/login' ? 'adminLogin' : location.pathname === '/admin/activate' ? 'adminActivate' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : location.pathname === '/messages' ? 'messages' : location.pathname === '/map' ? 'map' : 'market';
   if (session?.token) api.defaults.headers.common.Authorization = `Bearer ${session.token}`; else delete api.defaults.headers.common.Authorization;
   useEffect(() => { if (['/login', '/profile', '/messages', '/map'].includes(location.pathname) && !session) { setAuthIntent({ mode: 'login', role: 'user' }); setLoginOpen(true); } }, [location.pathname, session]);
   // Admins sign in on their own page (email, password and the admin code).

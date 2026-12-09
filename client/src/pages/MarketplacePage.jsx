@@ -99,7 +99,7 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
   // NGO-only food (donations, priority windows) is listed for verified NGOs only.
   const viewerIsVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true);
   const navigate = useNavigate();
-  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [selected] = useState(null);
+  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [selected, setSelected] = useState(null);
   const [now, setNow] = useState(serverNow());
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [userCoords, setUserCoords] = useState(null);
@@ -255,7 +255,6 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
     navigate('/map', { state: { partnerId: partner?._id ? String(partner._id) : '' } });
   }, [navigate]);
   const [mobileTab, setMobileTab] = useState('list');
-<<<<<<< HEAD
   // A new-food alert opens /?batch=<id>: highlight that listing and scroll to it.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedBatch = searchParams.get('batch');
@@ -271,15 +270,12 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
     }
     setSearchParams(params => { params.delete('batch'); return params; }, { replace: true });
   }, [linkedBatch, loading, batches, onNotice, setSearchParams]);
-  function resetFilters() { setFilter('All'); setMunicipality('All Iloilo'); }
-=======
   function resetFilters() { setFilter('All'); setMunicipality('All Iloilo'); setQuery(''); }
   const filtersActive = filter !== 'All' || municipality !== 'All Iloilo' || Boolean(query.trim());
   const dropNote = dropWindowNote(now);
   const liveStoreCount = useMemo(() => new Set(viewableBatches.map(batch => String(batch.merchantId?._id || batch.merchantId || ''))).size, [viewableBatches]);
   // Phones show one panel at a time; elsewhere the store list sits beside the food.
   function showStores() { setMobileTab('map'); document.querySelector('.partner-hub-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
->>>>>>> 5cdff0062e5989915b4e81ffb3b46de0e2152063
   function postSurplus() { if (session?.role === 'merchant') navigate('/workspace'); else onPartnerSignIn(); }
   return <main className="market-shell rs">
     <PullIndicator {...pull} />

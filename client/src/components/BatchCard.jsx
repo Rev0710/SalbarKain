@@ -49,6 +49,9 @@ export default function BatchCard({ batch, isNgo, distanceLabel = '', onClaim, o
         <span className="rs-card-price">{free || (flashActive && isNgo) ? 'Free for NGOs' : <>₱{shownPrice.toFixed(2)}{discount > 0 && <del>₱{wasPrice.toFixed(2)}</del>}</>}</span>
         {!closed && <span className={`rs-pickup-time ${urgent ? 'is-urgent' : ''}`}>by {new Date(batch.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
       </div>
+      <div className="batch-bottom">
+        <button type="button" className="claim-button" disabled={closed} onClick={() => onClaim(batch)} aria-label={closed ? `${title} is closed` : `Reserve ${title}`}>{closed ? 'Closed' : 'Reserve'}</button>
+      </div>
     </div>
   </article>;
 }

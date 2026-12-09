@@ -144,6 +144,7 @@
 .market-shell.rs .rs-card .claim-button { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 46px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font-size: 14px; font-weight: 650; transition: background .2s ease; }
 .market-shell.rs .rs-card .claim-button:hover:not(:disabled) { background: var(--rs-amber-hover); }
 .market-shell.rs .rs-card .claim-button:disabled { background: var(--rs-soft); color: var(--rs-muted); }
+.market-shell.rs .rs-card .batch-bottom .claim-button { flex: 1; justify-content: center; }
 .market-shell.rs .ngo-priority-badge { width: max-content; border-radius: 999px; }
 
 /* A pin tapped on the map rings its card */
