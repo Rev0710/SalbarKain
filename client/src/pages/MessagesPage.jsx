@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ChatThread from '../components/ChatThread.jsx';
+import './ResidentMarket.css';
 import { canUseMessages, chatLink, money, orderStatusLabel, orderStatusTone, timeAgo } from '../utils/inbox.js';
 
 const LIST_POLL_MS = 15_000;

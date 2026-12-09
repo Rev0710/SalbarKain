@@ -4,7 +4,7 @@ import { api } from '../utils/api.js';
 import BatchCard from '../components/BatchCard.jsx';
 import ReportModal from '../components/ReportModal.jsx';
 import IloiloPartnerPanel from '../components/IloiloPartnerPanel.jsx';
-import BatchMap from '../components/BatchMap.jsx';
+import './ResidentMarket.css';
 
 import { BatchSkeletons } from '../components/LoadingSkeletons.jsx';
 import { getDeviceToken, getGuestProfile } from '../utils/identity.js';
@@ -42,10 +42,46 @@ function distanceKmFromGeoJson(fromCoords, location) {
   return 6371 * 2 * Math.atan2(Math.sqrt(boundedA), Math.sqrt(1 - boundedA));
 }
 
+// Hour of day in Iloilo (Asia/Manila), whatever the device's time zone.
+function manilaHour(at) {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', hourCycle: 'h23' }).format(new Date(at)));
+  return Number.isFinite(hour) ? hour : new Date(at).getHours();
+}
+
+function greetingFor(at, name) {
+  const hour = manilaHour(at);
+  const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const first = String(name || '').trim().split(/\s+/)[0];
+  return first ? `${part}, ${first.charAt(0).toUpperCase()}${first.slice(1)}` : part;
+}
+
+// What to say when nothing is posted: when stores usually post, relative to now.
+function dropWindowNote(at) {
+  const hour = manilaHour(at);
+  if (hour >= 19 && hour < 21) return { title: 'Drop time is now', body: 'Stores usually post their surplus between 7 and 9 PM. New food tends to appear any minute, and this list checks for it every 30 seconds.' };
+  if (hour >= 21) return { title: 'Tonight’s drops are done', body: 'Stores usually post between 7 and 9 PM. Check back tomorrow evening, or browse the stores near you in the meantime.' };
+  const hoursLeft = 19 - hour;
+  return { title: 'Nothing posted yet today', body: `Stores usually post their surplus between 7 and 9 PM, near closing time. That’s ${hoursLeft <= 1 ? 'within the hour' : `in about ${hoursLeft} hours`}.` };
+}
+
 function formatDistance(km) {
   if (!Number.isFinite(km) || km < 0) return '';
   if (km < 1) return `${Math.max(1, Math.round(km * 1000))} m away`;
   return `${km.toFixed(1)} km away`;
+}
+
+const CATEGORY_LABELS = { All: 'All food', 'Surprise Magic Bayong': 'Magic Bayong', 'Last-Hour Flash Drop': 'Flash Drop', 'Free for NGOs': 'NGO donations' };
+
+function SearchIcon() {
+  return <svg className="rs-search-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" /><path d="M16 16l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
+}
+
+function ChevronIcon() {
+  return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M7 10l5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+function PinIcon() {
+  return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="12" cy="10" r="2.3" stroke="currentColor" strokeWidth="1.8" /></svg>;
 }
 
 // The circle that drops in under the header while pulling, then spins.
@@ -59,18 +95,18 @@ function PullIndicator({ distance, phase, threshold }) {
   </>;
 }
 
-export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
+export default function MarketplacePage({ session, activeClaim = null, onShowPickupPass, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
   // NGO-only food (donations, priority windows) is listed for verified NGOs only.
   const viewerIsVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true);
   const navigate = useNavigate();
-  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [selected, setSelected] = useState(null);
+  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [selected] = useState(null);
   const [now, setNow] = useState(serverNow());
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [userCoords, setUserCoords] = useState(null);
   const [locationStatus, setLocationStatus] = useState('idle');
   const [reportBatch, setReportBatch] = useState(null);
-  const [focusedPartner, setFocusedPartner] = useState(null);
   const [reportBusy, setReportBusy] = useState(false);
+  const [query, setQuery] = useState('');
   const hasLoadedBatches = useRef(false);
   const origin = useMemo(() => userCoords ? { lng: userCoords[0], lat: userCoords[1] } : null, [userCoords]);
   const refresh = useCallback(async (signal, point, { quiet = false } = {}) => {
@@ -181,7 +217,9 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     && !(batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > now))), [batches, viewerIsVerifiedNgo, now]);
   const townBatches = useMemo(() => viewableBatches.filter(batch => matchesMunicipality(batch.merchantId?.municipality, municipality)), [viewableBatches, municipality]);
   const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
     const matching = townBatches.filter(batch => {
+      if (needle && ![batch.itemName, batch.isMagicBayong ? 'surprise magic bayong' : '', batch.merchantId?.storeName, batch.merchantId?.barangay, batch.merchantId?.municipality].some(value => String(value || '').toLowerCase().includes(needle))) return false;
       const flashActive = Boolean(batch.isFlashDropEnabled && new Date(batch.expiresAt).getTime() - now <= 30 * 60 * 1000);
       return filter === 'All'
         || (filter === 'Under ₱30' && !batch.isDonationOnly && Number(batch.price) < 30)
@@ -192,7 +230,7 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     if (!userCoords) return matching;
     return matching.map(batch => ({ ...batch, distanceKm: distanceKmFromGeoJson(userCoords, batch.merchantId?.location) }))
       .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
-  }, [townBatches, filter, now, userCoords]);
+  }, [townBatches, filter, now, userCoords, query]);
   function claim(batch) { const isVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true); const flashActive = isFlashDropActive(batch); const priorityActive = batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > serverNow(); if ((batch.isDonationOnly || priorityActive) && !isVerifiedNgo) { onNotice(batch.isDonationOnly ? 'NGO Donation Only. This batch is reserved for verified NGO and shelter accounts.' : `Reserved for Verified NGOs until ${new Date(batch.ngoPriorityUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`); if (batch.isDonationOnly && !session) onPartnerSignIn(); return; } onClaim({ ...batch, verifiedNgo: isVerifiedNgo, flashActive, quotePrice: getEffectiveUnitPrice(batch, serverNow(), { verifiedNgo: isVerifiedNgo }) }); }
   async function submitReport({ type, note, photoProof }) {
     if (!reportBatch || reportBusy) return;
@@ -212,12 +250,12 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     finally { setReportBusy(false); }
   }
   // Tapping a pin highlights its card but keeps the map in view, so the pin's popup (with Get directions) stays on screen.
-  const selectOnMap = useCallback(batch => { setSelected(batch._id); }, []);
+  // "Show on map" on a store opens the map page, flown to that store.
   const navigateToPartner = useCallback(partner => {
-    setFocusedPartner(partner || null);
-    document.querySelector('.buyer-map-showcase')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, []);
+    navigate('/map', { state: { partnerId: partner?._id ? String(partner._id) : '' } });
+  }, [navigate]);
   const [mobileTab, setMobileTab] = useState('list');
+<<<<<<< HEAD
   // A new-food alert opens /?batch=<id>: highlight that listing and scroll to it.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedBatch = searchParams.get('batch');
@@ -234,31 +272,62 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     setSearchParams(params => { params.delete('batch'); return params; }, { replace: true });
   }, [linkedBatch, loading, batches, onNotice, setSearchParams]);
   function resetFilters() { setFilter('All'); setMunicipality('All Iloilo'); }
+=======
+  function resetFilters() { setFilter('All'); setMunicipality('All Iloilo'); setQuery(''); }
+  const filtersActive = filter !== 'All' || municipality !== 'All Iloilo' || Boolean(query.trim());
+  const dropNote = dropWindowNote(now);
+  const liveStoreCount = useMemo(() => new Set(viewableBatches.map(batch => String(batch.merchantId?._id || batch.merchantId || ''))).size, [viewableBatches]);
+  // Phones show one panel at a time; elsewhere the store list sits beside the food.
+  function showStores() { setMobileTab('map'); document.querySelector('.partner-hub-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+>>>>>>> 5cdff0062e5989915b4e81ffb3b46de0e2152063
   function postSurplus() { if (session?.role === 'merchant') navigate('/workspace'); else onPartnerSignIn(); }
-  return <main className="market-shell">
+  return <main className="market-shell rs">
     <PullIndicator {...pull} />
     {offline && <div className="alert-banner mb-4" role="alert">You’re offline. Reconnect to refresh batches and make a pickup reservation.</div>}
-    <div className="market-heading">
-      <div><p className="eyebrow">Local food rescue · Philippines</p><h1>Good food, Near by.</h1><p>Discover surplus from nearby food partners wherever you are.</p></div>
-      <div className={`location-label location-${locationStatus}`} aria-live="polite">
-        {locationStatus === 'locating' ? <button type="button" className="location-action locating" disabled><svg className="location-spinner" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="42 16" /></svg>Locating...</button> : <>
-          {locationStatus === 'active' && <span className="live-dot" aria-hidden="true" />}
-          <span>{locationStatus === 'active' ? 'Sorted near your location' : 'Sorted by latest'}</span>
-          {locationStatus !== 'denied' && <button type="button" className={`location-action ${locationStatus === 'idle' ? 'primary' : ''}`} onClick={locateMe}>{locationStatus === 'idle' ? 'Locate me' : 'Update'}</button>}
-        </>}
+    <header className="rs-top">
+      <div className="rs-top-row">
+        <div className={`rs-locate location-${locationStatus}`} aria-live="polite">
+          {locationStatus === 'locating'
+            ? <button type="button" className="rs-location-chip" disabled><PinIcon /><span>Finding you…</span></button>
+            : <button type="button" className="rs-location-chip" onClick={locateMe} aria-label={locationStatus === 'active' ? 'Update your location' : 'Use my location to sort food by distance'}>
+              <PinIcon /><span><strong>{locationStatus === 'active' ? 'Near you' : 'Iloilo'}</strong>{locationStatus === 'active' ? ' · sorted by distance' : ' · sort by distance'}</span><ChevronIcon />
+            </button>}
+        </div>
+        <label className={`rs-category-select ${filter !== 'All' ? 'is-active' : ''}`}>
+          <span className="sr-only">Food category</span>
+          <select value={filter} onChange={event => setFilter(event.target.value)}>
+            {(viewerIsVerifiedNgo ? FILTERS : FILTERS.filter(label => label !== 'Free for NGOs')).map(label => <option key={label} value={label}>{CATEGORY_LABELS[label] || label}</option>)}
+          </select>
+          <ChevronIcon />
+        </label>
       </div>
+      <h1 className="rs-greeting">{greetingFor(now, session?.name)}</h1>
+      <p className="rs-lede" aria-live="polite">{loading ? 'Checking what nearby stores have left…' : viewableBatches.length
+        ? `${viewableBatches.length} ${viewableBatches.length === 1 ? 'batch' : 'batches'} from ${liveStoreCount} ${liveStoreCount === 1 ? 'store' : 'stores'} ready to reserve.`
+        : 'Reserve surplus from verified stores, then pick it up before the store’s cutoff.'}</p>
+      <label className="rs-search">
+        <SearchIcon />
+        <span className="sr-only">Search food or stores</span>
+        <input id="rs-search-input" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="What would you like to rescue?" autoComplete="off" enterKeyHint="search" />
+        {query && <button type="button" className="rs-search-clear" onClick={() => setQuery('')} aria-label="Clear search">×</button>}
+      </label>
+    </header>
+    {activeClaim && <section className="rs-active-pickup" aria-label="Your current pickup">
+      <div><p className="rs-active-kicker">{activeClaim.paymentStatus === 'awaiting_proof' || activeClaim.paymentStatus === 'proof_rejected' ? 'Finish your payment' : 'Your pickup'}</p>
+        <p className="rs-active-what"><strong>{Number(activeClaim.quantity ?? activeClaim.qty) || 1} × {activeClaim.itemName || 'Reserved food'}</strong>{activeClaim.storeName && <> at {activeClaim.storeName}</>}</p>
+        {activeClaim.pickupDeadline && <p className="rs-active-when">Pick up before {new Date(activeClaim.pickupDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
+      <button type="button" className="rs-active-button" onClick={onShowPickupPass}>Show pickup pass</button>
+    </section>}
+    {locationStatus === 'denied' && <div className="location-denied-notice" role="status"><span>We couldn’t get your location. Allow location for this site in your browser settings, then try again.</span><button type="button" onClick={locateMe}>Try again</button></div>}
+    <div className="rs-list-head">
+      <h2 className="rs-section-title">{query.trim() ? `Results for “${query.trim()}”` : 'Available now'}</h2>
+      <div className="mobile-market-tabs" role="group" aria-label="Marketplace view"><button type="button" aria-pressed={mobileTab === 'list'} className={mobileTab === 'list' ? 'active' : ''} onClick={() => setMobileTab('list')}>Food <span>{visible.length}</span></button><button type="button" aria-pressed={mobileTab === 'map'} className={mobileTab === 'map' ? 'active' : ''} onClick={() => setMobileTab('map')}>Stores <span>{partners.length || ''}</span></button></div>
     </div>
-    {locationStatus === 'denied' && <div className="location-denied-notice" role="status"><span>Location blocked — enable GPS in browser settings</span><button type="button" onClick={locateMe}>Retry</button></div>}
-    <div className="market-filter-toolbar"><div className="filter-row" role="group" aria-label="Filter food batches">{(viewerIsVerifiedNgo ? FILTERS : FILTERS.filter(label => label !== 'Free for NGOs')).map(label => <button key={label} className={`filter-pill ${filter === label ? 'active' : ''}`} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}</div></div>
-    <div className="mobile-market-tabs" role="tablist" aria-label="Marketplace view"><button role="tab" aria-selected={mobileTab === 'map'} className={mobileTab === 'map' ? 'active' : ''} onClick={() => setMobileTab('map')}>Partner hubs</button><button role="tab" aria-selected={mobileTab === 'list'} className={mobileTab === 'list' ? 'active' : ''} onClick={() => setMobileTab('list')}>Batches <span>{visible.length}</span></button></div>
-    <div className="market-grid"><section className={`batch-list ${mobileTab === 'map' ? 'mobile-market-hidden' : ''}`} aria-label="Available surplus batches">{loading && <BatchSkeletons />}{error && <div className="empty-state" role="alert"><h2>Marketplace paused</h2><p>{error}</p><button className="secondary-button mt-4" onClick={() => void refreshMarketplace()}>Try again</button></div>}{!loading && !error && visible.length === 0 && <section className="evening-empty-state" aria-labelledby="evening-empty-title"><p className="eyebrow">Iloilo evening rescue schedule</p><h2 id="evening-empty-title">No batches match these filters yet</h2><p>Local bakeries and eateries typically post surplus between <strong>7:00 PM and 9:00 PM</strong>, near closing time.</p><div className="evening-schedule-window"><span>Typical drop window</span><strong>7:00–9:00 PM</strong></div><div className="evening-empty-actions"><button type="button" className="secondary-button" onClick={resetFilters}>Reset filters</button><button type="button" className="text-button" onClick={postSurplus}>Merchant? Post a batch</button></div></section>}{visible.map(batch => <div key={batch._id} data-batch={batch._id} className={selected === batch._id ? 'ring-2 ring-forest rounded-lg' : ''}><BatchCard batch={batch} isNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} distanceLabel={formatDistance(batch.distanceKm)} onClaim={claim} onSignIn={onPartnerSignIn} onReport={setReportBatch} /></div>)}</section><div className={mobileTab === 'list' ? 'mobile-market-hidden' : ''}><IloiloPartnerPanel partners={partners} fallbackBatches={viewableBatches} loading={partnersLoading} error={partnerError} selectedMunicipality={municipality} onMunicipalityChange={setMunicipality} onNavigate={navigateToPartner} userCoords={userCoords} distanceKmFromGeoJson={distanceKmFromGeoJson} formatDistance={formatDistance} /></div></div>
-    <section className="buyer-map-showcase" aria-labelledby="buyer-map-title">
-      <div className="buyer-map-heading">
-        <div><p className="eyebrow">Local pickup network</p><h2 id="buyer-map-title">Explore food rescue around Iloilo</h2><p>See active partner locations and surplus batches across Iloilo City and nearby towns.</p></div>
-        <div className="buyer-map-summary" aria-label="Marketplace map summary"><span><i className="buyer-map-dot" /> {partners.length ? `${partners.length} verified ${partners.length === 1 ? 'partner' : 'partners'}` : partnersLoading ? 'Loading partners…' : partnerError ? 'Partners unavailable' : '0 verified partners'}</span><span>{viewableBatches.length} active {viewableBatches.length === 1 ? 'batch' : 'batches'}</span></div>
-      </div>
-      <BatchMap batches={viewableBatches} partners={partners} focusedPartner={focusedPartner} userCoords={userCoords} onSelect={selectOnMap} className="buyer-map-canvas" />
-    </section>
+    <div className="market-grid"><section className={`batch-list ${mobileTab === 'map' ? 'mobile-market-hidden' : ''}`} aria-label="Available surplus batches">{loading && <BatchSkeletons />}{error && <div className="empty-state" role="alert"><h2>Marketplace paused</h2><p>{error}</p><button className="secondary-button mt-4" onClick={() => void refreshMarketplace()}>Try again</button></div>}{!loading && !error && visible.length === 0 && (filtersActive
+        ? <section className="evening-empty-state rs-empty" aria-labelledby="evening-empty-title"><p className="eyebrow">{query.trim() ? 'Search' : filter !== 'All' ? CATEGORY_LABELS[filter] || filter : municipality}</p><h2 id="evening-empty-title">{query.trim() ? 'No food matches your search' : 'Nothing matches this filter right now'}</h2><p>{viewableBatches.length ? `There ${viewableBatches.length === 1 ? 'is 1 batch' : `are ${viewableBatches.length} batches`} available with no filter.` : 'No store has food posted at the moment.'}</p><div className="evening-empty-actions"><button type="button" className="primary-button" onClick={resetFilters}>Show all food</button></div></section>
+        : <section className="evening-empty-state rs-empty" aria-labelledby="evening-empty-title"><p className="eyebrow">Typical drop window · 7–9 PM</p><h2 id="evening-empty-title">{dropNote.title}</h2><p>{dropNote.body}</p><div className="evening-empty-actions">{session?.role === 'user'
+          ? <button type="button" className="secondary-button rs-phone-only" onClick={showStores}>See stores near you</button>
+          : <><button type="button" className="secondary-button rs-phone-only" onClick={showStores}>See stores near you</button><button type="button" className="text-button" onClick={postSurplus}>Merchant? Post a batch</button></>}</div></section>)}{visible.map(batch => <div key={batch._id} data-batch={batch._id} className={selected === batch._id ? 'ring-2 ring-forest rounded-lg' : ''}><BatchCard batch={batch} isNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} distanceLabel={formatDistance(batch.distanceKm)} onClaim={claim} onSignIn={onPartnerSignIn} onReport={setReportBatch} /></div>)}</section><div className={mobileTab === 'list' ? 'mobile-market-hidden' : ''}><IloiloPartnerPanel partners={partners} fallbackBatches={viewableBatches} loading={partnersLoading} error={partnerError} selectedMunicipality={municipality} onMunicipalityChange={setMunicipality} onNavigate={navigateToPartner} userCoords={userCoords} distanceKmFromGeoJson={distanceKmFromGeoJson} formatDistance={formatDistance} /></div></div>
     <ReportModal isOpen={Boolean(reportBatch)} batch={reportBatch} isLoading={reportBusy} onSubmit={submitReport} onCancel={() => { if (!reportBusy) setReportBatch(null); }} />
   </main>;
 }

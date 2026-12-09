@@ -17,12 +17,18 @@ import { MARKET_REFRESHED_EVENT } from './utils/events.js';
 import { setIconBadge, turnOffPhoneAlerts } from './utils/pushAlerts.js';
 import { safeImageUrl } from './utils/safeImageUrl.js';
 import NotificationBell, { MessagesLink } from './components/NotificationBell.jsx';
+<<<<<<< HEAD
 import { announceInboxChange, canUseMessages, useInboxSummary } from './utils/inbox.js';
+=======
+import ResidentTabBar from './components/ResidentTabBar.jsx';
+import { canUseMessages, useInboxSummary } from './utils/inbox.js';
+>>>>>>> 5cdff0062e5989915b4e81ffb3b46de0e2152063
 
 const PartnerDashboardPage = lazy(() => import('./pages/PartnerDashboardPage.jsx'));
 const AdminQueue = lazy(() => import('./pages/AdminQueue.jsx'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage.jsx'));
 const MessagesPage = lazy(() => import('./pages/MessagesPage.jsx'));
+const MapPage = lazy(() => import('./pages/MapPage.jsx'));
 // Pages and dialogs most visitors never open load on demand.
 const AuthPage = lazy(() => import('./pages/AuthPage.jsx'));
 const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage.jsx'));
@@ -103,9 +109,13 @@ function AppShell() {
     if (item.type === 'message' && location.pathname === '/messages') return;
     setNotice(`${item.title} — ${item.body}`);
   });
+<<<<<<< HEAD
   const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/admin/login' ? 'adminLogin' : location.pathname === '/admin/activate' ? 'adminActivate' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : location.pathname === '/messages' ? 'messages' : 'market';
+=======
+  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/admin/login' ? 'adminLogin' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : location.pathname === '/messages' ? 'messages' : location.pathname === '/map' ? 'map' : 'market';
+>>>>>>> 5cdff0062e5989915b4e81ffb3b46de0e2152063
   if (session?.token) api.defaults.headers.common.Authorization = `Bearer ${session.token}`; else delete api.defaults.headers.common.Authorization;
-  useEffect(() => { if (['/login', '/profile', '/messages'].includes(location.pathname) && !session) { setAuthIntent({ mode: 'login', role: 'user' }); setLoginOpen(true); } }, [location.pathname, session]);
+  useEffect(() => { if (['/login', '/profile', '/messages', '/map'].includes(location.pathname) && !session) { setAuthIntent({ mode: 'login', role: 'user' }); setLoginOpen(true); } }, [location.pathname, session]);
   // Admins sign in on their own page (email, password and the admin code).
   useEffect(() => {
     if (location.pathname === '/admin' && !session) navigate('/admin/login', { replace: true });
@@ -286,12 +296,13 @@ function AppShell() {
     </div>;
   }
   const adminSide = view === 'admin' && session?.role === 'admin';
-  return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}${view === 'messages' ? ' is-messages' : ''}${adminSide ? ' is-admin-side' : ''}`}>
+  return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}${view === 'messages' ? ' is-messages' : ''}${adminSide ? ' is-admin-side' : ''}${session && (['market', 'profile', 'map'].includes(view) || (view === 'messages' && session.role === 'user')) ? ' rs-frame' : ''}${session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view) ? ' has-rs-tabbar' : ''}`}>
     <header className="site-header site-header-editorial">
       <div className="nav-inner">
         <Link className="brand" to="/" aria-label="SalbarKain home"><Logo title="SalbarKain" /></Link>
         <nav className="header-nav" aria-label="Main navigation">
           <Link className={view === 'market' ? 'nav-link is-current' : 'nav-link'} to="/">{session ? 'Explore' : 'Home'}</Link>
+          {session && <Link className={view === 'map' ? 'nav-link is-current' : 'nav-link'} to="/map">Map</Link>}
           <Link className={view === 'how' ? 'nav-link is-current' : 'nav-link'} to="/how-it-works">How it works</Link>
           <Link className={view === 'about' ? 'nav-link is-current' : 'nav-link'} to="/about">About</Link>
         </nav>
@@ -340,9 +351,10 @@ function AppShell() {
       </div>
     </header>
     <div className="app-main flex-1 pb-20">
-      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} onSessionUpdate={handleSessionProfileUpdate} onSessionEnded={endAdminSession} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">{session ? 'You are signed in with a buyer or partner account. Sign out, then choose “Sign in as admin”.' : 'Opening the admin sign-in…'}</p>{session && <button className="primary-button" onClick={requestLogout}>Sign out</button>}</section></main> : view === 'dashboard' && session && !['user', 'admin'].includes(session.role) ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'messages' ? <Suspense fallback={<main className="messages-shell"><p className="loading-line">Opening messages…</p></main>}><MessagesPage session={session} onSignIn={() => openAuth('login')} onBrowse={() => navigate(session?.role === 'ngo' ? '/workspace' : '/')} /></Suspense> : view === 'how' || view === 'about' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Loading…</p></main>}>{view === 'how' ? <HowItWorksPage /> : <AboutPage />}</Suspense> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
+      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} onSessionUpdate={handleSessionProfileUpdate} onSessionEnded={endAdminSession} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">{session ? 'You are signed in with a buyer or partner account. Sign out, then choose “Sign in as admin”.' : 'Opening the admin sign-in…'}</p>{session && <button className="primary-button" onClick={requestLogout}>Sign out</button>}</section></main> : view === 'dashboard' && session && !['user', 'admin'].includes(session.role) ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'messages' ? <Suspense fallback={<main className="messages-shell"><p className="loading-line">Opening messages…</p></main>}><MessagesPage session={session} onSignIn={() => openAuth('login')} onBrowse={() => navigate(session?.role === 'ngo' ? '/workspace' : '/')} /></Suspense> : view === 'map' && session ? <Suspense fallback={<main className="market-shell rs"><p className="loading-line">Opening the map…</p></main>}><MapPage session={session} /></Suspense> : view === 'how' || view === 'about' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Loading…</p></main>}>{view === 'how' ? <HowItWorksPage /> : <AboutPage />}</Suspense> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
     </div>
     <RescueToast />
+    {session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view) && <ResidentTabBar unreadMessages={inbox.unreadMessages} />}
     <Footer showAdminLink={!session} />
     {loginOpen && <Suspense fallback={null}><AuthPage key={`${authIntent.mode}-${authIntent.role}`} initialMode={authIntent.mode} initialRole={authIntent.role} onClose={() => setLoginOpen(false)} onLogin={handleLogin} /></Suspense>}
     <ConfirmModal isOpen={logoutConfirmOpen} title="Sign out of SalbarKain?" message="You will need to sign back in to manage batches or verify pickups." confirmLabel="Sign out" cancelLabel="Stay signed in" onConfirm={logout} onCancel={() => setLogoutConfirmOpen(false)} />

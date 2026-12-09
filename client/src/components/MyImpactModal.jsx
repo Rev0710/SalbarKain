@@ -81,7 +81,7 @@ export default function MyImpactModal({ session, onClose }) {
   const adminJurisdiction = 'All SalbarKain partners';
   const guestImpact = impact?.role === 'guest' ? impact : null;
 
-  return <div className="overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+  return <div className="overlay rs-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
     <section className="dialog w-full max-w-md role-impact-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-title">
       <button className="close-button" onClick={onClose} aria-label="Close">×</button>
       {role === 'merchant' ? <>
