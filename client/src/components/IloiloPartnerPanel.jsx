@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
+import { artSrc } from './EditorialKit.jsx';
 
 function normalizedMunicipality(value = '') {
   const text = String(value || '').trim().replace(/\s+/g, ' ');
@@ -121,7 +122,7 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
   };
   return <aside className="partner-hub-shell" aria-label="Iloilo surplus hubs and pickup radar">
     <div className="partner-hub-header">
-      <div><p className="eyebrow">Iloilo surplus hubs</p><h2>Partner storefronts &amp; barangay radar</h2><p className="partner-hub-subtitle">Verified food partners across Iloilo City and nearby municipalities.</p></div>
+      <div><p className="eyebrow">Verified stores</p><h2>Stores near you</h2><p className="partner-hub-subtitle">Every store here passed a business check. A green dot on a town means food is posted there now.</p></div>
     </div>
     <div className="partner-municipality-row" role="group" aria-label="Filter partners by municipality">
       {municipalities.map((town) => <button key={town} type="button" className={`partner-municipality-pill ${selectedMunicipality === town ? 'active' : ''}`} aria-pressed={selectedMunicipality === town} aria-label={`${town}, ${storesIn(town)} verified ${storesIn(town) === 1 ? 'store' : 'stores'}, ${activeBatchesIn(town)} with food posted now`} title={`${storesIn(town)} ${storesIn(town) === 1 ? 'store' : 'stores'} · ${activeBatchesIn(town)} live ${activeBatchesIn(town) === 1 ? 'listing' : 'listings'}`} onClick={() => onMunicipalityChange(town)}>{town}{activeBatchesIn(town) > 0 && <i className="partner-municipality-dot" aria-hidden="true" />}<span>{storesIn(town)}</span></button>)}
@@ -129,24 +130,43 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
     <div className="partner-radar-list" aria-live="polite">
       {loading && <p className="partner-radar-note" role="status">Loading verified food partners…</p>}
       {error && !directory.length && <p className="partner-radar-note" role="status">Partner locations could not load just now. Try refreshing the marketplace.</p>}
-      {!loading && !filtered.length && <div className="partner-radar-empty"><h3>No verified partners in this filter yet</h3><p>Verified local bakeries, eateries, groceries, and shelters will appear here.</p></div>}
+      {!loading && !filtered.length && <div className="partner-radar-empty"><h3>No verified stores here yet</h3><p>Bakeries, eateries and groceries appear here once they pass the business check.</p></div>}
       {filtered.map((store) => {
         const activePacks = Math.max(0, Number(store.activePackCount) || 0);
         const activeBatchCount = Math.max(0, Number(store.activeBatchCount) || 0);
         const closesAt = store.closesAt ? new Date(store.closesAt) : null;
         const urgent = activeBatchCount > 0 && closesAt && closesAt.getTime() - serverNow() <= 45 * 60 * 1000;
-        return <article className="partner-store-row" key={store._id}>
-          <div className="partner-store-main">
-            <div className="partner-store-name-line">{safeImageUrl(store.storefrontPhotoUrl) && <img className="partner-store-avatar" src={safeImageUrl(store.storefrontPhotoUrl)} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling.hidden = false; }} />}<span className="partner-store-avatar partner-store-avatar-fallback" aria-hidden="true" hidden={Boolean(safeImageUrl(store.storefrontPhotoUrl))}>{(store.storeName || 'S').trim().charAt(0).toUpperCase()}</span><h3 title={store.storeName}>{store.storeName || 'Verified food partner'}</h3><span className="partner-verified" title="KYB verified">✓ Verified</span></div>
-            <p className="partner-store-location">{partnerLocation(store)}{Number.isFinite(store.distanceKm) && <span className="partner-distance"> · {formatDistance(store.distanceKm)}</span>}</p>
-            <p className={`partner-store-status ${urgent ? 'urgent' : activeBatchCount ? 'available' : 'upcoming'}`}>
-              {activeBatchCount > 0 ? `${activePacks} ${activePacks === 1 ? 'pack' : 'packs'} active · Pickup until ${formatTime(store.closesAt) || 'soon'}` : idleStatus(store)}
-            </p>
+        const photo = safeImageUrl(store.storefrontPhotoUrl);
+        const name = store.storeName || 'Verified food partner';
+        const live = activeBatchCount > 0;
+        const status = live ? `${activePacks} ${activePacks === 1 ? 'pack' : 'packs'} left` : store.openNow === false ? 'Closed now' : 'No food yet';
+        const idleSide = Number.isFinite(store.distanceKm) ? ['away', formatDistance(store.distanceKm)] : formatClock(store.closingTime) ? ['closes', formatClock(store.closingTime)] : null;
+        return <article className={`partner-store-row ${live ? 'is-live' : ''}`} key={store._id}>
+          <div className="partner-store-media">
+            {photo
+              ? <img className="partner-store-photo" src={photo} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />
+              : <img className="partner-store-art" src={artSrc('store', true)} alt="" loading="lazy" />}
+            <span className={`partner-store-chip ${urgent ? 'urgent' : live ? 'live' : ''}`}>
+              {live
+                ? <><i className="partner-store-chip-dot" aria-hidden="true" />{urgent ? 'Closing soon' : 'Food now'}</>
+                : <><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.4 6.6 11.4 12.5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>Verified</>}
+            </span>
+            <button type="button" className="partner-navigate" onClick={() => onNavigate?.(store)} aria-label={`Show ${name} on the map`} title="Show on map">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.4" /></svg>
+            </button>
           </div>
-          <button type="button" className="partner-navigate" onClick={() => onNavigate?.(store)} aria-label={`Show ${store.storeName || 'partner store'} on the Iloilo map`}>Show on map <span aria-hidden="true">⌖</span></button>
+          <div className="partner-store-body">
+            <div className="partner-store-main">
+              <h3 title={name}>{name}</h3>
+              <p className="partner-store-location">{partnerLocation(store)}<span aria-hidden="true"> · </span><span className={`partner-store-status ${urgent ? 'urgent' : live ? 'available' : 'upcoming'}`} title={live ? undefined : idleStatus(store)}>{status}</span></p>
+            </div>
+            <p className="partner-store-side">{live
+              ? <><span>until</span><strong>{formatTime(store.closesAt) || 'soon'}</strong></>
+              : idleSide && <><span>{idleSide[0]}</span><strong>{idleSide[1]}</strong></>}</p>
+          </div>
         </article>;
       })}
-      {!loading && !error && <p className="partner-radar-footnote">Numbers show verified stores in each area; a green dot means food is posted there now. Store hours are set by each store, so check a batch’s pickup cutoff before travelling.</p>}
+      {!loading && !error && <p className="partner-radar-footnote">Store hours come from each store. Check a batch’s pickup cutoff before you travel.</p>}
     </div>
   </aside>;
 }

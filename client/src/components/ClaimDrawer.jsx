@@ -86,27 +86,41 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
   const storageLabel = ({ room_temp_baked: 'Room Temp / Baked Goods', refrigerated_cooked: 'Refrigerated / Cooked Meal' })[batch.storageType] || 'Ask the store about storage';
   const consumeLabel = ({ '2_hours': '2 Hours', tonight: 'Tonight', '24_hours': '24 Hours' })[batch.consumeWithin] || 'Follow the posted pickup cutoff';
   const storePhotoUrl = safeImageUrl(merchant.storefrontPhotoUrl);
+  const wasPrice = Number(batch.originalPrice);
+  const discount = !donationOnly && Number.isFinite(wasPrice) && wasPrice > unitPrice ? Math.round((1 - unitPrice / wasPrice) * 100) : 0;
+  const cutoffLabel = batch.expiresAt ? new Date(batch.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'the store’s cutoff';
 
-  return <div className="overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
-    <section className="dialog drawer" role="dialog" aria-modal="true" aria-labelledby="claim-title">
-      <button className="close-button" onClick={onClose} aria-label="Close">×</button>
-      <p className="eyebrow">Food details and pickup</p>
-      <h2 id="claim-title" className="mt-2 text-2xl font-semibold">{batch.isMagicBayong ? 'Surprise Magic Bayong' : batch.itemName}</h2>
+  return <div className="overlay rs-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+    <section className="dialog drawer rs-drawer" role="dialog" aria-modal="true" aria-labelledby="claim-title">
+      <div className="rs-detail-bar">
+        <button type="button" className="rs-round-button" onClick={onClose} aria-label="Close and go back to the food list"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
+        <p className="rs-detail-bar-title">Pickup details</p>
+        <span className="rs-detail-bar-spacer" aria-hidden="true" />
+      </div>
+      <div className="rs-detail-media">
+        <img src={safeImageUrl(batch.photoUrl) || '/demo-images/pandesal.svg'} alt="" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/demo-images/pandesal.svg'; }} />
+        {discount > 0 && <span className="rs-card-tag">-{discount}%</span>}
+      </div>
+      <h2 id="claim-title">{batch.isMagicBayong ? 'Surprise Magic Bayong' : batch.itemName}</h2>
       {batch.isMagicBayong && <p className="form-note">Contents / assortment: {batch.itemName}</p>}
+      <ul className="rs-meta rs-detail-meta" aria-label="Details">
+        <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" /><path d="M12 8v4.5l3 1.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>Until {cutoffLabel}</li>
+        <li>{remaining} {remaining === 1 ? 'pack' : 'packs'} left</li>
+        <li><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" fill="#F2A83B" /></svg>{Number(merchant.totalReviews) > 0 ? `${Number(merchant.averageRating || 0).toFixed(1)} (${merchant.totalReviews})` : 'New store'}</li>
+      </ul>
+      <p className="claim-price-line">{donationOnly || (flashActive && isNgo) ? 'Free for verified NGOs' : <>₱{unitPrice.toFixed(2)} <span>per pack</span></>}{flashActive && !donationOnly && <span className="flash-badge ml-2">Flash Drop</span>}</p>
       <div className="claim-store-identity">
         {storePhotoUrl
           ? <><img className="store-logo-avatar" src={storePhotoUrl} alt={`${merchantName} logo`} onError={event => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling.hidden = false; }} /><span className="store-logo-avatar store-logo-fallback" aria-hidden="true" hidden>{merchantName.trim().charAt(0).toUpperCase()}</span></>
           : <span className="store-logo-avatar store-logo-fallback" aria-hidden="true">{merchantName.trim().charAt(0).toUpperCase()}</span>}
         <div><strong>{merchantName}</strong>{merchantLocation && <span>{merchantLocation}</span>}</div>
       </div>
-      <p className="claim-price-line">{donationOnly || (flashActive && isNgo) ? 'Free for verified NGOs' : `₱${unitPrice.toFixed(2)} per pack`}{flashActive && !donationOnly && <span className="flash-badge ml-2">Flash Drop</span>}</p>
       {Number(batch.verifiedSpoilageFlags) === 1 && <p className="verified-spoilage-warning" role="status">⚠ 1 Verified Spoilage Report · Under admin review</p>}
-      {batch.merchantId?.averageRating > 0 && <p className="merchant-rating-pill">★ {Number(batch.merchantId.averageRating).toFixed(1)} · {batch.merchantId.totalReviews || 0} verified reviews</p>}
       {merchantReviews.length > 0 && <section className="public-merchant-reviews" aria-label="Recent verified buyer reviews"><h3>Recent verified reviews</h3>{merchantReviews.map(review => <article key={review.id}><div><strong>{review.buyerFirstName}</strong><span className="merchant-review-stars" aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(review.rating)}</span></div>{review.reviewComment && <p>{review.reviewComment}</p>}</article>)}</section>}
       {batch.isMagicBayong && <p className="form-note">Mixed end-of-night leftovers · estimated retail value ₱{Number(batch.retailValue || 0).toFixed(2)}</p>}
       {ngoReserved && <p className="priority-note reservation-lock" role="status">{donationOnly ? 'NGO Donation Only' : `Reserved for Verified NGOs until ${new Date(batch.ngoPriorityUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}</p>}
       <section className="food-safety-block" aria-label="Food safety details">
-        <h3>Storage and allergens</h3><p>{storageLabel} · Consume within {consumeLabel}</p>
+        <h3>About this food</h3><p>{storageLabel} · Consume within {consumeLabel}</p>
         {batch.safeUntil && <p>Safe until {new Date(batch.safeUntil).toLocaleString()}</p>}
         <div className="allergen-tags">{(batch.allergens?.length ? batch.allergens : ['Safety details unavailable']).map(tag => <span key={tag} className="allergen-tag">{tag}</span>)}</div>
         {batch.keyIngredients && <p>Key ingredients: {batch.keyIngredients}</p>}
@@ -114,15 +128,15 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
       </section>
       <form className="mt-6 grid gap-4" onSubmit={submit}>
         <fieldset className="quantity-stepper" disabled={busy || maxQty < 1}>
-          <legend>Choose quantity <span>({isNgo ? `${remaining} available` : `up to ${MAX_GUEST_QTY} per buyer`})</span></legend>
+          <legend>How many packs? <span>({isNgo ? `${remaining} available` : `up to ${MAX_GUEST_QTY} per buyer`})</span></legend>
           <div className="quantity-stepper-controls">
             <button type="button" aria-label="Decrease quantity" disabled={qty <= 1} onClick={() => changeQuantity(qty - 1)}>−</button>
             <input aria-label="Pickup quantity" type="number" min="1" max={maxQty} step="1" inputMode="numeric" value={qty} onChange={event => changeQuantity(event.target.value)} />
             <button type="button" aria-label="Increase quantity" disabled={qty >= maxQty} onClick={() => changeQuantity(qty + 1)}>+</button>
           </div>
         </fieldset>
-        <label className="field-label">Full Name<input className="field-input" autoComplete="name" minLength="2" maxLength="100" required value={name} onChange={event => setName(event.target.value)} /></label>
-        <label className="field-label">Mobile Number<PhoneInput required value={phone} onChange={setPhone} /></label>
+        <label className="field-label">Name for pickup<input className="field-input" autoComplete="name" minLength="2" maxLength="100" required value={name} onChange={event => setName(event.target.value)} /></label>
+        <label className="field-label">Mobile number<PhoneInput required value={phone} onChange={setPhone} /></label>
         {!freePickup && !ngoReserved && <fieldset className="claim-payment">
           <legend>How you’ll pay</legend>
           {payOptions.payAtStore && payOptions.payOnline ? <div className="claim-payment-options">
@@ -138,10 +152,13 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
           </div>}
         </fieldset>}
         <label className="safety-acknowledgement"><input type="checkbox" checked={safetyAcknowledged} onChange={event => setSafetyAcknowledged(event.target.checked)} required /><span>I have reviewed the allergen and storage information.</span></label>
-        <p className="form-note">Your details stay on this device for faster claiming. One active pickup at a time per device or mobile number.</p>
+        <p className="form-note">We save these details on this device so next time is faster. You can hold one pickup at a time.</p>
         {error && <p className="alert-banner" role="alert">{error}</p>}
+        <div className="rs-claim-footer">
         <div className="order-total-summary" role="status" aria-live="polite">{donationOnly ? 'Free NGO Donation' : orderTotal === 0 ? `Free for verified NGOs (${qty} ${qty === 1 ? 'pack' : 'packs'})` : `Total to pay ${payingOnline ? 'online' : 'at the counter'}: ₱${orderTotal.toFixed(2)} (${qty} ${qty === 1 ? 'pack' : 'packs'})`}</div>
         <button className="primary-button w-full" disabled={busy || !safetyAcknowledged || (payingOnline && !refundAcknowledged) || ngoReserved || maxQty < 1}>{busy ? 'Reserving…' : ngoReserved ? 'Reserved for verified NGOs' : donationOnly ? 'Reserve donation' : payingOnline ? 'Reserve & pay online' : 'Get pickup pass'}</button>
+        {!safetyAcknowledged && !ngoReserved && maxQty > 0 && <p className="rs-claim-hint">Tick the allergen check above to continue.</p>}
+        </div>
       </form>
     </section>
   </div>;

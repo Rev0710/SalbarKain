@@ -1,0 +1,621 @@
+/* Resident side (home, food details, pickup pass, profile) in a soft food-app
+   style: light grey canvas, white cards with large radii, one warm amber accent
+   for prices, ratings and the main action, round icon buttons and a floating
+   bottom bar on phones.
+   Every selector carries at least two classes so it wins over the older
+   single-class rules in index.css, including their media queries. */
+
+.rs-frame,
+.market-shell.rs,
+.overlay.rs-overlay,
+.rs-tabbar {
+  --rs-bg: #F3F3F1;
+  --rs-surface: #FFFFFF;
+  --rs-soft: #F6F6F4;
+  --rs-ink: #1C1C1A;
+  --rs-muted: #6B6B66;
+  --rs-line: #E9E9E5;
+  --rs-amber: #123524;
+  --rs-amber-hover: #1C4A33;
+  --rs-amber-soft: #E5EEE8;
+  --rs-amber-ink: #123524;
+  --rs-on-amber: #FFFFFF;
+  --rs-red: #C8381E;
+  --rs-green: #23744A;
+  --rs-shadow: 0 10px 30px rgb(28 28 26 / 6%);
+  --rs-shadow-lift: 0 18px 40px rgb(28 28 26 / 10%);
+  --rs-font: 'Bricolage Grotesque', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --rs-ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ---------- Frame ---------- */
+.app-frame.rs-frame { background: var(--rs-bg); }
+.app-frame.rs-frame .app-footer { position: static; border-top-color: var(--rs-line); background: var(--rs-bg); color: var(--rs-muted); }
+.app-frame.has-rs-tabbar { padding-bottom: 0; }
+
+.market-shell.rs { max-width: 1240px; padding: clamp(20px, 3vw, 36px) clamp(16px, 4vw, 48px) 56px; color: var(--rs-ink); font-family: var(--rs-font); }
+.market-shell.rs :is(button, a, input):focus-visible,
+.overlay.rs-overlay :is(button, a, input, textarea):focus-visible,
+.rs-tabbar .rs-tab:focus-visible { outline: 3px solid var(--rs-amber); outline-offset: 2px; }
+.market-shell.rs .eyebrow { color: var(--rs-amber-ink); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.market-shell.rs .sr-only, .overlay.rs-overlay .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Round white icon buttons (refresh, back, call, message) */
+.market-shell.rs .rs-round-button,
+.overlay.rs-overlay .rs-round-button { display: inline-grid; flex: none; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--rs-surface); color: var(--rs-ink); box-shadow: var(--rs-shadow); text-decoration: none; cursor: pointer; transition: transform .2s ease, box-shadow .2s ease; }
+.market-shell.rs .rs-round-button:hover:not(:disabled),
+.overlay.rs-overlay .rs-round-button:hover { transform: translateY(-1px); box-shadow: var(--rs-shadow-lift); }
+.market-shell.rs .rs-round-button:disabled { cursor: wait; }
+.market-shell.rs .rs-round-button .market-refresh-icon { color: var(--rs-ink); font-size: 20px; }
+
+/* ---------- Top: location, greeting, search ---------- */
+.market-shell.rs .rs-top { display: grid; gap: 0; margin-bottom: 26px; }
+.market-shell.rs .rs-top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.market-shell.rs .rs-locate { min-width: 0; }
+.market-shell.rs .rs-location-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 0 4px 0 0; border: 0; background: none; color: var(--rs-ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.market-shell.rs .rs-location-chip > span { overflow: hidden; color: var(--rs-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-location-chip strong { color: var(--rs-ink); font-size: 15px; font-weight: 600; }
+.market-shell.rs .rs-location-chip svg { flex: none; }
+.market-shell.rs .rs-location-chip:disabled { cursor: wait; }
+.market-shell.rs .location-active .rs-location-chip > svg:first-child { color: var(--rs-amber-ink); }
+
+.market-shell.rs .rs-greeting { margin: 18px 0 0; color: var(--rs-ink); font-size: clamp(1.7rem, 3.4vw, 2.4rem); font-weight: 650; line-height: 1.1; letter-spacing: -.02em; }
+.market-shell.rs .rs-lede { margin: 8px 0 0; color: var(--rs-muted); font-size: 15px; line-height: 1.5; }
+
+.market-shell.rs .rs-search { display: flex; align-items: center; gap: 12px; max-width: 640px; min-height: 58px; margin-top: 20px; padding: 0 10px 0 20px; border: 1px solid var(--rs-line); border-radius: 999px; background: var(--rs-surface); color: var(--rs-muted); box-shadow: var(--rs-shadow); cursor: text; transition: border-color .2s ease, box-shadow .2s ease; }
+.market-shell.rs .rs-search:focus-within { border-color: var(--rs-amber); box-shadow: 0 0 0 4px rgb(18 53 36 / 18%), var(--rs-shadow); }
+.market-shell.rs .rs-search svg { flex: none; }
+.market-shell.rs .rs-search input { flex: 1; min-width: 0; height: 56px; border: 0; outline: 0; background: transparent; color: var(--rs-ink); font: inherit; font-size: 15px; }
+.market-shell.rs .rs-search input::placeholder { color: #8E8E88; }
+.market-shell.rs .rs-search input::-webkit-search-cancel-button { display: none; }
+.market-shell.rs .rs-search-clear { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--rs-soft); color: var(--rs-ink); font-size: 20px; line-height: 1; cursor: pointer; }
+
+/* ---------- Active pickup ---------- */
+.market-shell.rs .rs-active-pickup { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; margin: 0 0 26px; padding: 16px 16px 16px 22px; border-radius: 24px; background: var(--rs-ink); color: #fff; box-shadow: var(--rs-shadow-lift); }
+.market-shell.rs .rs-active-kicker { margin: 0; color: var(--rs-amber); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.market-shell.rs .rs-active-what { margin: 5px 0 0; color: rgb(255 255 255 / 82%); font-size: 14px; line-height: 1.4; }
+.market-shell.rs .rs-active-what strong { color: #fff; font-size: 16px; font-weight: 600; }
+.market-shell.rs .rs-active-when { margin: 3px 0 0; color: rgb(255 255 255 / 66%); font-size: 13px; }
+.market-shell.rs .rs-active-button { flex: none; min-height: 48px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.market-shell.rs .rs-active-button:hover { background: var(--rs-amber-hover); }
+
+.market-shell.rs .location-denied-notice { max-width: 640px; margin: -10px 0 22px; padding: 12px 14px; border: 0; border-radius: 18px; background: var(--rs-amber-soft); color: var(--rs-amber-ink); font-size: 13px; line-height: 1.45; }
+.market-shell.rs .location-denied-notice button { flex: none; min-height: 40px; border: 0; border-radius: 999px; padding: 0 16px; background: var(--rs-surface); color: var(--rs-ink); font-weight: 600; }
+
+/* ---------- Categories: round plates with a label underneath ---------- */
+.market-shell.rs .rs-section-title { margin: 0; color: var(--rs-ink); font-size: 1.3rem; font-weight: 650; letter-spacing: -.01em; }
+/* Category filter: a small pill dropdown at the top right of home. The
+   location chip gives way (ellipsis) so the pill never runs off the edge. */
+.market-shell.rs .rs-top-row > .rs-locate { flex: 1 1 auto; min-width: 0; }
+.market-shell.rs .rs-location-chip > span { min-width: 0; }
+@media (max-width: 360px) { .market-shell.rs .rs-location-chip > span { font-size: 0; } .market-shell.rs .rs-location-chip strong { font-size: 15px; } }
+.market-shell.rs .rs-category-select { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; border: 1px solid var(--rs-line); border-radius: 999px; background: var(--rs-surface); color: var(--rs-ink); transition: background .2s ease, border-color .2s ease; }
+.market-shell.rs .rs-category-select:hover { border-color: #D9D9D3; }
+.market-shell.rs .rs-category-select select { min-height: 40px; max-width: 46vw; padding: 0 32px 0 14px; overflow: hidden; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; appearance: none; cursor: pointer; }
+.market-shell.rs .rs-category-select select:focus-visible { outline: 2px solid var(--rs-amber); outline-offset: 2px; }
+.market-shell.rs .rs-category-select svg { position: absolute; right: 11px; width: 14px; height: 14px; color: var(--rs-muted); pointer-events: none; }
+.market-shell.rs .rs-category-select.is-active { border-color: var(--rs-amber); background: var(--rs-amber); color: var(--rs-on-amber); }
+.market-shell.rs .rs-category-select.is-active svg { color: var(--rs-on-amber); }
+
+/* ---------- Food list + stores ---------- */
+.market-shell.rs .rs-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.market-shell.rs .market-grid { grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: clamp(18px, 2.4vw, 28px); min-height: 0; align-items: start; }
+.market-shell.rs .batch-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; max-height: none; overflow: visible; padding: 0; }
+.market-shell.rs .batch-list > :is(.rs-empty, .empty-state, .skeleton-list) { grid-column: 1 / -1; }
+
+/* Food card: picture on top in its own rounded panel, details underneath */
+.market-shell.rs .rs-card { display: flex; flex-direction: column; gap: 0; height: 100%; min-height: 0; padding: 8px; border: 1px solid #E3DCCF; border-radius: 22px; background: var(--rs-surface); box-shadow: 0 4px 14px rgb(28 28 26 / 4%); transition: transform .4s var(--rs-ease), box-shadow .4s var(--rs-ease); }
+.market-shell.rs .rs-card:hover { transform: translateY(-3px); box-shadow: var(--rs-shadow-lift); }
+.market-shell.rs .rs-card.is-closed { opacity: .6; }
+.market-shell.rs .rs-card.is-closed:hover { transform: none; box-shadow: var(--rs-shadow); }
+.market-shell.rs .rs-card-media { position: relative; overflow: hidden; aspect-ratio: 16 / 11; border-radius: 20px; background: var(--rs-soft); }
+.market-shell.rs .rs-card .batch-card-photo { width: 100%; height: 100%; border-radius: 0; object-fit: cover; background: transparent; transition: transform .6s var(--rs-ease); }
+.market-shell.rs .rs-card .batch-card-photo[src$='.svg'] { padding: 14px; object-fit: contain; }
+.market-shell.rs .rs-card:hover .batch-card-photo { transform: scale(1.04); }
+.market-shell.rs .rs-card-tag { position: absolute; top: 0; left: 0; padding: 9px 14px; border-radius: 20px 0 16px 0; background: #EDEDEA; color: var(--rs-ink); font-size: 13px; font-weight: 600; }
+.market-shell.rs .rs-card-tag.is-flash { background: var(--rs-red); color: #fff; }
+.market-shell.rs .rs-card .report-link { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 38px; min-width: 38px; height: 38px; border: 0; border-radius: 50%; background: rgb(255 255 255 / 92%); color: var(--rs-muted); box-shadow: 0 4px 12px rgb(28 28 26 / 10%); }
+.market-shell.rs .rs-card .report-link:hover { color: var(--rs-red); }
+.market-shell.rs .rs-stock-pill { position: absolute; z-index: 2; top: 10px; left: 10px; display: inline-flex; align-items: center; box-sizing: border-box; min-width: 0; max-width: calc(100% - 20px); min-height: 32px; padding: 0 12px; overflow: hidden; border: 0; border-radius: 999px; background: #fff; color: #17452f; font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; text-overflow: ellipsis; box-shadow: none; }
+.market-shell.rs .rs-stock-pill.is-low { color: var(--rs-red); }
+.market-shell.rs .rs-card-offer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; min-width: 0; margin-top: 2px; }
+.market-shell.rs .rs-card-price { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; color: #17452f; font-size: clamp(18px, 2.2vw, 24px); font-weight: 750; font-variant-numeric: tabular-nums; }
+.market-shell.rs .rs-card-price del { color: var(--rs-muted); font-size: 15px; font-weight: 500; }
+.market-shell.rs .rs-pickup-time { margin-left: auto; color: #E95B3A; font-size: 16px; font-weight: 700; white-space: nowrap; }
+.market-shell.rs .rs-pickup-time.is-urgent { color: #C8381E; }
+
+.market-shell.rs .rs-card .batch-card-info { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px 8px 6px; }
+.market-shell.rs .rs-card .batch-item h2 { overflow: hidden; margin: 0; color: #17452F; font-family: 'Instrument Serif', Georgia, serif; font-size: clamp(24px, 2.3vw, 30px); font-weight: 400; line-height: 1.05; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-card .batch-merchant-line { display: block; overflow: hidden; margin: 5px 0 0; color: var(--rs-muted); font-size: 13px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-card .batch-merchant-line > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.market-shell.rs .rs-card .rs-store-name { color: var(--rs-ink); font-weight: 600; }
+.market-shell.rs .store-logo-avatar { width: 22px; height: 22px; flex-basis: 22px; border-color: var(--rs-line); background: var(--rs-soft); }
+.market-shell.rs .store-logo-fallback { color: var(--rs-ink); }
+.market-shell.rs .batch-distance { color: var(--rs-amber-ink); font-weight: 600; }
+.market-shell.rs .rs-card .verified-spoilage-warning { margin: 0; border-radius: 12px; font-size: 12px; }
+.market-shell.rs .rs-card .batch-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; }
+.market-shell.rs .rs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 0; color: var(--rs-muted); font-size: 13px; list-style: none; }
+.market-shell.rs .rs-meta li { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.market-shell.rs .rs-meta li:first-child { color: var(--rs-ink); font-weight: 600; }
+.market-shell.rs .rs-meta li:first-child span { color: var(--rs-muted); font-weight: 400; }
+.market-shell.rs .rs-meta li.is-urgent { color: var(--rs-red); font-weight: 600; }
+.market-shell.rs .batch-stock { color: var(--rs-muted); font-size: 13px; font-weight: 500; }
+.market-shell.rs .batch-stock.low-stock { color: var(--rs-red); font-weight: 600; }
+.market-shell.rs .rs-card .claim-button { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 46px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font-size: 14px; font-weight: 650; transition: background .2s ease; }
+.market-shell.rs .rs-card .claim-button:hover:not(:disabled) { background: var(--rs-amber-hover); }
+.market-shell.rs .rs-card .claim-button:disabled { background: var(--rs-soft); color: var(--rs-muted); }
+.market-shell.rs .ngo-priority-badge { width: max-content; border-radius: 999px; }
+
+/* A pin tapped on the map rings its card */
+.market-shell.rs .batch-list > .ring-2 { border-radius: 26px; box-shadow: 0 0 0 3px var(--rs-amber); --tw-ring-shadow: 0 0 #0000; }
+
+/* Skeletons */
+.market-shell.rs .skeleton-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+.market-shell.rs .skeleton-card { display: grid; grid-template-columns: 1fr; gap: 12px; min-height: 280px; padding: 10px; border: 0; border-radius: 26px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.market-shell.rs .skeleton-photo { width: 100%; height: 170px; border-radius: 20px; }
+.market-shell.rs .skeleton { background: #ECECE8; }
+
+/* Empty and error states */
+.market-shell.rs .rs-empty,
+.market-shell.rs .batch-list > .empty-state { display: grid; justify-items: start; min-height: 0; padding: clamp(24px, 3.4vw, 36px); border: 0; border-radius: 26px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.market-shell.rs .rs-empty h2,
+.market-shell.rs .batch-list > .empty-state h2 { max-width: 22ch; margin: 10px 0 0; color: var(--rs-ink); font-size: clamp(1.4rem, 2.6vw, 1.8rem); font-weight: 650; line-height: 1.15; letter-spacing: -.02em; }
+.market-shell.rs .rs-empty > p:not(.eyebrow),
+.market-shell.rs .batch-list > .empty-state p { max-width: 46ch; margin: 10px 0 0; color: var(--rs-muted); font-size: 15px; line-height: 1.6; }
+.market-shell.rs .evening-empty-actions { gap: 12px 18px; margin-top: 22px; }
+.market-shell.rs .rs-phone-only { display: none; }
+
+/* Buttons */
+.market-shell.rs .primary-button,
+.overlay.rs-overlay .primary-button { min-height: 54px; padding: 0 26px; border: 0; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font-size: 15px; font-weight: 650; text-decoration: none; }
+.market-shell.rs .primary-button:hover:not(:disabled),
+.overlay.rs-overlay .primary-button:hover:not(:disabled) { background: var(--rs-amber-hover); }
+.overlay.rs-overlay .primary-button:disabled { background: #EDEDEA; color: #8E8E88; opacity: 1; cursor: not-allowed; }
+.market-shell.rs .secondary-button,
+.overlay.rs-overlay .secondary-button { min-height: 50px; padding: 0 22px; border: 1px solid var(--rs-line); border-radius: 999px; background: var(--rs-surface); color: var(--rs-ink); font-weight: 600; }
+.market-shell.rs .secondary-button:hover,
+.overlay.rs-overlay .secondary-button:hover { border-color: var(--rs-ink); }
+
+/* Stores panel */
+.market-shell.rs .partner-hub-shell { top: 96px; height: auto; min-height: 0; max-height: calc(100vh - 120px); border: 0; border-radius: 26px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.market-shell.rs .partner-hub-header { padding: 22px 22px 12px; }
+.market-shell.rs .partner-hub-header h2 { margin-top: 6px; color: var(--rs-ink); font-size: 1.3rem; font-weight: 650; }
+.market-shell.rs .partner-hub-subtitle { color: var(--rs-muted); font-size: 13px; }
+.market-shell.rs .partner-municipality-row { gap: 8px; padding: 0 22px 14px; scrollbar-width: none; }
+.market-shell.rs .partner-municipality-pill { min-height: 38px; padding: 0 14px; border: 0; background: var(--rs-soft); color: var(--rs-ink); font-size: 13px; font-weight: 500; }
+.market-shell.rs .partner-municipality-pill span { background: var(--rs-surface); color: var(--rs-muted); }
+.market-shell.rs .partner-municipality-pill.active { background: var(--rs-amber); color: var(--rs-on-amber); font-weight: 650; }
+.market-shell.rs .partner-municipality-pill.active span { background: rgb(255 255 255 / 55%); color: var(--rs-on-amber); }
+.market-shell.rs .partner-municipality-pill .partner-municipality-dot { background: var(--rs-green); }
+.market-shell.rs .partner-radar-list { padding: 0 22px 18px; }
+/* Store cards: storefront photo on top with a status chip and a round map
+   button floating on it, then name, place and status, with the pickup cutoff
+   (or distance) on the right. */
+.market-shell.rs .partner-radar-list { display: grid; gap: 16px; }
+.market-shell.rs .partner-store-row { display: block; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 24px; background: var(--rs-surface); box-shadow: 0 1px 0 var(--rs-line), 0 10px 26px rgb(28 28 26 / 7%); transition: transform .35s var(--rs-ease), box-shadow .35s var(--rs-ease); }
+.market-shell.rs .partner-store-row:hover { transform: translateY(-2px); box-shadow: 0 1px 0 var(--rs-line), 0 16px 34px rgb(28 28 26 / 11%); }
+.market-shell.rs .partner-store-media { position: relative; overflow: hidden; height: 150px; background: linear-gradient(135deg, var(--rs-amber-soft), #F4EBDA); }
+.market-shell.rs .partner-store-photo { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; object-fit: cover; transition: transform .7s var(--rs-ease); }
+.market-shell.rs .partner-store-row:hover .partner-store-photo { transform: scale(1.04); }
+.market-shell.rs .partner-store-art { position: absolute; left: 50%; top: 50%; width: 120px; height: auto; transform: translate(-50%, -46%); }
+.market-shell.rs .partner-store-chip { position: absolute; top: 14px; left: 14px; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 13px; border-radius: 999px; background: var(--rs-surface); color: var(--rs-ink); font-size: 13px; font-weight: 650; box-shadow: 0 4px 12px rgb(28 28 26 / 12%); }
+.market-shell.rs .partner-store-chip svg { color: var(--rs-green); }
+.market-shell.rs .partner-store-chip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rs-green); }
+.market-shell.rs .partner-store-chip.urgent .partner-store-chip-dot { background: var(--rs-red); }
+.market-shell.rs .partner-store-row .partner-navigate { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--rs-surface); color: var(--rs-ink); box-shadow: 0 4px 12px rgb(28 28 26 / 14%); transition: background .2s ease, color .2s ease; }
+.market-shell.rs .partner-store-row .partner-navigate:hover { background: var(--rs-amber); color: var(--rs-on-amber); }
+.market-shell.rs .partner-store-row.is-live .partner-navigate { background: var(--rs-amber); color: var(--rs-on-amber); }
+.market-shell.rs .partner-store-body { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 16px; }
+.market-shell.rs .partner-store-main { min-width: 0; }
+.market-shell.rs .partner-store-main h3 { overflow: hidden; margin: 0; color: var(--rs-ink); font-size: 16px; font-weight: 650; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .partner-store-location { overflow: hidden; margin: 3px 0 0; color: var(--rs-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .partner-store-status { margin: 0; color: var(--rs-muted); font-size: inherit; font-weight: 500; }
+.market-shell.rs .partner-store-status.available { color: var(--rs-green); font-weight: 650; }
+.market-shell.rs .partner-store-status.urgent { color: var(--rs-red); font-weight: 650; }
+.market-shell.rs .partner-store-side { display: grid; flex: none; justify-items: end; margin: 0; color: var(--rs-muted); font-size: 11px; line-height: 1.2; }
+.market-shell.rs .partner-store-side strong { color: var(--rs-ink); font-size: 14px; font-weight: 600; }
+.market-shell.rs .partner-store-side:empty { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .market-shell.rs .partner-store-row, .market-shell.rs .partner-store-photo { transition: none; }
+}
+.market-shell.rs .partner-radar-note,
+.market-shell.rs .partner-radar-empty { border: 0; border-radius: 16px; background: var(--rs-soft); color: var(--rs-muted); }
+.market-shell.rs .partner-radar-empty h3 { color: var(--rs-ink); }
+.market-shell.rs .partner-radar-footnote { border-top-color: var(--rs-line); color: var(--rs-muted); font-size: 11.5px; }
+
+/* Map band */
+.market-shell.rs .buyer-map-showcase { margin-top: clamp(36px, 5vw, 64px); padding: 0; border: 0; background: none; }
+.market-shell.rs .buyer-map-heading { align-items: flex-end; gap: 12px 24px; margin-bottom: 16px; }
+.market-shell.rs .buyer-map-heading h2 { margin-top: 6px; color: var(--rs-ink); font-size: clamp(1.4rem, 2.6vw, 1.8rem); font-weight: 650; letter-spacing: -.02em; }
+.market-shell.rs .buyer-map-heading p:not(.eyebrow) { color: var(--rs-muted); font-size: 14px; }
+.market-shell.rs .buyer-map-summary span { border: 0; border-radius: 999px; background: var(--rs-surface); color: var(--rs-ink); box-shadow: var(--rs-shadow); font-weight: 500; }
+.market-shell.rs .buyer-map-dot { background: var(--rs-green); }
+.market-shell.rs .buyer-map-canvas { overflow: hidden; border: 0; border-radius: 26px; box-shadow: var(--rs-shadow); }
+.market-shell.rs .pull-refresh-indicator { border-radius: 999px; background: var(--rs-ink); color: #fff; }
+
+/* ---------- Food details (reserve drawer) ---------- */
+.overlay.rs-overlay { background: rgb(28 28 26 / 45%); font-family: var(--rs-font); }
+.overlay.rs-overlay .dialog { border: 0; border-radius: 30px; background: var(--rs-bg); color: var(--rs-ink); box-shadow: 0 30px 80px rgb(28 28 26 / 25%); }
+.overlay.rs-overlay .eyebrow { color: var(--rs-amber-ink); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.overlay.rs-overlay .dialog h2 { color: var(--rs-ink); font-size: clamp(1.5rem, 3.4vw, 1.8rem); font-weight: 650; line-height: 1.15; letter-spacing: -.02em; }
+.overlay.rs-overlay .close-button { width: 48px; height: 48px; border: 0; background: var(--rs-surface); color: var(--rs-ink); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .form-note { color: var(--rs-muted); font-size: 13px; }
+
+.overlay.rs-overlay .rs-drawer { padding: 20px 22px 0; }
+.overlay.rs-overlay .rs-detail-bar { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 10px; margin-bottom: 16px; }
+.overlay.rs-overlay .rs-detail-bar-title { margin: 0; color: var(--rs-ink); font-size: 17px; font-weight: 650; text-align: center; }
+.overlay.rs-overlay .rs-detail-media { position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: 26px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .rs-detail-media img { width: 100%; height: 100%; object-fit: cover; }
+.overlay.rs-overlay .rs-detail-media img[src$='.svg'] { padding: 18px; object-fit: contain; }
+.overlay.rs-overlay .rs-card-tag { position: absolute; top: 0; left: 0; padding: 10px 16px; border-radius: 26px 0 18px 0; background: #EDEDEA; color: var(--rs-ink); font-size: 13px; font-weight: 600; }
+.overlay.rs-overlay .rs-drawer > h2 { margin-top: 18px; }
+.overlay.rs-overlay .rs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 10px 0 0; padding: 0; color: var(--rs-muted); font-size: 14px; list-style: none; }
+.overlay.rs-overlay .rs-meta li { display: inline-flex; align-items: center; gap: 6px; }
+.overlay.rs-overlay .claim-price-line { margin-top: 12px; color: var(--rs-amber-ink); font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.overlay.rs-overlay .claim-price-line > span:not(.flash-badge) { color: var(--rs-muted); font-size: 14px; font-weight: 500; }
+.overlay.rs-overlay .claim-store-identity { margin-top: 16px; padding: 12px 14px; border-radius: 20px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .claim-store-identity .store-logo-avatar { width: 44px; height: 44px; flex-basis: 44px; border: 0; background: var(--rs-soft); font-size: 16px; }
+.overlay.rs-overlay .claim-store-identity > div span { color: var(--rs-muted); }
+.overlay.rs-overlay .public-merchant-reviews { border: 0; border-radius: 20px; background: var(--rs-surface); }
+.overlay.rs-overlay .food-safety-block { gap: 10px; margin-top: 18px; padding: 18px; border: 0; border-radius: 22px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .food-safety-block h3 { color: var(--rs-ink); font-size: 17px; font-weight: 650; }
+.overlay.rs-overlay .food-safety-block p { color: var(--rs-muted); font-size: 14px; line-height: 1.55; }
+.overlay.rs-overlay .allergen-tag { border: 0; border-radius: 999px; padding: 6px 12px; background: var(--rs-amber-soft); color: var(--rs-amber-ink); font-size: 12px; font-weight: 650; }
+
+.overlay.rs-overlay .field-label { color: var(--rs-ink); font-size: 14px; font-weight: 600; }
+.overlay.rs-overlay .field-input { min-height: 54px; border: 1px solid var(--rs-line); border-radius: 18px; background: var(--rs-surface); font-size: 15px; }
+.overlay.rs-overlay .field-input:focus { border-color: var(--rs-amber); box-shadow: 0 0 0 4px rgb(18 53 36 / 18%); }
+.overlay.rs-overlay .quantity-stepper legend { color: var(--rs-ink); font-size: 14px; font-weight: 600; }
+.overlay.rs-overlay .quantity-stepper legend span { color: var(--rs-muted); font-weight: 400; }
+.overlay.rs-overlay .quantity-stepper-controls { gap: 6px; width: max-content; padding: 5px; border-radius: 999px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .quantity-stepper-controls button,
+.overlay.rs-overlay .quantity-stepper-controls input { min-width: 46px; min-height: 46px; border: 0; border-radius: 999px; background: transparent; color: var(--rs-ink); font-size: 18px; }
+.overlay.rs-overlay .quantity-stepper-controls button { background: var(--rs-soft); }
+.overlay.rs-overlay .quantity-stepper-controls button:hover:not(:disabled) { background: var(--rs-amber-soft); }
+.overlay.rs-overlay .quantity-stepper-controls button:disabled { background: transparent; color: #B8B8B2; }
+.overlay.rs-overlay .quantity-stepper-controls input { width: 52px; font-weight: 700; }
+.overlay.rs-overlay .claim-payment { border: 0; border-radius: 22px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .claim-payment-option { border-color: var(--rs-line); border-radius: 18px; background: var(--rs-surface); }
+.overlay.rs-overlay .claim-payment-option.is-selected { border-color: var(--rs-amber); box-shadow: 0 0 0 1px var(--rs-amber); }
+.overlay.rs-overlay .safety-acknowledgement { align-items: center; gap: 12px; min-height: 54px; padding: 12px 16px; border: 1px solid var(--rs-line); border-radius: 18px; background: var(--rs-surface); font-size: 14px; cursor: pointer; }
+.overlay.rs-overlay .safety-acknowledgement:has(input:checked) { border-color: var(--rs-amber); background: var(--rs-amber-soft); }
+.overlay.rs-overlay .safety-acknowledgement input,
+.overlay.rs-overlay .no-refund-check input { width: 20px; height: 20px; margin: 0; accent-color: #E09200; }
+
+/* Total and the main button stay at the bottom of the sheet */
+.overlay.rs-overlay .rs-claim-footer { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 10px; margin: 4px -22px 0; padding: 14px 22px calc(18px + env(safe-area-inset-bottom)); background: rgb(243 243 241 / 94%); backdrop-filter: blur(10px); }
+.overlay.rs-overlay .order-total-summary { padding: 0; border: 0; background: none; color: var(--rs-ink); font-size: 15px; font-weight: 600; text-align: center; }
+.overlay.rs-overlay .rs-claim-hint { margin: -2px 0 0; color: var(--rs-muted); font-size: 12.5px; text-align: center; }
+
+/* ---------- Pickup pass: map, store card, timeline ---------- */
+.overlay.rs-overlay .pass-countdown-label { margin-top: 14px; color: var(--rs-muted); font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.overlay.rs-overlay .pass-countdown { margin-top: 2px; color: var(--rs-ink); font-size: 2.6rem; font-weight: 700; letter-spacing: 0; }
+.overlay.rs-overlay .pass-countdown.expired { color: var(--rs-red); }
+.overlay.rs-overlay .pass-qr { margin: 16px auto; padding: 12px; border: 0; border-radius: 24px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .pickup-code-block { border: 0; border-radius: 20px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .rs-pass-map { position: relative; z-index: 0; overflow: hidden; height: 180px; margin-top: 18px; border-radius: 24px; background: #E7E3D6; box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .rs-pass-map .leaflet-container { width: 100%; height: 100%; background: #E7E3D6; }
+.overlay.rs-overlay .rs-pass-store { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 12px 12px 14px; border-radius: 26px; background: var(--rs-surface); box-shadow: var(--rs-shadow); text-align: left; }
+.overlay.rs-overlay .rs-pass-avatar { display: grid; flex: none; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--rs-amber-soft); color: var(--rs-amber-ink); font-size: 20px; font-weight: 700; }
+.overlay.rs-overlay .rs-pass-store-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.overlay.rs-overlay .rs-pass-store-text strong { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.overlay.rs-overlay .rs-pass-store-text span { overflow: hidden; color: var(--rs-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.overlay.rs-overlay .rs-pass-store .rs-round-button { width: 46px; height: 46px; background: var(--rs-soft); color: var(--rs-amber-ink); box-shadow: none; }
+.overlay.rs-overlay .rs-pass-steps { position: relative; display: grid; gap: 18px; margin: 20px 0 4px; padding: 0 4px; list-style: none; text-align: left; }
+.overlay.rs-overlay .rs-pass-steps li { position: relative; display: flex; align-items: center; gap: 14px; }
+.overlay.rs-overlay .rs-pass-steps li + li::before { content: ''; position: absolute; left: 23px; top: -18px; height: 18px; border-left: 2px dashed #D9D9D3; }
+.overlay.rs-overlay .rs-pass-step-icon { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--rs-surface); color: var(--rs-ink); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .rs-pass-steps div { display: grid; gap: 2px; min-width: 0; }
+.overlay.rs-overlay .rs-pass-steps div span { color: var(--rs-muted); font-size: 13px; }
+.overlay.rs-overlay .rs-pass-steps div strong { color: var(--rs-ink); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.overlay.rs-overlay .pass-result-icon.success { background: var(--rs-amber); color: var(--rs-on-amber); }
+.overlay.rs-overlay .pass-impact { border: 0; border-radius: 20px; background: var(--rs-surface); color: var(--rs-ink); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .pass-rating-stars button[aria-pressed='true'] { color: var(--rs-amber); }
+.overlay.rs-overlay .pass-rating-submit { min-height: 50px; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); }
+.overlay.rs-overlay .pass-rating-submit:hover:not(:disabled) { background: var(--rs-amber-hover); }
+.overlay.rs-overlay .pass-rating-form textarea { border-color: var(--rs-line); border-radius: 18px; }
+.overlay.rs-overlay .cancel-pass-button { min-height: 50px; border-radius: 999px; }
+
+/* ---------- Floating bottom bar (phones) ---------- */
+.rs-tabbar { display: none; }
+
+/* ---------- Profile ---------- */
+.rs-frame .profile-shell { color: var(--rs-ink); font-family: var(--rs-font); }
+.rs-frame .profile-shell .profile-identity h1 { color: var(--rs-ink); font-size: clamp(1.7rem, 3.6vw, 2.4rem); font-weight: 650; letter-spacing: -.02em; text-transform: capitalize; }
+.rs-frame .profile-shell .profile-meta { color: var(--rs-muted); }
+.rs-frame .profile-shell .profile-role { background: var(--rs-amber); color: var(--rs-on-amber); }
+.rs-frame .profile-shell .profile-avatar-fallback { background: var(--rs-ink); color: #fff; }
+.rs-frame .profile-shell .profile-avatar-large { box-shadow: 0 0 0 4px var(--rs-bg), 0 0 0 6px var(--rs-amber); }
+.rs-frame .profile-shell .panel { border: 0; border-radius: 26px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.rs-frame .profile-shell .profile-section h2 { color: var(--rs-ink); font-size: 1.25rem; font-weight: 650; }
+.rs-frame .profile-shell .panel-subtitle { color: var(--rs-muted); }
+.rs-frame .profile-shell .field-label { color: var(--rs-ink); font-weight: 600; }
+.rs-frame .profile-shell :is(.field-input, .field-select) { min-height: 52px; border-color: var(--rs-line); border-radius: 18px; background: var(--rs-soft); }
+.rs-frame .profile-shell :is(.field-input, .field-select):focus { border-color: var(--rs-amber); background: var(--rs-surface); box-shadow: 0 0 0 4px rgb(18 53 36 / 18%); }
+.rs-frame .profile-shell .primary-button { min-height: 50px; padding: 0 24px; border: 0; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font-weight: 650; }
+.rs-frame .profile-shell .primary-button:hover:not(:disabled) { background: var(--rs-amber-hover); }
+.rs-frame .profile-shell .secondary-button { border-color: var(--rs-line); border-radius: 999px; background: var(--rs-surface); }
+.rs-frame .profile-shell .profile-status { color: var(--rs-green); }
+.rs-frame .profile-shell .profile-status.is-error { color: var(--rs-red); }
+
+@media (prefers-reduced-motion: reduce) {
+  .market-shell.rs .rs-card, .market-shell.rs .rs-card .batch-card-photo { transition: none; }
+  .market-shell.rs .rs-card:hover, .market-shell.rs .rs-card:hover .batch-card-photo { transform: none; }
+}
+
+/* ---------- Tablet ---------- */
+@media (max-width: 900px) {
+  .market-shell.rs .market-grid { grid-template-columns: minmax(0, 1fr); }
+  .market-shell.rs .partner-hub-shell { position: relative; top: auto; height: auto; max-height: 560px; grid-row: auto; }
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 767px) {
+  .rs-tabbar { position: fixed; z-index: 1300; isolation: isolate; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: space-between; width: min(calc(100% - 32px), 380px); padding: 8px; border-radius: 999px; background: rgb(255 255 255 / 94%); box-shadow: 0 16px 40px rgb(28 28 26 / 16%); transform: translateX(-50%); backdrop-filter: blur(12px); }
+  .rs-tabbar .rs-tab { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 58px; padding: 4px 2px; border: 0; border-radius: 18px; background: transparent; color: var(--rs-muted); font: inherit; text-decoration: none; cursor: pointer; transition: background .25s ease, color .25s ease; }
+  /* The current tab sits in a round disc behind its icon and label. */
+  .rs-tabbar .rs-tab { min-height: 68px; }
+  .rs-tabbar .rs-tab.is-current { background: transparent; color: var(--rs-on-amber); }
+  /* Liquid indicator: one disc that glides to the current tab (springy ease),
+     while the drop inside stretches into an oval and wobbles back to round. */
+  .rs-tabbar .rs-tab-blob { position: absolute; top: 50%; left: calc(8px + (100% - 16px) / 4 * (var(--i) + .5) - 34px); z-index: 0; width: 68px; height: 68px; margin-top: -34px; pointer-events: none; transition: left .55s cubic-bezier(.34, 1.45, .5, 1), opacity .2s ease; }
+  .rs-tabbar .rs-tab-blob.is-hidden { opacity: 0; }
+  .rs-tabbar .rs-tab-blob-drop { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--rs-amber); box-shadow: 0 8px 18px rgb(18 53 36 / 28%); animation: rs-liquid .6s cubic-bezier(.3, .7, .3, 1); }
+  @keyframes rs-liquid {
+    0% { border-radius: 50%; transform: scale(1, 1); }
+    25% { border-radius: 46% 54% 50% 50% / 60% 60% 40% 40%; transform: scale(1.32, .78); }
+    50% { transform: scale(.88, 1.1); }
+    70% { transform: scale(1.06, .95); }
+    100% { border-radius: 50%; transform: scale(1, 1); }
+  }
+  .rs-tabbar .rs-tab { z-index: 1; transition: color .3s ease .12s; }
+  .rs-tabbar .rs-tab.is-current .rs-tab-icon { animation: rs-tab-pop .5s cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes rs-tab-pop { 0% { transform: translateY(4px) scale(.8); } 100% { transform: none; } }
+  .rs-tabbar .rs-tab:active .rs-tab-icon { transform: scale(.9); }
+  .rs-tabbar .rs-tab-icon { position: relative; display: grid; place-items: center; width: 26px; height: 26px; }
+  .rs-tabbar .rs-tab-label { font-size: 10px; font-weight: 600; line-height: 1; }
+  .rs-tabbar .rs-tab-badge { position: absolute; top: -3px; right: -6px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--rs-red); color: #fff; font-size: 10px; font-weight: 700; }
+  /* Room for the bar under the last card; the old pickup-pass button gives way to it. */
+  .app-frame.has-rs-tabbar { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .app-frame.has-rs-tabbar .active-pass-fab { display: none; }
+
+  .market-shell.rs { padding: 18px 16px 32px; }
+  .market-shell.rs .rs-greeting { margin-top: 12px; font-size: 1.65rem; }
+  .market-shell.rs .rs-lede { font-size: 14px; }
+  .market-shell.rs .rs-search { min-height: 54px; margin-top: 16px; }
+  .market-shell.rs .rs-search input { height: 52px; }
+  .market-shell.rs .rs-active-pickup { flex-direction: column; align-items: stretch; padding: 18px; }
+  .market-shell.rs .rs-active-button { width: 100%; }
+  .market-shell.rs .rs-list-head { flex-wrap: wrap; }
+  .market-shell.rs .mobile-market-tabs { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; margin: 0; padding: 4px; border: 0; border-radius: 999px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+  .market-shell.rs .mobile-market-tabs button { min-height: 44px; border-radius: 999px; color: var(--rs-ink); font-weight: 500; }
+  .market-shell.rs .mobile-market-tabs button.active { background: var(--rs-amber); color: var(--rs-on-amber); font-weight: 650; }
+  .market-shell.rs .market-grid { display: block; }
+  .market-shell.rs .batch-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .market-shell.rs .rs-card { padding: 7px; border-radius: 20px; }
+  .market-shell.rs .rs-card-media { aspect-ratio: 1.45 / 1; border-radius: 15px; }
+  .market-shell.rs .rs-stock-pill { top: 7px; left: 7px; max-width: calc(100% - 14px); min-height: 28px; padding-inline: 10px; font-size: 12px; }
+  .market-shell.rs .rs-card-price { flex-wrap: nowrap; gap: 4px; font-size: 17px; white-space: nowrap; }
+  .market-shell.rs .rs-card-price del { font-size: 11px; }
+  .market-shell.rs .rs-pickup-time { font-size: 12px; }
+  .market-shell.rs .rs-card .batch-card-info { gap: 8px; padding: 10px 2px 2px; }
+  .market-shell.rs .rs-card .batch-item h2 { font-size: clamp(21px, 5.2vw, 27px); white-space: nowrap; }
+  .market-shell.rs .rs-card .batch-merchant-line { margin-top: 4px; font-size: 11px; line-height: 1.3; }
+  .market-shell.rs .rs-card .batch-bottom { align-items: stretch; flex-direction: column; gap: 8px; }
+  .market-shell.rs .rs-card-offer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
+  .market-shell.rs .rs-card-price { gap: 4px; font-size: clamp(16px, 4vw, 20px); }
+  .market-shell.rs .rs-card-price del { font-size: clamp(10px, 2.8vw, 13px); }
+  .market-shell.rs .rs-pickup-time { flex: none; margin-left: auto; font-size: clamp(10px, 2.9vw, 14px); }
+  .market-shell.rs .rs-card .rs-meta { gap: 4px 8px; font-size: 11px; }
+  .market-shell.rs .rs-card .rs-meta svg { width: 13px; height: 13px; }
+  .market-shell.rs .rs-card .claim-button { justify-content: center; width: 100%; min-height: 44px; padding-inline: 8px; font-size: 12px; }
+  .market-shell.rs .skeleton-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .market-shell.rs .skeleton-card { min-height: 230px; padding: 8px; border-radius: 20px; }
+  .market-shell.rs .skeleton-photo { height: auto; aspect-ratio: 1 / 1; border-radius: 15px; }
+  .market-shell.rs .rs-phone-only { display: inline-flex; }
+  .market-shell.rs .partner-hub-shell { max-height: none; }
+  .market-shell.rs .buyer-map-heading { flex-direction: column; align-items: flex-start; }
+
+  .overlay.rs-overlay { align-items: flex-end; padding: 0; }
+  .overlay.rs-overlay .dialog { width: 100%; max-width: none; max-height: calc(100dvh - 20px); border-radius: 30px 30px 0 0; }
+  .overlay.rs-overlay .rs-drawer { padding: 16px 16px 0; }
+  .overlay.rs-overlay .rs-claim-footer { margin-inline: -16px; padding-inline: 16px; }
+}
+
+/* ---------- Map page ----------
+   The map fills the page. A title card and round controls float on it, and a
+   row of store cards sits over its bottom edge, as in a delivery-tracking app. */
+.market-shell.rs.rs-map-page { max-width: 1240px; padding-top: clamp(14px, 2vw, 24px); padding-bottom: clamp(16px, 2vw, 28px); }
+.market-shell.rs .rs-map-stage { position: relative; isolation: isolate; overflow: hidden; height: calc(100dvh - 130px); min-height: 520px; border-radius: 32px; background: #EDE6D6; box-shadow: var(--rs-shadow-lift); }
+
+/* Map itself: warm, quiet tiles so pins and cards carry the colour */
+.market-shell.rs .rs-map-canvas.map-panel { position: absolute; inset: 0; top: 0; width: 100%; height: 100%; min-height: 0; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+.market-shell.rs .rs-map-canvas .leaflet-container { width: 100%; height: 100%; min-height: 0; max-height: none; background: #EDE6D6; font-family: var(--rs-font); }
+.market-shell.rs .rs-map-canvas .leaflet-tile-pane { filter: saturate(.5) sepia(.22) hue-rotate(-6deg) brightness(1.04) contrast(.92); }
+.market-shell.rs .rs-map-canvas .leaflet-control-attribution { margin: 0 14px 4px 0; padding: 2px 8px; border-radius: 999px; background: rgb(255 255 255 / 75%); color: var(--rs-muted); font-size: 10px; }
+.market-shell.rs .rs-map-canvas .leaflet-control-attribution a { color: var(--rs-muted); }
+.market-shell.rs .rs-map-canvas .leaflet-bottom.leaflet-right { bottom: 150px; }
+.market-shell.rs .rs-map-canvas .map-tile-status { top: auto; bottom: 168px; border: 0; border-radius: 999px; background: rgb(255 255 255 / 92%); box-shadow: var(--rs-shadow); font-size: 12px; }
+.market-shell.rs .rs-map-canvas .map-tile-alert { top: 96px; bottom: auto; border: 0; border-radius: 20px; box-shadow: var(--rs-shadow); }
+
+/* Pins: live stores get an amber glow at the tip, quiet stores fade back */
+.market-shell.rs .rs-map-canvas .salbar-pin { position: relative; }
+.market-shell.rs .rs-map-canvas .salbar-pin:not(.is-quiet)::after { content: ''; position: absolute; left: 50%; bottom: -5px; z-index: -1; width: 26px; height: 10px; border-radius: 50%; background: rgb(18 53 36 / 35%); transform: translateX(-50%); animation: rs-pin-glow 2.4s ease-out infinite; }
+.market-shell.rs .rs-map-canvas .salbar-pin.is-quiet { opacity: .62; filter: grayscale(.45) drop-shadow(0 2px 3px rgb(28 28 26 / 25%)); }
+.market-shell.rs .rs-map-canvas .salbar-pin.is-focused { opacity: 1; filter: drop-shadow(0 6px 10px rgb(28 28 26 / 35%)); }
+@keyframes rs-pin-glow { 0% { opacity: .9; transform: translateX(-50%) scale(.6); } 80%, 100% { opacity: 0; transform: translateX(-50%) scale(1.8); } }
+.market-shell.rs .rs-map-canvas .buyer-location-pulse { background: #2F6FED; }
+.market-shell.rs .rs-map-canvas .buyer-location-pulse::before { border-color: rgb(47 111 237 / 55%); }
+
+/* Popups: white cards with an amber directions button */
+.market-shell.rs .rs-map-canvas .leaflet-popup-content-wrapper { border: 0; border-radius: 20px !important; box-shadow: 0 14px 34px rgb(28 28 26 / 18%) !important; }
+.market-shell.rs .rs-map-canvas .leaflet-popup-content { margin: 14px 16px; min-width: 180px; }
+.market-shell.rs .rs-map-canvas .leaflet-popup-tip { box-shadow: none; }
+.market-shell.rs .rs-map-canvas .leaflet-popup-close-button { top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; color: var(--rs-muted); font-size: 18px; line-height: 26px; }
+.market-shell.rs .rs-map-canvas .map-popup-title { color: var(--rs-ink); font-size: 15px; font-weight: 650; padding-right: 18px; }
+.market-shell.rs .rs-map-canvas .map-popup-place, .market-shell.rs .rs-map-canvas .map-popup-note { color: var(--rs-muted); font-size: 12.5px; }
+.market-shell.rs .rs-map-canvas .map-popup-price { margin-top: 4px; color: var(--rs-amber-ink); font-size: 15px; font-weight: 700; }
+.market-shell.rs .rs-map-canvas .map-popup-directions { min-height: 42px; margin-top: 12px; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber) !important; font-weight: 650; }
+.market-shell.rs .rs-map-canvas .map-popup-directions:hover { background: var(--rs-amber-hover); }
+
+/* Floating layers */
+.market-shell.rs .rs-map-float { position: absolute; z-index: 500; }
+.market-shell.rs .rs-map-float-top { top: 16px; left: 16px; right: 84px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+.market-shell.rs .rs-map-float-top > * { pointer-events: auto; }
+.market-shell.rs .rs-map-button { display: grid; flex: none; place-items: center; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; background: var(--rs-surface); color: var(--rs-ink); box-shadow: 0 8px 22px rgb(28 28 26 / 14%); text-decoration: none; cursor: pointer; transition: transform .2s ease, background .2s ease; }
+.market-shell.rs .rs-map-button:hover:not(:disabled) { transform: translateY(-1px); }
+.market-shell.rs .rs-map-button.is-on { background: var(--rs-amber); color: var(--rs-on-amber); }
+.market-shell.rs .rs-map-button:disabled { cursor: wait; }
+.market-shell.rs .rs-map-titlecard { min-width: 0; max-width: 460px; padding: 10px 20px 11px; border-radius: 22px; background: rgb(255 255 255 / 94%); box-shadow: 0 8px 22px rgb(28 28 26 / 12%); backdrop-filter: blur(10px); }
+.market-shell.rs .rs-map-title { overflow: hidden; margin: 0; color: var(--rs-ink); font-size: 17px; font-weight: 650; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-map-sub { overflow: hidden; margin: 2px 0 0; color: var(--rs-muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+.market-shell.rs .rs-map-controls { top: 16px; right: 16px; display: grid; justify-items: center; gap: 10px; }
+.market-shell.rs .rs-map-zoom { display: grid; overflow: hidden; border-radius: 999px; background: var(--rs-surface); box-shadow: 0 8px 22px rgb(28 28 26 / 14%); }
+.market-shell.rs .rs-map-zoom button { display: grid; place-items: center; width: 52px; height: 48px; padding: 0; border: 0; background: transparent; color: var(--rs-ink); cursor: pointer; }
+.market-shell.rs .rs-map-zoom button + button { border-top: 1px solid var(--rs-line); }
+.market-shell.rs .rs-map-zoom button:hover { background: var(--rs-soft); }
+.market-shell.rs .rs-spin { display: grid; animation: marketplace-refresh-spin .9s linear infinite; }
+.market-shell.rs .rs-map-toast { position: absolute; z-index: 600; top: 84px; left: 50%; max-width: min(90%, 420px); margin: 0; padding: 10px 16px; border-radius: 16px; background: var(--rs-ink); color: #fff; font-size: 13px; transform: translateX(-50%); }
+
+/* Store cards over the bottom of the map */
+.market-shell.rs .rs-map-rail-wrap { left: 0; right: 0; bottom: 0; padding: 40px 0 16px; background: linear-gradient(to top, rgb(237 230 214 / 85%), rgb(237 230 214 / 0)); pointer-events: none; }
+.market-shell.rs .rs-map-rail { display: flex; gap: 12px; margin: 0; padding: 4px 16px; overflow-x: auto; list-style: none; scroll-snap-type: x mandatory; scroll-padding-inline: 16px; scrollbar-width: none; pointer-events: auto; }
+.market-shell.rs .rs-map-rail::-webkit-scrollbar { display: none; }
+.market-shell.rs .rs-store-card { position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: 8px; width: min(320px, calc(100vw - 72px)); padding: 10px 10px 10px 12px; border: 2px solid transparent; border-radius: 24px; background: var(--rs-surface); box-shadow: 0 10px 26px rgb(28 28 26 / 14%); scroll-snap-align: start; transition: border-color .2s ease, transform .3s var(--rs-ease); }
+.market-shell.rs .rs-store-card.is-selected { border-color: var(--rs-amber); transform: translateY(-3px); }
+.market-shell.rs .rs-store-card-main { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.market-shell.rs .rs-store-avatar { display: grid; flex: none; place-items: center; overflow: hidden; width: 52px; height: 52px; border-radius: 50%; background: var(--rs-soft); color: var(--rs-ink); font-size: 19px; font-weight: 700; }
+.market-shell.rs .rs-store-card.is-live .rs-store-avatar { background: var(--rs-amber-soft); color: var(--rs-amber-ink); box-shadow: 0 0 0 2px var(--rs-amber); }
+.market-shell.rs .rs-store-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.market-shell.rs .rs-store-text { display: grid; gap: 1px; min-width: 0; }
+.market-shell.rs .rs-store-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-store-text strong { color: var(--rs-ink); font-size: 15px; font-weight: 650; }
+.market-shell.rs .rs-store-status { color: var(--rs-muted); font-size: 13px; }
+.market-shell.rs .rs-store-status.is-live { color: var(--rs-green); font-weight: 600; }
+.market-shell.rs .rs-store-place { color: var(--rs-muted); font-size: 12px; }
+.market-shell.rs .rs-store-route { display: grid; flex: none; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--rs-soft); color: var(--rs-amber-ink); text-decoration: none; }
+.market-shell.rs .rs-store-route:hover { background: var(--rs-amber); color: var(--rs-on-amber); }
+.market-shell.rs .rs-store-card.is-empty { width: min(360px, calc(100vw - 72px)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .market-shell.rs .rs-map-canvas .salbar-pin::after, .market-shell.rs .rs-spin { animation: none; }
+}
+@media (max-width: 767px) {
+  .market-shell.rs.rs-map-page { padding: 10px 10px 0; }
+  /* Leave room for the site header above and the floating tab bar below. */
+  .market-shell.rs .rs-map-stage { height: calc(100dvh - 88px - 104px); min-height: 440px; border-radius: 28px; }
+  .market-shell.rs .rs-map-float-top { top: 12px; left: 12px; right: 76px; }
+  .market-shell.rs .rs-map-controls { top: 12px; right: 12px; }
+  .market-shell.rs .rs-map-button { width: 48px; height: 48px; }
+  .market-shell.rs .rs-map-zoom button { width: 48px; height: 44px; }
+  .market-shell.rs .rs-map-titlecard { padding: 8px 16px 9px; }
+  .market-shell.rs .rs-map-rail-wrap { padding-bottom: 12px; }
+  .market-shell.rs .rs-map-rail { padding-inline: 12px; scroll-padding-inline: 12px; }
+}
+
+/* Store cards sit straight on the page background, like the food cards,
+   instead of inside a second white panel. */
+.market-shell.rs .partner-hub-shell { overflow: auto; border-radius: 0; background: transparent; box-shadow: none; scrollbar-width: thin; }
+.market-shell.rs .partner-hub-header { padding: 4px 4px 12px; }
+.market-shell.rs .partner-municipality-row { padding: 0 4px 16px; }
+.market-shell.rs .partner-municipality-pill { background: var(--rs-surface); box-shadow: 0 1px 0 var(--rs-line); }
+.market-shell.rs .partner-municipality-pill span { background: var(--rs-soft); }
+.market-shell.rs .partner-radar-list { padding: 0 4px 18px; overflow: visible; }
+.market-shell.rs .partner-radar-footnote { border-top: 0; padding-top: 4px; }
+
+/* Profile photo: camera button on the avatar, then two quiet pills. */
+.profile-avatar-wrap { position: relative; display: inline-grid; }
+.profile-avatar-edit { position: absolute; right: 0; bottom: 2px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 3px solid var(--rs-bg, #fff); border-radius: 50%; background: var(--rs-amber, #123524); color: var(--rs-on-amber, #FFFFFF); cursor: pointer; transition: background .2s ease, transform .2s ease; }
+.profile-avatar-edit:hover:not(:disabled) { background: var(--rs-amber-hover, #1C4A33); transform: scale(1.05); }
+.profile-avatar-edit:disabled { cursor: wait; opacity: .7; }
+.rs-frame .profile-shell .profile-photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rs-frame .profile-shell .profile-photo-actions .secondary-button { min-height: 40px; padding: 0 18px; border: 1px solid var(--rs-line); background: var(--rs-surface); color: var(--rs-ink); font-size: 13px; font-weight: 600; box-shadow: none; }
+.rs-frame .profile-shell .profile-photo-actions .secondary-button:hover:not(:disabled) { border-color: #D9D9D3; background: var(--rs-soft); }
+.rs-frame .profile-shell .profile-photo-actions .profile-link-button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--rs-muted); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.rs-frame .profile-shell .profile-photo-actions .profile-link-button:hover:not(:disabled) { background: #FBEAE6; color: var(--rs-red); }
+
+/* ---------- Messages (buyers) ----------
+   Inbox and chat in the same soft style: grey page, white rounded panels,
+   amber for "mine" and for the main action. */
+.rs-frame .messages-shell { color: var(--rs-ink); font-family: var(--rs-font); }
+.rs-frame .messages-layout { gap: 16px; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+.rs-frame .messages-list, .rs-frame .messages-pane { overflow: hidden; border: 0; border-radius: 28px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.rs-frame .messages-list-head { gap: 14px; padding: 22px 20px 14px; border-bottom: 0; }
+.rs-frame .messages-list-head h1 { color: var(--rs-ink); font-size: 1.6rem; font-weight: 650; letter-spacing: -.02em; }
+.rs-frame .messages-list-head p { color: var(--rs-muted); font-size: 13.5px; }
+.rs-frame .messages-filter { gap: 6px; padding: 0; background: none; }
+.rs-frame .messages-filter button { min-height: 38px; padding: 0 16px; border: 1px solid var(--rs-line); background: var(--rs-surface); color: var(--rs-ink); font-size: 13px; font-weight: 600; box-shadow: none; }
+.rs-frame .messages-filter button[aria-pressed="true"] { border-color: var(--rs-amber); background: var(--rs-amber); color: var(--rs-on-amber); box-shadow: none; }
+.rs-frame .messages-filter span { background: var(--rs-red); }
+.rs-frame .messages-items { padding: 4px 10px 12px; }
+.rs-frame .messages-item { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; padding: 12px; border-radius: 20px; }
+.rs-frame .messages-item:hover { background: var(--rs-soft); }
+.rs-frame .messages-item.is-selected { background: var(--rs-amber-soft); box-shadow: none; }
+.rs-frame .messages-item .chat-avatar { width: 52px; height: 52px; }
+.rs-frame .messages-item-top strong { color: var(--rs-ink); font-size: 15px; }
+.rs-frame .messages-item-top time, .rs-frame .messages-item-preview, .rs-frame .messages-item-order { color: var(--rs-muted); }
+.rs-frame .messages-item-badge { background: var(--rs-amber); color: var(--rs-on-amber); }
+.rs-frame .messages-empty { display: grid; justify-items: center; gap: 4px; margin: 8px 16px 16px; padding: 36px 24px; border-radius: 24px; background: var(--rs-soft); color: var(--rs-muted); text-align: center; }
+.rs-frame .messages-empty strong { color: var(--rs-ink); font-size: 16px; }
+.rs-frame .messages-empty .secondary-button, .rs-frame .chat-state .secondary-button { min-height: 46px; margin-top: 10px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font-weight: 650; }
+.rs-frame .messages-empty .secondary-button:hover { background: var(--rs-amber-hover); }
+.rs-frame .messages-skeleton > span, .rs-frame .messages-skeleton div span { background: linear-gradient(90deg, var(--rs-soft), var(--rs-line), var(--rs-soft)); background-size: 200% 100%; }
+.rs-frame .messages-pane { background: var(--rs-surface); }
+.rs-frame .messages-placeholder { color: var(--rs-muted); }
+.rs-frame .messages-placeholder svg { color: var(--rs-amber); }
+
+.rs-frame .chat-avatar { background: var(--rs-ink); }
+.rs-frame .chat-head { gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--rs-line); background: var(--rs-surface); }
+.rs-frame .chat-head-copy h2 { color: var(--rs-ink); font-weight: 650; }
+.rs-frame .chat-head-copy p { color: var(--rs-muted); }
+.rs-frame .chat-back { width: 44px; height: 44px; background: var(--rs-soft); }
+.rs-frame .chat-head-button { min-height: 44px; border: 0; background: var(--rs-soft); color: var(--rs-ink); }
+.rs-frame .chat-head-button:hover { background: var(--rs-amber); color: var(--rs-on-amber); }
+.rs-frame .chat-order { margin: 12px 14px 0; padding: 12px 16px; border: 0; border-radius: 20px; background: var(--rs-soft); }
+.rs-frame .chat-order-main strong { color: var(--rs-ink); font-weight: 650; }
+.rs-frame .chat-order-main span { color: var(--rs-muted); }
+.rs-frame .chat-status.is-waiting { background: var(--rs-amber-soft); color: var(--rs-amber-ink); }
+.rs-frame .chat-messages { gap: 4px; padding: 16px; background: var(--rs-surface); }
+.rs-frame .chat-empty strong { color: var(--rs-ink); }
+.rs-frame .chat-empty { color: var(--rs-muted); }
+.rs-frame .chat-day span { background: var(--rs-soft); color: var(--rs-muted); }
+.rs-frame .chat-system span { border: 0; border-radius: 16px; background: var(--rs-amber-soft); color: var(--rs-amber-ink); }
+.rs-frame .chat-bubble { padding: 10px 15px; border-radius: 22px; }
+.rs-frame .is-me .chat-bubble { background: var(--rs-amber); color: var(--rs-on-amber); }
+.rs-frame .is-them .chat-bubble { border: 0; background: var(--rs-soft); color: var(--rs-ink); }
+.rs-frame .is-me.is-last .chat-bubble { border-bottom-right-radius: 8px; }
+.rs-frame .is-them.is-last .chat-bubble { border-bottom-left-radius: 8px; }
+.rs-frame .chat-bubble-row time { color: var(--rs-muted); }
+.rs-frame .chat-spinner { border-color: var(--rs-amber-soft); border-top-color: var(--rs-amber); }
+.rs-frame .chat-compose { padding: 10px 12px 14px; border-top: 0; background: var(--rs-surface); }
+.rs-frame .chat-replies button { min-height: 36px; padding: 7px 14px; border: 1px solid var(--rs-line); border-radius: 999px; background: var(--rs-surface); color: var(--rs-ink); }
+.rs-frame .chat-replies button:hover { border-color: var(--rs-amber); background: var(--rs-amber-soft); }
+.rs-frame .chat-input-row { gap: 10px; align-items: center; }
+.rs-frame .chat-input-row textarea { min-height: 50px; padding: 14px 18px; border: 0; border-radius: 26px; background: var(--rs-soft); color: var(--rs-ink); }
+.rs-frame .chat-input-row textarea:focus { outline: 2px solid var(--rs-amber); outline-offset: 0; background: var(--rs-surface); }
+.rs-frame .chat-send { width: 50px; height: 50px; background: var(--rs-amber); color: var(--rs-on-amber); }
+.rs-frame .chat-send:hover:not(:disabled) { background: var(--rs-amber-hover); }
+.rs-frame .chat-send:disabled { background: var(--rs-line); color: var(--rs-muted); }
+.rs-frame .chat-closed { border-top: 1px solid var(--rs-line); color: var(--rs-muted); background: var(--rs-surface); }
+.rs-frame .chat-closed a { color: var(--rs-amber-ink); }
+
+@media (max-width: 767px) {
+  .rs-frame .messages-shell { padding: 10px 10px 0; }
+  /* Room for the floating tab bar under the chat. */
+  .rs-frame .messages-layout { height: calc(100dvh - 88px - 104px); min-height: 380px; }
+  .rs-frame .messages-list, .rs-frame .messages-pane { border-radius: 26px; }
+  .rs-frame .chat-head { padding: 10px 12px; }
+  .rs-frame .chat-head-button { width: 44px; }
+}
+
+/* Empty-state buttons: label centred, and the only action is the amber one. */
+.market-shell.rs .evening-empty-actions :is(.primary-button, .secondary-button) { display: inline-flex; align-items: center; justify-content: center; }
+.market-shell.rs .evening-empty-actions .secondary-button.rs-phone-only { border: 0; background: var(--rs-amber); color: var(--rs-on-amber); font-weight: 650; }
+.market-shell.rs .evening-empty-actions .secondary-button.rs-phone-only:hover { background: var(--rs-amber-hover); }
+@media (max-width: 767px) { .market-shell.rs .evening-empty-actions .rs-phone-only { display: inline-flex; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .rs-tabbar .rs-tab-blob { transition: opacity .2s ease; }
+  .rs-tabbar .rs-tab-blob-drop, .rs-tabbar .rs-tab.is-current .rs-tab-icon { animation: none; }
+}

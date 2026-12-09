@@ -180,16 +180,21 @@ export default function ProfilePage({ session, onSessionUpdate }) {
   return <main className="dashboard-shell profile-shell">
     <section className="profile-hero" aria-labelledby="profile-title">
       <div className="profile-photo-block">
-        <Avatar user={user} preview={photoPreview} />
+        <div className="profile-avatar-wrap">
+          <Avatar user={user} preview={photoPreview} />
+          <button type="button" className="profile-avatar-edit" onClick={() => fileInput.current?.click()} disabled={photoBusy} aria-label={user?.avatarUrl ? 'Change photo' : 'Add photo'}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" /><circle cx="12" cy="12.5" r="3.4" /></svg>
+          </button>
+        </div>
         <div className="profile-photo-actions">
           <input ref={fileInput} id="profile-photo-input" className="sr-only" type="file" accept={PHOTO_TYPES.join(',')} onChange={choosePhoto} disabled={photoBusy} />
-          <button type="button" className="secondary-button" onClick={() => fileInput.current?.click()} disabled={photoBusy}>{user?.avatarUrl ? 'Change photo' : 'Add photo'}</button>
-          {user?.avatarUrl && <button type="button" className="profile-link-button" onClick={removePhoto} disabled={photoBusy}>Remove photo</button>}
+          <button type="button" className="secondary-button" onClick={() => fileInput.current?.click()} disabled={photoBusy}>{photoBusy ? 'Saving…' : user?.avatarUrl ? 'Change photo' : 'Add photo'}</button>
+          {user?.avatarUrl && <button type="button" className="profile-link-button" onClick={removePhoto} disabled={photoBusy}>Remove</button>}
         </div>
       </div>
       <div className="profile-identity">
         <h1 id="profile-title">{user?.name || 'Your profile'}</h1>
-        <p className="profile-meta"><span className="profile-role">Resident</span>{user?.email}{place ? <> · {place}</> : null}</p>
+        <p className="profile-meta"><span className="profile-role">Buyer</span>{user?.email}{place ? <> · {place}</> : null}</p>
         <Status state={photoState} />
         {loadError && <p className="profile-status is-error" role="alert">{loadError}</p>}
       </div>

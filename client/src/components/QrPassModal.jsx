@@ -6,6 +6,7 @@ import { getDeviceToken } from '../utils/identity.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { useNavigate } from 'react-router-dom';
 import { chatLink } from '../utils/inbox.js';
+import PassMap from './PassMap.jsx';
 
 const ACTIVE_PASS_KEY = 'salbarkain_active_claim';
 const LEGACY_PASS_KEY = 'salbarkain:pickupPass';
@@ -302,14 +303,14 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
   }
 
   const isCompleted = claimStatus === 'completed';
-  const terminalTitle = isCompleted ? 'Pickup verified & rescued!' : claimStatus === 'expired' ? 'Pickup pass expired' : claimStatus === 'recalled' ? 'Pickup pass recalled' : 'Reservation cancelled';
+  const terminalTitle = isCompleted ? 'Picked up. Enjoy!' : claimStatus === 'expired' ? 'Pickup pass expired' : claimStatus === 'recalled' ? 'Pickup pass recalled' : 'Reservation cancelled';
   const terminalCopy = isCompleted
     ? `You rescued ${quantity} ${quantity === 1 ? 'pack' : 'packs'} of ${itemName}!`
     : claimStatus === 'expired' ? 'This pickup window has ended. You can browse the marketplace for another batch.'
       : claimStatus === 'recalled' ? 'This pickup pass is no longer valid. Please check the marketplace for updates.'
         : 'This reservation is no longer active. You can claim another batch when you are ready.';
 
-  return <div className="overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose(terminal ? { status: claimStatus } : undefined)}>
+  return <div className="overlay rs-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose(terminal ? { status: claimStatus } : undefined)}>
     <section className={`dialog w-full max-w-md text-center ${isCompleted ? 'pass-complete-dialog' : ''}`} role="dialog" aria-modal="true" aria-labelledby="pass-title">
       {terminal ? <>
         <div className={`pass-result-icon ${isCompleted ? 'success' : ''}`} aria-hidden="true">{isCompleted ? '✓' : claimStatus === 'expired' ? '⌛' : '•'}</div>
@@ -324,7 +325,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
             </div><p className="pass-rating-sentiment" aria-live="polite">{rating ? ['', 'Needs work', 'Fair', 'Good', 'Very good', 'Fresh & Great!'][rating] : 'Tap a star to rate'}</p></div>
             <label className="sr-only" htmlFor="pickup-review-comment">Optional review comment</label><textarea id="pickup-review-comment" maxLength={240} rows={3} value={reviewComment} onChange={event => setReviewComment(event.target.value)} placeholder="How was the food quality & counter pickup? (Optional)" />
             {reviewError && <p className="review-error" role="alert">{reviewError}</p>}
-            <div className="pass-rating-actions"><button className="pass-rating-submit" type="submit" disabled={!rating || reviewBusy}>{reviewBusy ? 'Submitting…' : 'Submit Rating'}</button><button className="pass-rating-skip" type="button" onClick={() => onClose({ status: claimStatus, completed: true })}>Skip / Done</button></div>
+            <div className="pass-rating-actions"><button className="pass-rating-submit" type="submit" disabled={!rating || reviewBusy}>{reviewBusy ? 'Sending…' : 'Send rating'}</button><button className="pass-rating-skip" type="button" onClick={() => onClose({ status: claimStatus, completed: true })}>Skip</button></div>
           </form>}
         </>}
         {!isCompleted && <button type="button" className="primary-button mt-5 w-full" onClick={() => onClose({ status: claimStatus })}>Done</button>}
@@ -332,7 +333,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         <button className="close-button" onClick={() => onClose()} aria-label="Close">×</button>
         <p className="eyebrow">{paymentRejected ? 'Payment not found by the store' : awaitingProof ? 'Pay online to confirm your reservation' : 'Your digital pickup pass'}</p>
         <h2 id="pass-title" className="mt-2 text-2xl font-semibold">{paymentRejected ? 'Send a new receipt or pay at the store' : awaitingProof ? 'Pay first, then get your pickup code' : 'Show this QR at pickup'}</h2>
-        {awaitingProof && <p className="pass-countdown-label">{paymentRejected ? 'Time left to pick up' : 'Time left to pay and upload your receipt'}</p>}
+        <p className="pass-countdown-label">{!awaitingProof || paymentRejected ? 'Time left to pick up' : 'Time left to pay and upload your receipt'}</p>
         <p className={`pass-countdown ${time === '00:00' ? 'expired' : ''}`} role="timer" aria-label={awaitingProof ? 'Time left to pay' : 'Time remaining'}>{time}</p>
         {awaitingProof ? <>
           {paymentRejected && <div className="pass-rejected" role="alert"><p><strong>{storeName} could not find your payment.</strong></p>{payment.note && <p>Store’s note: “{payment.note}”</p>}<p>Check that you paid the right account and amount, then upload the correct receipt, or pay at the store when you pick up.</p></div>}
@@ -342,9 +343,17 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         </> : <>
         <div className="pass-qr"><QRCodeSVG value={displayToken} size={190} level="M" includeMargin /></div>
         <div className="pickup-code-block"><span>Pickup code</span><div><code>{displayToken}</code><button type="button" className="secondary-button compact" onClick={copyPickupCode}>{copiedCode ? 'Copied' : 'Copy code'}</button></div></div>
-        <p className="text-sm font-semibold">{itemName} · {storeName}</p>
-        {(pass.storeAddress || batch.merchantId?.address) && <p className="mt-1 text-xs text-muted">{pass.storeAddress || batch.merchantId.address}</p>}
-        {(pass.storeContactNumber || batch.merchantId?.contactNumber) && <p className="mt-1 text-xs text-muted">Store contact: <a href={`tel:${pass.storeContactNumber || batch.merchantId.contactNumber}`}>{pass.storeContactNumber || batch.merchantId.contactNumber}</a></p>}
+        <PassMap coordinates={coords} storeName={storeName} />
+        <div className="rs-pass-store">
+          <span className="rs-pass-avatar" aria-hidden="true">{String(storeName || 'S').trim().charAt(0).toUpperCase()}</span>
+          <div className="rs-pass-store-text"><strong>{storeName}</strong><span>{quantity} × {itemName}</span></div>
+          {canMessage && pass.id && <button type="button" className="rs-round-button" onClick={() => { onClose?.(); navigate(chatLink(pass.id)); }} aria-label={`Message ${storeName}`}><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3.5 4.5h13v9h-8l-4 3v-3h-1Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg></button>}
+          {(pass.storeContactNumber || batch.merchantId?.contactNumber) && <a className="rs-round-button" href={`tel:${pass.storeContactNumber || batch.merchantId.contactNumber}`} aria-label={`Call ${storeName}`}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M6.5 4h3l1.5 4-2 1.3a11 11 0 0 0 5.7 5.7L16 13l4 1.5v3a2 2 0 0 1-2.2 2A16 16 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg></a>}
+        </div>
+        <ul className="rs-pass-steps">
+          <li><span className="rs-pass-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" /><path d="M12 8v4.5l3 1.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></span><div><span>Pick up before</span><strong>{pass.pickupDeadline ? new Date(pass.pickupDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'the store’s cutoff'}</strong></div></li>
+          {(pass.storeAddress || batch.merchantId?.address) && <li><span className="rs-pass-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="12" cy="10" r="2.3" stroke="currentColor" strokeWidth="1.8" /></svg></span><div><span>Pickup address</span><strong>{pass.storeAddress || batch.merchantId.address}</strong></div></li>}
+        </ul>
         {(pass.pickupInstructions || batch.merchantId?.pickupInstructions) && <p className="pickup-instructions-note">Pickup instructions: {pass.pickupInstructions || batch.merchantId.pickupInstructions}</p>}
         </>}
         {!awaitingProof && (payment.method === 'online' && payment.status === 'proof_submitted'
@@ -356,7 +365,6 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         {impact && <div className="pass-impact"><strong>{impact.tier || 'New Food Saver'}</strong><span>{Number(impact.rescues || 0)} completed rescues · ₱{Number(impact.moneySaved || 0).toFixed(2)} saved · {Number(impact.co2eKg || 0).toFixed(2)} kg CO₂e diverted</span></div>}
         <p className="offline-pass-note">Saved on this device and available offline.</p>
         <a className="primary-button mt-5 w-full" href={directions} target="_blank" rel="noreferrer">Open walking directions</a>
-        {canMessage && pass.id && <button type="button" className="secondary-button pass-message-button mt-2 w-full" onClick={() => { onClose?.(); navigate(chatLink(pass.id)); }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5h13v9h-8l-4 3v-3h-1Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>Message {storeName}</button>}
         {cancelError && <p className="form-error mt-3" role="alert">{cancelError}</p>}
         {confirmCancel ? <div className={`cancel-pass-confirm${paidOnline ? ' is-paid' : ''}`} role="group" aria-label="Confirm pickup cancellation">{paidOnline
           ? <><p className="no-refund-warning"><strong>You already paid online. Cancelling will NOT refund your payment through SalbarKain.</strong></p><p>The food goes back on sale and this pass stops working. If you want a refund, you must ask {storeName} directly{(pass.storeContactNumber || batch.merchantId?.contactNumber) ? ` (${pass.storeContactNumber || batch.merchantId?.contactNumber})` : ''}; it is up to the store.</p></>

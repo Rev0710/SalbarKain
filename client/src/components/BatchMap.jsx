@@ -85,17 +85,25 @@ function FocusMapView({ partner }) {
   return null;
 }
 
+// Hands the Leaflet map to a page that draws its own controls.
+function MapReady({ onReady }) {
+  const map = useMap();
+  useEffect(() => { onReady?.(map); }, [map, onReady]);
+  return null;
+}
+
 function CurrentLocationPin({ coordinates }) {
   const position = coordinatesToLatLng(coordinates);
   if (!position) return null;
   return <Marker position={position} icon={buyerLocationIcon} zIndexOffset={1000}><Popup><p className="map-popup-title">Your current location</p></Popup></Marker>;
 }
 
-export default function BatchMap({ batches = [], partners = [], focusedPartner = null, userCoords = null, onSelect = () => {}, className = '' }) {
+export default function BatchMap({ batches = [], partners = [], focusedPartner = null, userCoords = null, onSelect = () => {}, onReady = null, className = '' }) {
   const [tileError, setTileError] = useState(false); const [tilesReady, setTilesReady] = useState(false); const [mapKey, setMapKey] = useState(0);
   const reportTileStatus = useCallback(status => { setTilesReady(status === 'ready'); setTileError(status === 'error'); }, []);
   function retryTiles() { setTileError(false); setTilesReady(false); setMapKey(value => value + 1); }
-  return <section className={`map-panel ${className}`} aria-label="Surplus food map"><MapContainer key={mapKey} center={ILOILO_CENTER} zoom={13} {...ILOILO_MAP_OPTIONS} scrollWheelZoom={false} preferCanvas>
+  return <section className={`map-panel ${className}`} aria-label="Surplus food map"><MapContainer key={mapKey} center={ILOILO_CENTER} zoom={13} {...ILOILO_MAP_OPTIONS} scrollWheelZoom={false} zoomControl={!onReady} preferCanvas>
+    {onReady && <MapReady onReady={onReady} />}
     <OfflineIloiloLayer />
     <ReliableTileLayer retryKey={mapKey} onStatus={reportTileStatus} />
     <RefreshMapSize />

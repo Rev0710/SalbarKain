@@ -73,3 +73,8 @@
   .site-header-editorial .sk-logo { height: 20px; }
   .site-header.site-header-editorial .mobile-menu-label { display: none; }
 }
+/* Signed in, the right side also holds messages, alerts, My impact and the
+   profile pill, so the rescue counter runs into the centred logo below 1440px. */
+@media (min-width: 768px) and (max-width: 1440px) {
+  .site-header.site-header-editorial .header-actions:has(.header-profile-pill, .header-role-link) > .impact-counter { display: none; }
+}
