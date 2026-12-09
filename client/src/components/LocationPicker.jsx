@@ -15,6 +15,7 @@ function PinEvents({ onChange, onLocate }) {
       map.flyTo([onLocate.lat, onLocate.lng], 15, { duration: 0.6 });
       onChange(onLocate.lat, onLocate.lng);
     }
+    return () => { try { map.stop(); } catch { /* map already removed */ } };
   }, [map, onLocate, onChange]);
   return null;
 }

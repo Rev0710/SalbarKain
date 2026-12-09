@@ -43,6 +43,10 @@ const schema = new Schema({
   reservedUntil: { type: Date, default: null },
   donatedAt: { type: Date, default: null },
   withdrawnAt: { type: Date, default: null },
+  // Last time the store changed the listing after posting it.
+  editedAt: { type: Date, default: null },
+  // When buyers were told about this listing (after any NGO-only window).
+  buyersAlertedAt: { type: Date, default: null },
   status: { type: String, enum: ['active', 'sold_out', 'expired', 'withdrawn', 'flagged'], default: 'active', required: true, index: true },
   reportCount: { type: Number, default: 0, min: 0 },
   spoilageReportCount: { type: Number, default: 0, min: 0 },

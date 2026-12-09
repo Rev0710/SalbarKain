@@ -9,6 +9,7 @@ const ADMIN_ACTIONS = [
   'batch_restored', 'batch_dismissed', 'batch_recalled', 'merchant_suspended_from_report',
   'lgu_officer_invited', 'lgu_invite_renewed', 'lgu_officer_status_changed',
   'partner_certification_changed', 'partner_location_corrected', 'partner_deleted',
+  'admin_invited', 'admin_invite_renewed', 'admin_access_changed',
 ];
 
 const schema = new Schema({

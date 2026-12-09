@@ -19,8 +19,6 @@ if (!testUri) {
   process.env.TRUST_PROXY = '1';
   process.env.AUTH_RATE_LIMIT = '10';
   process.env.CLAIM_RATE_LIMIT = '5';
-  // Keep the dormant LGU officer routes mounted so their security logging stays covered.
-  process.env.ENABLE_LGU_OFFICERS = 'true';
   // Most scenarios reserve as guests; the account rule itself is tested below.
   process.env.ALLOW_GUEST_RESERVATIONS = 'true';
   process.env.JWT_SECRET ||= require('node:crypto').randomBytes(48).toString('hex');
@@ -420,13 +418,87 @@ if (!testUri) {
         assert.ok(auditLog.body.data.entries.some((entry) => entry.action === 'partner_approved'));
       });
 
-      await t.test('LGU officer activation is kept in the security log', async () => {
-        const inviteToken = crypto.randomBytes(32).toString('hex');
-        const officer = await User.create({ role: 'admin', name: 'Integration Pavia Officer', email: `pavia-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Pavia, Iloilo', location: { type: 'Point', coordinates: [122.55, 10.77] }, assignedMunicipality: 'Pavia', municipality: 'Pavia', verified: false, verificationStatus: 'pending', inviteTokenHash: crypto.createHash('sha256').update(inviteToken).digest('hex'), inviteExpires: new Date(Date.now() + 60 * 60 * 1000) });
-        createdUserIds.push(officer._id);
-        const activation = await requestJson('/api/auth/activate-lgu', { method: 'POST', ip: '203.0.113.91', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: inviteToken, password: 'Integration-Officer-Password-1' }) });
+      await t.test('admins add teammates with their own accounts, who set their own password with the admin code', async () => {
+        const lead = await User.create({ role: 'admin', name: 'Integration Team Lead', email: `lead-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Admin office, Iloilo', location: { type: 'Point', coordinates: [122.56, 10.72] }, assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(lead._id);
+        const leadAuth = { authorization: `Bearer ${signAccessToken(lead)}`, 'content-type': 'application/json' };
+        const email = `teammate-${Date.now()}@test.invalid`;
+        const invite = await requestJson('/api/admin/team', { method: 'POST', ip: '203.0.113.91', headers: leadAuth, body: JSON.stringify({ name: 'Integration Teammate', email }) });
+        assert.equal(invite.status, 201);
+        const teammate = await User.findOne({ email });
+        createdUserIds.push(teammate._id);
+        assert.equal(teammate.verificationStatus, 'pending');
+        assert.equal(String(teammate.invitedBy), String(lead._id));
+        assert.ok(await AdminAuditLog.findOne({ actorId: lead._id, action: 'admin_invited', targetId: teammate._id }), 'adding an admin is audited');
+        const token = new URL(invite.body.data.inviteUrl).searchParams.get('token');
+        const preview = await requestJson(`/api/auth/admin-invite/${token}`, { ip: '203.0.113.92' });
+        assert.equal(preview.status, 200);
+        assert.equal(preview.body.data.email, email);
+        const noCode = await requestJson('/api/auth/admin-activate', { method: 'POST', ip: '203.0.113.92', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, password: 'Teammate-Password-1', adminCode: 'wrong' }) });
+        assert.equal(noCode.status, 401, 'a forwarded link alone is not enough');
+        const activation = await requestJson('/api/auth/admin-activate', { method: 'POST', ip: '203.0.113.92', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, password: 'Teammate-Password-1', adminCode: process.env.ADMIN_ACCESS_CODE || 'SALBARKAIN_2026' }) });
         assert.equal(activation.status, 200);
-        assert.ok(await AuthLog.findOne({ event: 'lgu_admin_activated', userId: officer._id }), 'activations must not be silently dropped from the log');
+        assert.ok(await AuthLog.findOne({ event: 'admin_activated', userId: teammate._id }), 'activations must not be silently dropped from the log');
+        const reuse = await requestJson('/api/auth/admin-activate', { method: 'POST', ip: '203.0.113.93', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, password: 'Another-Password-1', adminCode: 'SALBARKAIN_2026' }) });
+        assert.equal(reuse.status, 410, 'the link works once');
+        const signIn = await requestJson('/api/auth/admin-login', { method: 'POST', ip: '203.0.113.94', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'Teammate-Password-1', adminCode: process.env.ADMIN_ACCESS_CODE || 'SALBARKAIN_2026' }) });
+        assert.equal(signIn.status, 200);
+        const self = await requestJson(`/api/admin/team/${lead._id}`, { method: 'PATCH', ip: '203.0.113.91', headers: leadAuth, body: JSON.stringify({ status: 'suspended' }) });
+        assert.equal(self.status, 409, 'no one removes their own access');
+        const remove = await requestJson(`/api/admin/team/${teammate._id}`, { method: 'PATCH', ip: '203.0.113.91', headers: leadAuth, body: JSON.stringify({ status: 'suspended', reason: 'Integration test' }) });
+        assert.equal(remove.status, 200);
+        const afterRemoval = await requestJson('/api/admin/overview', { ip: '203.0.113.94', headers: { authorization: `Bearer ${signIn.body.data.token}` } });
+        assert.ok([401, 403].includes(afterRemoval.status), 'a removed admin loses access straight away');
+        const log = await requestJson(`/api/admin/audit-log?actor=${lead._id}`, { ip: '203.0.113.91', headers: leadAuth });
+        assert.ok(log.body.data.entries.some((entry) => entry.action === 'admin_access_changed'));
+      });
+
+      await t.test('stores edit a live listing without dropping packs already reserved', async () => {
+        const merchant = await createMerchant('edit-live');
+        const batch = await createBatch(merchant.user, 'edit live', 10);
+        assert.equal((await guestClaim(batch._id, 40, '203.0.113.95')).status, 201);
+        const auth = { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' };
+        const tooFew = await requestJson(`/api/batches/${batch._id}`, { method: 'PATCH', ip: '203.0.113.95', headers: auth, body: JSON.stringify({ quantity: 0 }) });
+        assert.equal(tooFew.status, 400);
+        const edit = await requestJson(`/api/batches/${batch._id}`, { method: 'PATCH', ip: '203.0.113.95', headers: auth, body: JSON.stringify({ quantity: 25, maxPerBuyer: 15, price: 8 }) });
+        assert.equal(edit.status, 200);
+        const saved = await Batch.findById(batch._id).lean();
+        assert.equal(saved.remainingQty, 24, 'the 1 reserved pack stays reserved');
+        assert.equal(saved.maxPerBuyer, 15);
+        const other = await createMerchant('edit-other');
+        const notMine = await requestJson(`/api/batches/${batch._id}`, { method: 'PATCH', ip: '203.0.113.95', headers: { authorization: `Bearer ${other.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ price: 1 }) });
+        assert.equal(notMine.status, 404, 'stores cannot edit each other\'s listings');
+        const analytics = await requestJson('/api/merchants/analytics?weeks=4', { ip: '203.0.113.95', headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(analytics.status, 200);
+        assert.equal(analytics.body.data.weeks.length, 4);
+        assert.equal(analytics.body.data.weeks.at(-1).posted, 25, 'posted counts the listing at its current size');
+        assert.equal(analytics.body.data.weeks.at(-1).reserved, 1);
+      });
+
+      await t.test('a new post alerts buyers once per store, and alert settings are per account', async () => {
+        const buyer = await User.create({ role: 'user', name: 'Alert Buyer', email: `alert-buyer-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        const quiet = await User.create({ role: 'user', name: 'Quiet Buyer', email: `quiet-buyer-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified', newListingAlerts: false });
+        createdUserIds.push(buyer._id, quiet._id);
+        const { announceNewListing } = require('../utils/listingAlerts');
+        const merchant = await createMerchant('alerts');
+        const first = await createBatch(merchant.user, 'alert one', 5);
+        const second = await createBatch(merchant.user, 'alert two', 5);
+        await announceNewListing(first.toObject(), merchant.user);
+        await announceNewListing(second.toObject(), merchant.user);
+        const rows = await Notification.find({ userId: buyer._id, type: 'new_listing', merchantId: merchant.user._id }).lean();
+        assert.equal(rows.length, 1, 'two posts collapse into one notification');
+        assert.equal(rows[0].count, 2);
+        assert.equal(String(rows[0].batchId), String(second._id));
+        assert.equal(await Notification.countDocuments({ userId: quiet._id, type: 'new_listing' }), 0, 'people who turned alerts off are not notified');
+        const buyerAuth = { authorization: `Bearer ${signAccessToken(buyer)}`, 'content-type': 'application/json' };
+        const settings = await requestJson('/api/push/settings', { ip: '203.0.113.96', headers: buyerAuth });
+        assert.equal(settings.status, 200);
+        assert.equal(settings.body.data.newListingAlerts, true);
+        const off = await requestJson('/api/push/preferences', { method: 'PATCH', ip: '203.0.113.96', headers: buyerAuth, body: JSON.stringify({ newListingAlerts: false }) });
+        assert.equal(off.status, 200);
+        assert.equal((await User.findById(buyer._id).lean()).newListingAlerts, false);
+        const badSubscription = await requestJson('/api/push/subscribe', { method: 'POST', ip: '203.0.113.96', headers: buyerAuth, body: JSON.stringify({ subscription: { endpoint: 'http://not-secure.example' } }) });
+        assert.ok([400, 503].includes(badSubscription.status));
       });
 
       await t.test('stores can donate remaining packs directly to one verified NGO', async () => {
@@ -856,6 +928,7 @@ if (!testUri) {
       await Message.deleteMany({ conversationId: { $in: chatIds } });
       await Conversation.deleteMany({ _id: { $in: chatIds } });
       await Notification.deleteMany({ userId: { $in: createdUserIds } });
+      await Notification.deleteMany({ merchantId: { $in: createdUserIds } });
       await Claim.deleteMany({ merchantId: { $in: createdUserIds } });
       await ImpactEntry.deleteMany({ merchantId: { $in: createdUserIds } });
       await Batch.deleteMany({ _id: { $in: createdBatchIds } });

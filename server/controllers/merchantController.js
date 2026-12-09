@@ -208,15 +208,6 @@ async function updatePaymentSettings(req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { paymentSettings: ownerPaymentSettings(user) } });
 }
 
-async function merchantRecognition(req, res) {
-  const merchantId = req.user.id;
-  const [rescues, batches] = await Promise.all([
-    Claim.countDocuments({ merchantId, status: 'completed' }),
-    Batch.countDocuments({ merchantId, status: 'active', remainingQty: { $gt: 0 }, expiresAt: { $gt: new Date() } }),
-  ]);
-  res.json({ success: true, data: { completedRescues: rescues, activeBatches: batches } });
-}
-
 function publicReview(review) {
   return {
     id: review._id.toString(),
@@ -298,4 +289,4 @@ async function listVerifiedNgos(req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { ngos: result } });
 }
 
-module.exports = { listVerifiedNgos, getMerchantProfile, updateMerchantProfile, updatePaymentSettings, merchantRecognition, getMerchantReviews, getPublicMerchantReviews, profileFields, ILOILO_MUNICIPALITIES };
+module.exports = { listVerifiedNgos, getMerchantProfile, updateMerchantProfile, updatePaymentSettings, getMerchantReviews, getPublicMerchantReviews, profileFields, ILOILO_MUNICIPALITIES };

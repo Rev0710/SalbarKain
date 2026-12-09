@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { TileLayer } from 'react-leaflet';
+import '../utils/leafletGuard.js';
 
 const TILE_PROVIDERS = [
   {

@@ -157,3 +157,55 @@
 @media (prefers-reduced-motion: reduce) {
   .ad-submit, .ad-login .lp-plate-img, .ad-hero .lp-plate-img { transition: none; }
 }
+
+/* ---------- Sign-in fields ---------- */
+.ad-input::placeholder { color: #75786F; opacity: 1; }
+.ad-readonly { margin: 0; min-height: 44px; display: flex; align-items: center; border-radius: 14px; padding: 10px 14px; background: rgb(19 53 36 / 7%); color: var(--ad-ink); font-weight: 600; overflow-wrap: anywhere; }
+
+/* ---------- Admin team, activity log, checklist ---------- */
+.ad-panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; margin-bottom: 18px; }
+.ad-panel-head > div { min-width: 0; flex: 1 1 260px; }
+.ad-panel-head .panel-subtitle { max-width: 62ch; }
+.ad-dashboard .ad-team-form { display: grid; gap: 10px; border: 1px solid var(--ad-line); border-radius: 18px; padding: 16px; background: var(--ad-paper); }
+.ad-dashboard .ad-team-form h3 { margin: 0; font-size: 1rem; }
+.ad-team-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; align-items: end; gap: 12px; }
+.ad-team-fields .primary-button { min-height: 46px; white-space: nowrap; }
+.ad-team-link { display: grid; gap: 8px; margin-top: 14px; border-left: 4px solid var(--ad-pandesal); border-radius: 12px; padding: 12px 14px; background: rgb(239 167 57 / 14%); }
+.ad-team-link p { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.ad-team-link-row { display: flex; gap: 8px; min-width: 0; }
+.ad-team-link-row .field-input { flex: 1 1 auto; min-width: 0; font-size: .85rem; }
+.ad-team-link-row .secondary-button { flex: none; }
+.ad-team-link .text-button { justify-self: start; }
+.ad-team-list { display: grid; gap: 0; margin: 18px 0 0; padding: 0; list-style: none; }
+.ad-team-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who badge" "meta meta" "actions actions"; gap: 6px 12px; border-top: 1px solid var(--ad-line); padding: 14px 0; }
+.ad-team-who { grid-area: who; display: grid; gap: 2px; min-width: 0; }
+.ad-team-who strong { overflow-wrap: anywhere; }
+.ad-team-who span { color: var(--ad-muted); font-size: .9rem; overflow-wrap: anywhere; }
+.ad-team-row .admin-status-badge { grid-area: badge; align-self: start; white-space: nowrap; }
+.ad-team-meta { grid-area: meta; margin: 0; color: var(--ad-muted); font-size: .85rem; }
+.ad-team-actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 900px) {
+  .ad-team-row { grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1.4fr) auto; grid-template-areas: "who badge meta actions"; align-items: center; }
+  .ad-team-actions { justify-content: flex-end; }
+}
+@media (max-width: 760px) { .ad-team-fields { grid-template-columns: minmax(0, 1fr); } .ad-team-link-row { flex-direction: column; } }
+
+.ad-activity-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-bottom: 14px; }
+.ad-activity-filters .field-label { min-width: min(240px, 100%); }
+.ad-activity-list { display: grid; margin: 0 0 16px; padding: 0; list-style: none; }
+.ad-activity-list li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 2px 16px; border-top: 1px solid var(--ad-line); padding: 12px 0; }
+.ad-activity-list time { color: var(--ad-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.ad-activity-list p { grid-column: 2; margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.ad-activity-list time + p { grid-column: 2; grid-row: 1; }
+.ad-activity-note { color: var(--ad-muted); font-size: .88rem; }
+@media (max-width: 640px) { .ad-activity-list li { grid-template-columns: minmax(0, 1fr); } .ad-activity-list p, .ad-activity-list time + p { grid-column: 1; grid-row: auto; } }
+.ad-empty { margin: 0; color: var(--ad-muted); }
+
+.ad-checklist { border-color: rgb(239 167 57 / 55%) !important; background: #FFFAF0 !important; }
+.ad-checklist-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: none; }
+.ad-checklist-list li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; border-top: 1px solid var(--ad-line); padding: 12px 0; }
+.ad-checklist-list p { margin: 3px 0 0; color: var(--ad-muted); font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.ad-check { display: grid; width: 24px; height: 24px; place-items: center; border: 2px solid var(--ad-kangkong); border-radius: 50%; color: var(--ad-gata); font-size: .8rem; font-weight: 800; }
+.ad-checklist-list li.is-done .ad-check { background: var(--ad-kangkong); }
+.ad-checklist-list li.is-done strong { color: var(--ad-muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+@media (max-width: 640px) { .ad-checklist-list li { grid-template-columns: 28px minmax(0, 1fr); } .ad-checklist-list li .secondary-button { grid-column: 2; justify-self: start; } }

@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
-const Conversation = require('../models/Conversation');
+const { unreadCounts } = require('../utils/unread');
+const { notificationLink } = require('../utils/notify');
 const httpError = require('../utils/httpError');
 
 function view(row) {
@@ -10,6 +11,8 @@ function view(row) {
     title: row.title,
     body: row.body,
     orderId: row.claimId ? String(row.claimId) : null,
+    batchId: row.batchId ? String(row.batchId) : null,
+    link: notificationLink(row),
     count: row.count || 1,
     read: Boolean(row.readAt),
     createdAt: row.createdAt,
@@ -28,14 +31,8 @@ async function listNotifications(req, res) {
 
 // GET /api/notifications/summary — the small poll behind the header badges.
 async function summary(req, res) {
-  const userId = new mongoose.Types.ObjectId(req.user.id);
-  const unreadField = req.user.role === 'merchant' ? '$merchantUnread' : '$customerUnread';
-  const owner = req.user.role === 'merchant' ? { merchantId: userId } : { customerId: userId };
-  const [unreadNotifications, unreadRows] = await Promise.all([
-    Notification.countDocuments({ userId, readAt: null }),
-    Conversation.aggregate([{ $match: owner }, { $group: { _id: null, total: { $sum: unreadField } } }]),
-  ]);
-  res.set('Cache-Control', 'no-store').json({ success: true, data: { unreadNotifications, unreadMessages: unreadRows[0]?.total || 0 } });
+  const counts = await unreadCounts(req.user.id, req.user.role);
+  res.set('Cache-Control', 'no-store').json({ success: true, data: counts });
 }
 
 // PATCH /api/notifications/read { ids: [...] } or { all: true }

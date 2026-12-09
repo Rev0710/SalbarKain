@@ -9,7 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'favicon.ico', 'icons/apple-touch-icon.png', 'fonts/*.woff2'],
+      includeAssets: ['favicon.svg', 'favicon.ico', 'icons/apple-touch-icon.png', 'icons/badge-96.png', 'fonts/*.woff2'],
       manifest: {
         id: '/',
         name: 'SalbarKain — Local Surplus Food Rescue',
@@ -35,6 +35,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         // Landing-page plate artwork (~4 MB) loads on demand instead.
         globIgnores: ['plates/**'],
+        // Phone alerts: push and notification-click handlers (public/push-sw.js).
+        importScripts: ['push-sw.js'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {

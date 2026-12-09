@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { announceInboxChange, chatLink, timeAgo } from '../utils/inbox.js';
+import AlertSettings from './AlertSettings.jsx';
 
 const TYPE_ICON = {
   message: 'M4 5h12v8H8l-4 3Z',
@@ -11,10 +12,11 @@ const TYPE_ICON = {
   payment_rejected: 'M10 5v6 M10 14.5v.5',
   order_cancelled: 'M6 6l8 8 M14 6l-8 8',
   order_expired: 'M10 5v5l3 2 M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z',
+  new_listing: 'M4 9h12l-1.2 7.5H5.2Z M7 9a3 3 0 0 1 6 0 M10 3v2',
 };
 
 // The bell in the header: notifications, plus a shortcut into Messages.
-export default function NotificationBell({ unreadNotifications = 0, unreadMessages = 0, compact = false }) {
+export default function NotificationBell({ unreadNotifications = 0, unreadMessages = 0, compact = false, role = 'user' }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
@@ -58,6 +60,7 @@ export default function NotificationBell({ unreadNotifications = 0, unreadMessag
       announceInboxChange();
     }
     if (item.orderId) navigate(chatLink(item.orderId));
+    else if (item.link) navigate(item.link);
   }
 
   async function markAllRead() {
@@ -81,7 +84,7 @@ export default function NotificationBell({ unreadNotifications = 0, unreadMessag
       </button>
       {loading && !items.length ? <p className="notify-empty">Loading…</p>
         : error ? <p className="notify-empty" role="alert">{error}</p>
-        : items.length === 0 ? <p className="notify-empty">No notifications yet. New orders, payments and messages will show up here.</p>
+        : items.length === 0 ? <p className="notify-empty">No notifications yet. Orders, payments, messages and new food from stores will show up here.</p>
         : <ul className="notify-list">{items.map(item => <li key={item.id}>
           <button type="button" className={`notify-item is-${item.type}${item.read ? '' : ' is-unread'}`} onClick={() => openItem(item)}>
             <span className="notify-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d={TYPE_ICON[item.type] || TYPE_ICON.message} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
@@ -93,6 +96,7 @@ export default function NotificationBell({ unreadNotifications = 0, unreadMessag
             {!item.read && <span className="notify-dot" aria-label="Unread" />}
           </button>
         </li>)}</ul>}
+      <AlertSettings role={role} />
     </div>}
   </div>;
 }

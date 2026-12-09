@@ -17,6 +17,7 @@ const merchantRoutes = require('./routes/merchantRoutes');
 const ngoRoutes = require('./routes/ngoRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const pushRoutes = require('./routes/pushRoutes');
 const errorHandler = require('./middleware/errorHandler');
 const securityAudit = require('./middleware/securityAudit');
 const notFound = require('./middleware/notFound');
@@ -73,6 +74,7 @@ app.use('/api/merchants', merchantRoutes);
 app.use('/api/ngos', ngoRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/push', pushRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

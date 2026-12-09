@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
-const NOTIFICATION_TYPES = ['message', 'order_new', 'payment_proof', 'payment_confirmed', 'payment_rejected', 'order_cancelled', 'order_expired'];
+const NOTIFICATION_TYPES = ['message', 'order_new', 'payment_proof', 'payment_confirmed', 'payment_rejected', 'order_cancelled', 'order_expired', 'new_listing'];
 
 const notificationSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
@@ -9,6 +9,10 @@ const notificationSchema = new Schema({
   title: { type: String, trim: true, maxlength: 120, required: true },
   body: { type: String, trim: true, maxlength: 240, default: '' },
   claimId: { type: Schema.Types.ObjectId, ref: 'Claim', default: null, immutable: true },
+  // New listings: the store that posted and its latest batch. Several posts by
+  // one store collapse into a single unread notification.
+  merchantId: { type: Schema.Types.ObjectId, ref: 'User', default: null, immutable: true },
+  batchId: { type: Schema.Types.ObjectId, ref: 'Batch', default: null },
   // New messages in one chat collapse into a single unread notification.
   count: { type: Number, min: 1, default: 1 },
   readAt: { type: Date, default: null },

@@ -13,15 +13,16 @@ import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { InlinePlate, Plate } from '../components/EditorialKit.jsx';
+import AdminChecklist, { markLogSeen } from '../components/admin/AdminChecklist.jsx';
+import AdminTeamPanel from '../components/admin/AdminTeamPanel.jsx';
+import AdminActivityLog from '../components/admin/AdminActivityLog.jsx';
 import '@fontsource/instrument-serif/400.css';
 import './LandingPage.css';
 import './AdminTheme.css';
 
-// Municipal LGU officer accounts are paused until SalbarKain partners with LGUs;
-// the server keeps those routes switched off (ENABLE_LGU_OFFICERS).
 const TABS = [
   ['overview', 'Overview'], ['verifications', 'Partner verification'], ['flagged', 'Trust & safety'],
-  ['ledger', 'Impact ledger'], ['leaderboard', 'Partner recognition'],
+  ['ledger', 'Impact ledger'], ['leaderboard', 'Partner recognition'], ['team', 'Admin team'], ['activity', 'Activity log'],
 ];
 const emptyLeaderboard = () => ({ merchants: [], ngos: [] });
 const asArray = (value) => Array.isArray(value) ? value : [];
@@ -138,6 +139,8 @@ function FocusMapArea({ area }) {
     if (Array.isArray(area?.coordinates) && area.coordinates.length === 2 && area.coordinates.every(Number.isFinite)) {
       map.flyTo(area.coordinates, 14, { duration: 0.45 });
     }
+    // Stop a fly animation still running when the map closes (leaving the page mid-zoom).
+    return () => { try { map.stop(); } catch { /* map already removed */ } };
   }, [area, map]);
   return null;
 }
@@ -220,6 +223,7 @@ function PartnerProgressSection({ title, partners, target, nameKey, busy, onCert
 
 export default function AdminQueue({ session = {}, onNotice = () => {}, onSessionUpdate, onSessionEnded = () => {} }) {
   const [tab, setTab] = useState('overview');
+  useEffect(() => { if (tab === 'activity' && session.id) markLogSeen(session.id); }, [tab, session.id]);
   const [overviewMapView, setOverviewMapView] = useState('map');
   const [focusedArea, setFocusedArea] = useState(null);
   const [overview, setOverview] = useState({});
@@ -423,11 +427,12 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
       </div>
       <div className="ad-hero-art" aria-hidden="true"><Plate kind="shield" swoosh="amber" at="bl" eager sizes="(max-width: 760px) 120px, 300px" /><Plate kind="pandesal" swoosh="coral" at="tr" eager sizes="140px" /></div>
     </header>
-    <div className="admin-tabs" role="tablist" aria-label="Admin command center sections">{TABS.filter(([key]) => key !== 'officers' || session.assignedMunicipality === 'ALL').map(([key, label]) => { const count = key === 'verifications' ? pendingCount : key === 'flagged' ? flaggedBatches.length : 0; return <button key={key} type="button" role="tab" aria-selected={tab === key} className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => { if (key === 'verifications') setStatusFilter('pending'); setTab(key); }}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} items need review`}>{formatNumber(count)}</span>}</button>; })}<button type="button" className="secondary-button" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+    <div className="admin-tabs" role="tablist" aria-label="Admin command center sections">{TABS.map(([key, label]) => { const count = key === 'verifications' ? pendingCount : key === 'flagged' ? flaggedBatches.length : 0; return <button key={key} type="button" role="tab" aria-selected={tab === key} className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => { if (key === 'verifications') setStatusFilter('pending'); setTab(key); }}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} items need review`}>{formatNumber(count)}</span>}</button>; })}<button type="button" className="secondary-button" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
     {waking && <div className="alert-banner admin-wake-banner" role="status"><span>Waking up the server—retrying…</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry now</button></div>}
     {error && <div className="alert-banner admin-error-banner" role="alert"><span>{error}</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry</button></div>}
     {loading ? <AdminSkeleton /> : <>
       {tab === 'overview' && <>
+        <AdminChecklist session={session} setup={asObject(overview.setup)} pendingCount={pendingCount} flaggedCount={flaggedBatches.length} onGo={setTab} />
         <section className="admin-kpi-grid">
           <article className="panel admin-kpi"><span>Total meals rescued</span><strong>{formatNumber(kpis.mealsSaved)} packs</strong><small className="admin-kpi-note admin-kpi-positive">+100% landfill diverted</small></article>
           <article className="panel admin-kpi"><span>Food waste diverted</span><strong>{formatNumber(kpis.foodDivertedKg, 1)} kg</strong><small className="admin-kpi-note">RA 9003 organic diversion tally</small></article>
@@ -464,6 +469,8 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
 
 
       {tab === 'leaderboard' && <div className="admin-partner-progress-grid"><PartnerProgressSection title="Top Merchants — Road to 50 Rescues" partners={asArray(leaderboard.merchants)} target={50} nameKey="storeName" busy={busy} onCertification={setCertification} onPreview={(partner, target) => setCertificatePartner({ partner, target })} /><PartnerProgressSection title="Top Verified NGOs — Road to 100 Rescues" partners={asArray(leaderboard.ngos)} target={100} nameKey="name" busy={busy} onCertification={setCertification} onPreview={(partner, target) => setCertificatePartner({ partner, target })} /></div>}
+      {tab === 'team' && <AdminTeamPanel onNotice={onNotice} />}
+      {tab === 'activity' && <AdminActivityLog session={session} />}
     </>}
     <VerificationDialog user={selected} documentUrl={documentUrl} rejectionReason={rejectionReason} setRejectionReason={setRejectionReason} busy={Boolean(busy === selected?.id)} onClose={() => { setSelected(null); setDocumentUrl(''); }} onDecision={reviewApplicant} onLocationCorrected={applicant => { if (applicant) setSelected(current => ({ ...current, ...applicant })); onNotice('Partner location corrected.'); void load(); }} />
     {certificatePartner && <div className="overlay admin-modal-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && setCertificatePartner(null)}><section className="dialog admin-certificate-preview" role="dialog" aria-modal="true" aria-labelledby="certificate-preview-title"><button className="close-button" type="button" aria-label="Close certificate preview" onClick={() => setCertificatePartner(null)}>×</button><p className="eyebrow">SalbarKain · Iloilo zero-waste network</p><h2 id="certificate-preview-title">Certificate preview</h2><div className="admin-certificate-sheet"><span>VERIFIED COMMUNITY PARTNER</span><h3>Certified Zero-Waste Partner</h3><p>This recognizes</p><strong>{certificatePartner.partner?.storeName || certificatePartner.partner?.name || 'Verified partner'}</strong><p>for rescuing {formatNumber(certificatePartner.partner?.rescues)} food packs and diverting {formatNumber((Number(certificatePartner.partner?.rescues) || 0) * 0.5, 2)} kg of food from waste.</p><small>{locationText(certificatePartner.partner?.barangay, 'General Area')}, {locationText(certificatePartner.partner?.municipality, 'Iloilo City')} · Threshold {certificatePartner.target} packs</small></div><button type="button" className="secondary-button" onClick={() => setCertificatePartner(null)}>Close preview</button></section></div>}

@@ -6,6 +6,8 @@ import MerchantScanner from '../components/MerchantScanner.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
+import EditListingDialog from '../components/merchant/EditListingDialog.jsx';
+import StoreAnalyticsPanel from '../components/merchant/StoreAnalyticsPanel.jsx';
 import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
 import MerchantPaymentsPanel, { ReceiptViewer } from '../components/MerchantPaymentsPanel.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
@@ -220,6 +222,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [ngosError, setNgosError] = useState('');
   const [donateBatch, setDonateBatch] = useState(null);
   const [removeTarget, setRemoveTarget] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState('');
   const [donateBusy, setDonateBusy] = useState(false);
@@ -385,12 +388,13 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     <div className="merchant-dashboard-tabs" role="tablist" aria-label="Merchant workspace sections">
       <button type="button" role="tab" aria-selected={dashboardTab === 'operations'} className={dashboardTab === 'operations' ? 'active' : ''} onClick={() => setDashboardTab('operations')}>Operations</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'payments'} className={dashboardTab === 'payments' ? 'active' : ''} onClick={() => setDashboardTab('payments')}>Payments{queue.filter(claim => claim.paymentStatus === 'proof_submitted').length > 0 && <span className="tab-count" aria-label={`${queue.filter(claim => claim.paymentStatus === 'proof_submitted').length} receipts to check`}>{queue.filter(claim => claim.paymentStatus === 'proof_submitted').length}</span>}</button>
+      <button type="button" role="tab" aria-selected={dashboardTab === 'insights'} className={dashboardTab === 'insights' ? 'active' : ''} onClick={() => setDashboardTab('insights')}>Insights</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'reviews'} className={dashboardTab === 'reviews' ? 'active' : ''} onClick={() => setDashboardTab('reviews')}>Customer reviews</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'history'} className={dashboardTab === 'history' ? 'active' : ''} onClick={() => setDashboardTab('history')}>Completed handoff logs</button>
       <button type="button" role="tab" aria-selected={dashboardTab === 'profile'} className={dashboardTab === 'profile' ? 'active' : ''} onClick={() => setDashboardTab('profile')}>Store profile</button>
     </div>
 
-    {dashboardTab === 'payments' ? <MerchantPaymentsPanel onChanged={() => void reloadQueue()} /> : dashboardTab === 'profile' ? <>
+    {dashboardTab === 'payments' ? <MerchantPaymentsPanel onChanged={() => void reloadQueue()} /> : dashboardTab === 'insights' ? <StoreAnalyticsPanel /> : dashboardTab === 'profile' ? <>
       {profileError && <div className="alert-banner" role="alert">{profileError} <button type="button" className="text-button" onClick={() => api.get('/merchants/profile').then(({ data }) => { setProfile(data?.data?.profile || null); setProfileError(''); }).catch(err => setProfileError(err.response?.data?.message || 'Store profile could not load.'))}>Try again</button></div>}
       <StoreProfilePanel profile={profile} onSaved={setProfile} onSessionUpdate={onSessionUpdate} completedRescues={completedRescues} onLogoPreviewChange={setLogoPreview} />
     </> : dashboardTab === 'history' ? <section className="panel" aria-labelledby="merchant-handoff-history-title"><div className="merchant-queue-heading"><div><p className="eyebrow">Counter audit trail</p><h2 id="merchant-handoff-history-title">Completed handoff logs</h2><p className="panel-subtitle">A permanent record of pickups verified by your store.</p></div><div className="flex gap-2"><button type="button" className="secondary-button compact" onClick={() => void reloadHandoffHistory()}>Refresh</button><button type="button" className="primary-button compact" disabled={!handoffHistory.length} onClick={exportHandoffHistory}>Export CSV</button></div></div>{historyLoading ? <p className="panel-subtitle">Loading completed pickups…</p> : historyError ? <div className="merchant-inline-error" role="alert">{historyError}</div> : handoffHistory.length ? <div className="admin-table-wrap"><table className="admin-impact-table"><thead><tr><th>Buyer</th><th>Pickup code</th><th>Item &amp; quantity</th><th>Amount collected</th><th>Verified date &amp; time</th></tr></thead><tbody>{handoffHistory.map(row => <tr key={row.id}><td>{row.buyerName}</td><td><code>{row.pickupCodeHint}</code>{row.needsLguReview && <small className="block text-amber-700">Admin review</small>}</td><td>{row.itemName} · {row.quantity}</td><td>{row.isDonationOnly ? 'Free NGO' : formatMoney(row.totalPrice)}</td><td>{new Date(row.completedAt).toLocaleString('en-PH')}</td></tr>)}</tbody></table></div> : <div className="merchant-queue-empty"><strong>No completed pickups yet</strong><span>Verified handoffs will be recorded here.</span></div>}</section> : dashboardTab === 'reviews' ? <section className="panel merchant-customer-reviews" aria-labelledby="merchant-reviews-title">
@@ -445,6 +449,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
               {inventoryView === 'expired' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)}>Repost</button>}
               {held && <span className="merchant-donation-held"><span aria-hidden="true">✓</span> Donated to {held.name} · held until {new Date(held.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
               {openDonation && <span className="merchant-donation-held is-open">Open to all verified NGOs</span>}
+              {canRemove && new Date(batch.expiresAt).getTime() > now && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => setEditTarget(batch)}>Edit</button>}
               {canRemove && <button type="button" className="secondary-button compact merchant-remove-button" onClick={() => { setRemoveError(''); setRemoveTarget(batch); }}>Remove</button>}
               {canDonate && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => { setDonateError(''); setDonateBatch(batch); }}>Donate to an NGO</button>}
             </div>;
@@ -459,6 +464,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
       {removeError && <p className="merchant-remove-error" role="alert">{removeError}</p>}
     </ConfirmModal>
     {receiptClaim && <ReceiptViewer payment={{ id: receiptClaim.id, buyerName: receiptClaim.buyerName, total: receiptClaim.totalToCollect, quantity: receiptClaim.qty, itemName: receiptClaim.itemName, paymentReference: receiptClaim.paymentReference, paymentProofUrl: receiptClaim.paymentProofUrl, paymentStatus: receiptClaim.paymentStatus, status: 'pending', canMessage: receiptClaim.canMessage }} onClose={() => setReceiptClaim(null)} onReviewed={() => void reloadQueue()} />}
+    {editTarget && <EditListingDialog key={editTarget._id} batch={editTarget} onClose={() => setEditTarget(null)} onSaved={updated => { setEditTarget(null); onNotice(`${updated.itemName} was updated.`); void reloadBatches(); }} />}
     {donateBatch && <DonateBatchDialog key={donateBatch._id} batch={donateBatch} ngos={ngos} busy={donateBusy} error={donateError} onCancel={() => setDonateBatch(null)} onConfirm={ngoId => void confirmDonation(ngoId)} />}
   </main>;
 }

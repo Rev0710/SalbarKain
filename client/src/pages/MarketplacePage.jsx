@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import BatchCard from '../components/BatchCard.jsx';
 import ReportModal from '../components/ReportModal.jsx';
@@ -218,6 +218,21 @@ export default function MarketplacePage({ session, onClaim, onPartnerSignIn, onN
     document.querySelector('.buyer-map-showcase')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
   const [mobileTab, setMobileTab] = useState('list');
+  // A new-food alert opens /?batch=<id>: highlight that listing and scroll to it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedBatch = searchParams.get('batch');
+  useEffect(() => {
+    if (!linkedBatch || loading) return;
+    const found = batches.find(batch => String(batch._id) === linkedBatch);
+    if (found) {
+      setSelected(found._id);
+      setMobileTab('list');
+      window.requestAnimationFrame(() => document.querySelector(`[data-batch="${CSS.escape(found._id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    } else {
+      onNotice?.('That listing is no longer available. Here’s what’s still open.');
+    }
+    setSearchParams(params => { params.delete('batch'); return params; }, { replace: true });
+  }, [linkedBatch, loading, batches, onNotice, setSearchParams]);
   function resetFilters() { setFilter('All'); setMunicipality('All Iloilo'); }
   function postSurplus() { if (session?.role === 'merchant') navigate('/workspace'); else onPartnerSignIn(); }
   return <main className="market-shell">

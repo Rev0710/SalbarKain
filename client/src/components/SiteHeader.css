@@ -17,7 +17,8 @@
 }
 .site-header.site-header-editorial .nav-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* The side columns never shrink below their content, so the account links can't slide under the logo. */
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: 24px;
   max-width: 1340px;
@@ -52,6 +53,10 @@
 @media (min-width: 768px) and (max-width: 1100px) {
   .site-header.site-header-editorial .header-actions > .impact-counter { display: none; }
   .site-header-editorial .sk-logo { height: 26px; }
+}
+/* Signed-in partners have more header buttons; the rescue counter moves out first. */
+@media (min-width: 768px) and (max-width: 1360px) {
+  .site-header.site-header-editorial .header-actions:has(.notify) > .impact-counter { display: none; }
 }
 
 /* Phones: logo left, "Menu" toggle right. */

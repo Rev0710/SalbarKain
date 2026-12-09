@@ -2,6 +2,7 @@ const Batch = require('../models/Batch');
 const Claim = require('../models/Claim');
 const { expireClaimAndRestore } = require('./claimExpiry');
 const { invalidateBatchCache } = require('./cache');
+const { announcePriorityEnded } = require('./listingAlerts');
 
 function startExpiryWorker() {
   let running = false;
@@ -25,6 +26,8 @@ function startExpiryWorker() {
         { $set: { status: 'expired' } },
       );
       if (expiredBatches.modifiedCount > 0) invalidateBatchCache();
+      // Listings whose 15-minute NGO window ended are announced to buyers.
+      await announcePriorityEnded(now);
     } catch (error) {
       console.error('Expiry sweep failed:', error.message);
     } finally {

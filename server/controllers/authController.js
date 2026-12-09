@@ -232,41 +232,47 @@ async function adminLogin(req, res) {
     throw httpError(403, 'ADMIN_ACCESS_REVOKED', 'This admin account is not currently active.');
   }
   const token = signAccessToken(user);
+  await User.updateOne({ _id: user._id }, { $set: { lastSignInAt: new Date() } });
   await recordAuthEvent(req, 'admin_login_success', { email: user.email, userId: user._id });
   res.status(200).json({ success: true, data: { user: publicUser(user), token } });
 }
 
 function inviteDigest(token) {
-  if (typeof token !== 'string' || !/^[a-f\d]{64}$/i.test(token.trim())) throw httpError(400, 'INVALID_INVITE', 'This LGU activation link is invalid. Ask the SalbarKain admin for a new invite.');
+  if (typeof token !== 'string' || !/^[a-f\d]{64}$/i.test(token.trim())) throw httpError(400, 'INVALID_INVITE', 'This admin link is not valid. Ask an admin on your team for a new one.');
   return createHash('sha256').update(token.trim()).digest('hex');
 }
+const INVITE_GONE = 'This admin link has expired or was already used. Ask an admin on your team for a new one.';
 
-async function verifyLguInvite(req, res) {
+// GET /api/auth/admin-invite/:token — who the link is for, before they set a password.
+async function verifyAdminInvite(req, res) {
   const digest = inviteDigest(req.params.token);
-  const user = await User.findOne({ role: 'admin', inviteTokenHash: digest, inviteExpires: { $gt: new Date() }, verificationStatus: 'pending', assignedMunicipality: { $ne: 'ALL' } }).select('+inviteTokenHash +inviteExpires').lean();
-  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', 'This activation link is expired or has already been used. Ask the SalbarKain admin for a new invite.');
-  res.set('Cache-Control', 'no-store').json({ success: true, data: { officerName: user.name, email: user.email, assignedMunicipality: user.assignedMunicipality || user.municipality } });
+  const user = await User.findOne({ role: 'admin', inviteTokenHash: digest, inviteExpires: { $gt: new Date() }, verificationStatus: 'pending' }).select('name email +inviteExpires').populate('invitedBy', 'name').lean();
+  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', INVITE_GONE);
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { name: user.name, email: user.email, invitedBy: user.invitedBy?.name || null, expiresAt: user.inviteExpires } });
 }
 
-async function activateLguAdmin(req, res) {
+// POST /api/auth/admin-activate { token, password, adminCode } — the new admin
+// sets their own password. The admin code is required too, so a forwarded link
+// alone is not enough to get in.
+async function activateAdmin(req, res) {
   const digest = inviteDigest(req.body?.token);
   const password = req.body?.password;
-  if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_LENGTH) {
-    throw httpError(400, 'INVALID_PASSWORD', `Password must be at least 8 characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!validNewPassword(password)) throw httpError(400, 'INVALID_PASSWORD', `Password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!adminCodeMatches(req.body?.adminCode)) {
+    await recordAuthEvent(req, 'admin_activation_failure', {});
+    throw httpError(401, 'INVALID_ADMIN_CODE', 'The admin code is incorrect. Ask your team lead for it.');
   }
   assertJwtConfigured();
+  const now = new Date();
   const passwordHash = await bcrypt.hash(password, 12);
   const user = await User.findOneAndUpdate(
-    { role: 'admin', inviteTokenHash: digest, inviteExpires: { $gt: new Date() }, verificationStatus: 'pending', assignedMunicipality: { $ne: 'ALL' } },
-    { $set: { passwordHash, verificationStatus: 'verified', verified: true }, $unset: { inviteTokenHash: 1, inviteExpires: 1 } },
+    { role: 'admin', inviteTokenHash: digest, inviteExpires: { $gt: now }, verificationStatus: 'pending' },
+    { $set: { passwordHash, verificationStatus: 'verified', verified: true, passwordChangedAt: new Date(now.getTime() - 1000), lastSignInAt: now }, $unset: { inviteTokenHash: 1, inviteExpires: 1 } },
     { new: true, runValidators: true },
   );
-  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', 'This activation link is expired or has already been used. Ask the SalbarKain admin for a new invite.');
-  const token = signAccessToken(user);
-  const production = process.env.NODE_ENV === 'production';
-  res.cookie('salbarkain_token', token, { httpOnly: true, secure: production, sameSite: production ? 'none' : 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });
-  await recordAuthEvent(req, 'lgu_admin_activated', { email: user.email, userId: user._id });
-  res.status(200).json({ success: true, data: { user: publicUser(user), token } });
+  if (!user) throw httpError(410, 'INVITE_INVALID_OR_EXPIRED', INVITE_GONE);
+  await recordAuthEvent(req, 'admin_activated', { email: user.email, userId: user._id });
+  res.status(200).json({ success: true, data: { user: publicUser(user), token: signAccessToken(user) } });
 }
 
 // Merchants, NGOs and admins change their password with a code sent to their
@@ -615,4 +621,4 @@ async function googleSignIn(req, res) {
   res.status(created ? 201 : 200).json({ success: true, data: { user: publicUser(user), token: signAccessToken(user), created } });
 }
 
-module.exports = { googleSignIn, getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, adminLogin, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };
+module.exports = { googleSignIn, getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, adminLogin, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyAdminInvite, activateAdmin };

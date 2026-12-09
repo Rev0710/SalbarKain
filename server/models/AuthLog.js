@@ -10,8 +10,9 @@ const AUTH_EVENTS = [
   'profile_update', 'email_change_success', 'email_change_failure',
   'google_login_success', 'google_login_failure',
   'admin_login_success', 'admin_login_failure',
+  'admin_activated', 'admin_activation_failure',
 ];
-const SUCCESS_EVENTS = new Set(['login_success', 'register_success', 'lgu_admin_activated', 'password_change_success', 'password_reset_success', 'password_reset_requested', 'profile_update', 'email_change_success', 'google_login_success', 'admin_login_success']);
+const SUCCESS_EVENTS = new Set(['login_success', 'register_success', 'lgu_admin_activated', 'password_change_success', 'password_reset_success', 'password_reset_requested', 'profile_update', 'email_change_success', 'google_login_success', 'admin_login_success', 'admin_activated']);
 
 const authLogSchema = new Schema({
   event: { type: String, enum: AUTH_EVENTS, required: true, index: true },

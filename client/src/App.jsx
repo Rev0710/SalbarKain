@@ -14,9 +14,10 @@ import Logo from './components/Logo.jsx';
 import './components/SiteHeader.css';
 import { serverNow } from './utils/serverClock.js';
 import { MARKET_REFRESHED_EVENT } from './utils/events.js';
+import { setIconBadge, turnOffPhoneAlerts } from './utils/pushAlerts.js';
 import { safeImageUrl } from './utils/safeImageUrl.js';
 import NotificationBell, { MessagesLink } from './components/NotificationBell.jsx';
-import { canUseMessages, useInboxSummary } from './utils/inbox.js';
+import { announceInboxChange, canUseMessages, useInboxSummary } from './utils/inbox.js';
 
 const PartnerDashboardPage = lazy(() => import('./pages/PartnerDashboardPage.jsx'));
 const AdminQueue = lazy(() => import('./pages/AdminQueue.jsx'));
@@ -25,6 +26,7 @@ const MessagesPage = lazy(() => import('./pages/MessagesPage.jsx'));
 // Pages and dialogs most visitors never open load on demand.
 const AuthPage = lazy(() => import('./pages/AuthPage.jsx'));
 const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage.jsx'));
+const AdminActivatePage = lazy(() => import('./pages/AdminActivatePage.jsx'));
 const HowItWorksPage = lazy(() => import('./pages/HowItWorksPage.jsx'));
 const AboutPage = lazy(() => import('./pages/AboutPage.jsx'));
 const MyImpactModal = lazy(() => import('./components/MyImpactModal.jsx'));
@@ -101,7 +103,7 @@ function AppShell() {
     if (item.type === 'message' && location.pathname === '/messages') return;
     setNotice(`${item.title} — ${item.body}`);
   });
-  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/admin/login' ? 'adminLogin' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : location.pathname === '/messages' ? 'messages' : 'market';
+  const view = location.pathname === '/about' ? 'about' : location.pathname === '/how-it-works' ? 'how' : location.pathname === '/admin' ? 'admin' : location.pathname === '/admin/login' ? 'adminLogin' : location.pathname === '/admin/activate' ? 'adminActivate' : location.pathname === '/login' ? 'login' : location.pathname === '/workspace' ? 'dashboard' : location.pathname === '/profile' ? 'profile' : location.pathname === '/messages' ? 'messages' : 'market';
   if (session?.token) api.defaults.headers.common.Authorization = `Bearer ${session.token}`; else delete api.defaults.headers.common.Authorization;
   useEffect(() => { if (['/login', '/profile', '/messages'].includes(location.pathname) && !session) { setAuthIntent({ mode: 'login', role: 'user' }); setLoginOpen(true); } }, [location.pathname, session]);
   // Admins sign in on their own page (email, password and the admin code).
@@ -207,6 +209,17 @@ function AppShell() {
     window.addEventListener(SESSION_ENDED_EVENT, sessionEnded);
     return () => window.removeEventListener(SESSION_ENDED_EVENT, sessionEnded);
   }, [navigate]);
+  // Messages from the service worker: an alert arrived (refresh the counts) or
+  // one was tapped while the app was open (go to its page).
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined;
+    const onMessage = (event) => {
+      if (event.data?.type === 'salbarkain:inbox-changed') announceInboxChange();
+      if (event.data?.type === 'salbarkain:navigate' && typeof event.data.url === 'string' && event.data.url.startsWith('/')) navigate(event.data.url);
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [navigate]);
   // An admin whose access was refused (revoked or expired) goes back to the admin sign-in.
   const endAdminSession = useCallback((message) => {
     delete api.defaults.headers.common.Authorization;
@@ -216,7 +229,10 @@ function AppShell() {
     navigate('/admin/login', { replace: true });
   }, [navigate]);
   function requestLogout() { setMobileMenuOpen(false); setLogoutConfirmOpen(true); }
-  function logout() { delete api.defaults.headers.common.Authorization; localStorage.removeItem('salbarkain:auth'); setSession(null); setMobileMenuOpen(false); setLogoutConfirmOpen(false); navigate('/'); }
+  function logout() {
+    // This device stops getting the signed-out account's alerts and badge.
+    void turnOffPhoneAlerts(session?.token).catch(() => {}); setIconBadge(0);
+    delete api.defaults.headers.common.Authorization; localStorage.removeItem('salbarkain:auth'); setSession(null); setMobileMenuOpen(false); setLogoutConfirmOpen(false); navigate('/'); }
   function handlePickupStatusChange(result) {
     if (!['completed', 'expired', 'cancelled', 'recalled'].includes(result?.status)) return;
     const isNgoPass = result?.qrToken && readNgoPasses().some(pass => pass.qrToken === result.qrToken);
@@ -261,9 +277,11 @@ function AppShell() {
   const navPassUnpaid = activeNavPass?.paymentStatus === 'awaiting_proof';
   const activeNavPassLabel = showNgoPasses && !showActivePass ? `Active QR Pass (${ngoPasses.length}) · ${activeNavPass?.qrToken}` : navPassUnpaid ? 'Finish payment for your reservation' : `Active QR Pass · ${activeNavPass?.qrToken}`;
   const openSavedPass = () => { if (activeNavPass) setPickupPass(activeNavPass); };
-  if (view === 'adminLogin' && session?.role !== 'admin') {
+  if (view === 'adminActivate' || (view === 'adminLogin' && session?.role !== 'admin')) {
     return <div className="app-frame is-admin-side">
-      <Suspense fallback={<main className="ad-login" aria-busy="true" />}><AdminLoginPage onLogin={handleLogin} /></Suspense>
+      <Suspense fallback={<main className="ad-login" aria-busy="true" />}>{view === 'adminActivate'
+        ? <AdminActivatePage onLogin={handleLogin} />
+        : <AdminLoginPage onLogin={handleLogin} />}</Suspense>
       <Toast message={notice} onDismiss={() => setNotice('')} />
     </div>;
   }
@@ -280,7 +298,7 @@ function AppShell() {
         <div className="header-actions">
           <MealsSavedCounter />
           {activeNavPass && <button type="button" className="active-pass-nav" onClick={openSavedPass} aria-label={navPassUnpaid ? 'Finish payment for your reservation' : `Reopen active pickup pass ${activeNavPass.qrToken}`} title={navPassUnpaid ? 'Pay and upload your receipt to get your pickup code' : 'Reopen your active pickup QR pass'}><QrCodeIcon /><span>{activeNavPassLabel}</span></button>}
-          {messagingOn && <><MessagesLink unread={inbox.unreadMessages} current={view === 'messages'} /><NotificationBell unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} /></>}
+          {messagingOn && <><MessagesLink unread={inbox.unreadMessages} current={view === 'messages'} /><NotificationBell role={session?.role} unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} /></>}
           {session && <button className="text-button" onClick={() => setImpactOpen(true)}>My impact</button>}
           {session?.role === 'user' ? <>
             <Link className={`header-profile-pill ${view === 'profile' ? 'is-current' : ''}`} to="/profile" aria-label={`${(session.name || 'My profile').split(' ')[0]}, your buyer profile`} title="Your profile">
@@ -299,7 +317,7 @@ function AppShell() {
         <div className="mobile-count">
           <MealsSavedCounter className={showActivePass ? 'mobile-impact-hidden-when-pass' : ''} />
           {activeNavPass && <button type="button" className="active-pass-nav active-pass-nav-mobile" onClick={openSavedPass} aria-label={`${activeNavPassLabel}. Reopen pickup pass`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span className="active-pass-label-long">{activeNavPassLabel}</span><span className="active-pass-label-short">{navPassUnpaid ? 'Finish payment' : `Active QR · ${activeNavPass.qrToken}`}</span></button>}
-          {messagingOn && <NotificationBell compact unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} />}
+          {messagingOn && <NotificationBell compact role={session?.role} unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} />}
           <button type="button" className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} onClick={() => setMobileMenuOpen(open => !open)}>
             <span className="mobile-menu-label" aria-hidden="true">{mobileMenuOpen ? 'Close' : 'Menu'}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={mobileMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M3 9h18M9 15h12'} /></svg>

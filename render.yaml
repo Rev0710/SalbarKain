@@ -23,6 +23,13 @@ services:
       # Optional: replaces the default admin code. Set it in the Render dashboard.
       - key: ADMIN_ACCESS_CODE
         sync: false
+      # Phone alerts: generate with `npm run vapid --workspace server`.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

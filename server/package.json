@@ -7,7 +7,8 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "seed": "node seed.js",
-    "test:security": "node --test tests/security.integration.test.js"
+    "test:security": "node --test tests/security.integration.test.js",
+    "vapid": "node scripts/generate-vapid-keys.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
@@ -23,7 +24,8 @@
     "mongoose": "^8.9.5",
     "multer": "^2.0.2",
     "node-cache": "^5.1.2",
-    "nodemailer": "^10.6.1"
+    "nodemailer": "^10.6.1",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

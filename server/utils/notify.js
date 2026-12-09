@@ -4,6 +4,8 @@
 const Notification = require('../models/Notification');
 const Conversation = require('../models/Conversation');
 const Message = require('../models/Message');
+const { sendPush } = require('./push');
+const { unreadTotal } = require('./unread');
 
 function clip(value, max) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -14,10 +16,23 @@ function peso(value) {
   return `₱${Number(value || 0).toFixed(2)}`;
 }
 
+// Where a notification opens in the app (also used by the phone alert).
+function notificationLink(row) {
+  if (row.claimId) return `/messages?order=${row.claimId}`;
+  if (row.type === 'new_listing') return row.batchId ? `/?batch=${row.batchId}` : '/';
+  return '/';
+}
+
+// Phone alert for a notification that was just saved, with the new unread total for the app icon.
+function alertPhone(userId, row) {
+  return sendPush(userId, { title: row.title, body: row.body, url: notificationLink(row), tag: row.claimId ? `order-${row.claimId}` : row.type, badge: () => unreadTotal(userId) });
+}
+
 async function notify(userId, { type, title, body = '', claimId = null }) {
   if (!userId) return;
   try {
-    await Notification.create({ userId, type, title: clip(title, 120), body: clip(body, 240), claimId });
+    const row = await Notification.create({ userId, type, title: clip(title, 120), body: clip(body, 240), claimId });
+    void alertPhone(userId, row);
   } catch (error) {
     console.error('Notification failed:', error.message);
   }
@@ -27,11 +42,12 @@ async function notify(userId, { type, title, body = '', claimId = null }) {
 async function notifyMessage(userId, { title, body, claimId }) {
   if (!userId) return;
   try {
-    await Notification.findOneAndUpdate(
+    const row = await Notification.findOneAndUpdate(
       { userId, type: 'message', claimId, readAt: null },
       { $set: { title: clip(title, 120), body: clip(body, 240), createdAt: new Date() }, $inc: { count: 1 }, $setOnInsert: { userId, type: 'message', claimId } },
-      { upsert: true },
+      { upsert: true, returnDocument: 'after' },
     );
+    if (row) void alertPhone(userId, row);
   } catch (error) {
     // Two messages at the same instant can race on the upsert; the second one
     // simply lands as its own notification.
@@ -80,4 +96,4 @@ async function postSystemMessage(claim, body, unreadFor = 'both') {
   }
 }
 
-module.exports = { notify, notifyMessage, ensureConversation, appendMessage, postSystemMessage, clip, peso };
+module.exports = { notify, notifyMessage, notificationLink, alertPhone, ensureConversation, appendMessage, postSystemMessage, clip, peso };

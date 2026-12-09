@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { setIconBadge } from './pushAlerts.js';
 
 // Fired after anything that changes unread counts (sending, opening a chat,
 // reading notifications) so the header badges refresh straight away.
@@ -61,7 +62,9 @@ export function useInboxSummary(session, onNewNotification) {
     const base = document.title.replace(/^\(\d+\+?\)\s*/, '');
     const total = summary.unreadNotifications + summary.unreadMessages;
     document.title = total > 0 ? `(${total > 99 ? '99+' : total}) ${base}` : base;
-  }, [summary]);
+    // The same number on the installed app's icon, like a chat app.
+    setIconBadge(enabled ? total : 0);
+  }, [summary, enabled]);
 
   return { ...summary, refresh };
 }

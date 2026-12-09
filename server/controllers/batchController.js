@@ -11,6 +11,7 @@ const Claim = require('../models/Claim');
 const mongoose = require('mongoose');
 const { nextOccurrence, isOpenNow } = require('../utils/storeHours');
 const { paymentOptions } = require('../utils/payment');
+const { announceNewListing } = require('../utils/listingAlerts');
 
 const MAX_LISTING_MS = 24 * 60 * 60 * 1000;
 // How long a direct donation is held for the chosen NGO before any verified NGO can claim it.
@@ -168,6 +169,8 @@ async function createBatch(req, res) {
     const batch = await Batch.create({
       ...input,
       ngoPriorityUntil: ngoPriorityEnabled && !input.isDonationOnly ? new Date(Date.now() + 15 * 60 * 1000) : null,
+      // Buyers hear about it now, unless it is for NGOs first (then the worker tells them later).
+      buyersAlertedAt: !input.isDonationOnly && !ngoPriorityEnabled ? now : null,
       ...(donationTarget ? { reservedForNgoId: donationTarget._id, reservedUntil: donationReservation(input.expiresAt, now), donatedAt: now } : {}),
       merchantId: req.user.id,
       municipality: req.user.municipality && !/^unspecified$/i.test(req.user.municipality) ? req.user.municipality : 'Iloilo City',
@@ -178,6 +181,8 @@ async function createBatch(req, res) {
     });
     batchCache.flushAll();
     invalidateBatchCache();
+    // Tell buyers (or NGOs first, for donations and priority listings) without making the store wait.
+    void announceNewListing(batch, req.user);
     res.status(201).json({
       success: true,
       data: {
@@ -516,6 +521,84 @@ async function donateBatch(req, res) {
 // good). It disappears from the marketplace and maps at once, and any waiting
 // pickup passes are cancelled. The record stays for the merchant's archive and
 // for pickups that already happened.
+// PATCH /api/batches/:id — the store changes a live listing without reposting:
+// name, price, quantity, limit per buyer and pickup cutoff. Packs already
+// reserved or collected stay counted, so quantity cannot drop below them.
+// Reservations made earlier keep the price they were made at.
+const EDITABLE_FIELDS = ['itemName', 'price', 'quantity', 'maxPerBuyer', 'expiresAt'];
+async function updateBatch(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const unknown = Object.keys(body).filter((key) => !EDITABLE_FIELDS.includes(key));
+  if (unknown.length) throw httpError(400, 'FIELD_NOT_EDITABLE', 'Only the name, price, quantity, limit per buyer and pickup cutoff can be changed. Remove and repost to change anything else.');
+  if (!Object.keys(body).length) throw httpError(400, 'NOTHING_TO_UPDATE', 'Change at least one detail.');
+
+  const now = new Date();
+  const current = await Batch.findOne({ _id: req.params.id, merchantId: req.user.id }).lean();
+  if (!current) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found in your store.');
+  if (!['active', 'sold_out'].includes(current.status) || current.foodSafetyFlagged || new Date(current.expiresAt) <= now) {
+    throw httpError(409, 'BATCH_NOT_EDITABLE', 'Only live listings can be edited. This one has closed or is under review.');
+  }
+
+  const set = {};
+  if (body.itemName !== undefined) {
+    const itemName = typeof body.itemName === 'string' ? body.itemName.trim() : '';
+    if (!itemName || itemName.length > 120) throw httpError(400, 'INVALID_ITEM_NAME', 'Enter an item name up to 120 characters.');
+    set.itemName = itemName;
+  }
+  if (body.price !== undefined) {
+    if (current.isDonationOnly) throw httpError(400, 'INVALID_PRICE', 'Donations stay free.');
+    if (!(typeof body.price === 'number' || (typeof body.price === 'string' && /^\d+(?:\.\d{1,2})?$/.test(body.price.trim())))) throw httpError(400, 'INVALID_PRICE', 'Price must be a valid amount.');
+    const price = Number(body.price);
+    if (!Number.isFinite(price) || price < 0 || price > 100000) throw httpError(400, 'INVALID_PRICE', 'Enter a price of zero or more.');
+    if (current.originalPrice != null && price > current.originalPrice) throw httpError(400, 'INVALID_PRICE', `The price cannot be higher than the original price (₱${current.originalPrice}).`);
+    if (current.isMagicBayong && current.retailValue != null && price >= current.retailValue) throw httpError(400, 'INVALID_PRICE', 'A Magic Bayong must cost less than its estimated retail value.');
+    set.price = Math.round(price * 100) / 100;
+  }
+  const reserved = current.quantity - current.remainingQty;
+  let quantity = current.quantity;
+  if (body.quantity !== undefined) {
+    quantity = Number(body.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) throw httpError(400, 'INVALID_QUANTITY', 'Quantity must be a whole number from 1 to 10,000.');
+    if (quantity < reserved) throw httpError(409, 'QUANTITY_BELOW_RESERVED', `${reserved} ${reserved === 1 ? 'pack is' : 'packs are'} already reserved or collected, so the quantity can't go below ${reserved}.`);
+    set.quantity = quantity;
+  }
+  if (body.maxPerBuyer !== undefined || set.quantity !== undefined) {
+    const maxPerBuyer = body.maxPerBuyer !== undefined ? Number(body.maxPerBuyer) : Math.min(current.maxPerBuyer || DEFAULT_MAX_PER_BUYER, quantity);
+    if (!Number.isInteger(maxPerBuyer) || maxPerBuyer < 1 || maxPerBuyer > quantity) throw httpError(400, 'INVALID_MAX_PER_BUYER', `Set a per-buyer limit from 1 to ${quantity} (the batch quantity).`);
+    set.maxPerBuyer = maxPerBuyer;
+  }
+  if (body.expiresAt !== undefined) {
+    const expiresAt = new Date(body.expiresAt);
+    if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= now.getTime() + 15 * 60 * 1000) throw httpError(400, 'INVALID_EXPIRY', 'Pickup cutoff must be at least 15 minutes from now.');
+    if (current.safeUntil && expiresAt > new Date(current.safeUntil)) throw httpError(400, 'CUTOFF_AFTER_SAFE_TIME', `Pickup cutoff can't be later than the food-safety time (${formatManilaTime(current.safeUntil)}).`);
+    if (expiresAt.getTime() > new Date(current.createdAt).getTime() + MAX_LISTING_MS) throw httpError(400, 'CUTOFF_TOO_LATE', 'A listing can stay open for at most 24 hours from when it was posted.');
+    const storeHours = await User.findById(req.user.id).select('defaultClosingTime').lean();
+    const closing = nextOccurrence(storeHours?.defaultClosingTime || '', now);
+    if (closing && expiresAt > closing) throw httpError(400, 'CUTOFF_AFTER_CLOSING', `Pickup cutoff must be at or before your closing time (${formatManilaTime(closing)}).`);
+    set.expiresAt = expiresAt;
+  }
+  if (set.quantity !== undefined) {
+    set.remainingQty = set.quantity - reserved;
+    set.status = set.remainingQty > 0 ? 'active' : 'sold_out';
+  }
+  set.editedAt = now;
+
+  // Only save if no one reserved in the meantime; otherwise ask the store to look again.
+  const updated = await Batch.findOneAndUpdate(
+    { _id: current._id, merchantId: req.user.id, status: current.status, quantity: current.quantity, remainingQty: current.remainingQty },
+    { $set: set },
+    { new: true, runValidators: true },
+  ).lean();
+  if (!updated) throw httpError(409, 'BATCH_CHANGED', 'Someone reserved from this listing just now. Check the numbers and save again.');
+  invalidateBatchCache();
+  res.json({ success: true, data: { batch: {
+    id: String(updated._id), itemName: updated.itemName, price: updated.price, quantity: updated.quantity,
+    remainingQty: updated.remainingQty, maxPerBuyer: updated.maxPerBuyer, expiresAt: updated.expiresAt,
+    status: updated.status, editedAt: updated.editedAt,
+  } } });
+}
+
 async function removeBatch(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
   const batch = await Batch.findOneAndUpdate(
@@ -548,4 +631,4 @@ async function declineDonation(req, res) {
   res.json({ success: true, data: { batch: { id: String(batch._id), reservedUntil: batch.reservedUntil } } });
 }
 
-module.exports = { createBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation, removeBatch };
+module.exports = { createBatch, updateBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation, removeBatch };

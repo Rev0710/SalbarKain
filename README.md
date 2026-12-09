@@ -20,8 +20,11 @@ Never commit `.env` files. Create an Atlas Shared M0 cluster and database user. 
 - `POST /api/auth/register` — multipart KYB application for only `merchant` or `ngo`; permit upload is private and the account starts pending. Merchants and NGOs provide a street address, barangay, municipality/city, and map-selected GeoJSON point.
 - `POST /api/auth/login` — returns a 7-day bearer JWT. Admin accounts are refused here.
 - `POST /api/auth/admin-login` — admin sign-in with `email`, `password` and `adminCode` (the code is `ADMIN_ACCESS_CODE` on the server, or the team default). The client page is `/admin/login`, linked as “Sign in as admin” on the home page and footer.
+- `GET /api/auth/admin-invite/:token` and `POST /api/auth/admin-activate` — a new admin opens the setup link a teammate sent (`/admin/activate?token=…`, valid 48 hours, single use) and sets their own password; the admin code is required too.
 - `PATCH /api/auth/verification` — authenticated pending/rejected partners can submit or replace permit documents for review.
 - `POST /api/batches` — verified-merchant-only multipart upload with a freshness attestation, a safe-until time, storage/allergen tags, optional 15-minute NGO priority, dynamic last-30-minute flash discount, Magic Bayong metadata, `maxPerBuyer` (packs one buyer may reserve per pickup; default 5, up to the batch quantity), or an owned `restockBatchId`.
+- `PATCH /api/batches/:id` — the store edits a live listing: `itemName`, `price`, `quantity`, `maxPerBuyer`, `expiresAt`. Packs already reserved stay counted, so quantity can't drop below them; reservations keep the price they were made at.
+- `GET /api/merchants/analytics?weeks=8` — the store's weekly numbers (posted, reserved, picked up, unclaimed, sell-through, kg, earnings) and best-moving items.
 - `GET /api/batches/my-history` — verified merchant’s previous batches for one-click photo/tag restocking.
 - `GET /api/batches?lat=...&lng=...` — active nearby batches, including free NGO-only donations; claims on those donations remain restricted to verified NGOs.
 - `PATCH /api/batches/:id/report` — pseudonymized general reports (hidden after 3 unique devices) or spoilage reports (hidden after 2); hidden listings appear in the admin review queue.
@@ -32,9 +35,27 @@ Never commit `.env` files. Create an Atlas Shared M0 cluster and database user. 
 - `POST /api/impact/mine` — returns a role-specific rescue tier and savings totals; guest lookups require both the saved phone and device token.
 - `GET /api/health` — API and configuration status.
 - `/api/admin/verifications` and `/api/admin/flagged` — admin-only review queues; permit links are short-lived and admin-only.
-- `/api/admin/overview` (KPIs and heatmap) and `/api/admin/export-menro` (CSV impact ledger for MENRO reporting) — admin-only.
+- `/api/admin/overview` (KPIs, heatmap and the first-time checklist status) and `/api/admin/export-menro` (CSV impact ledger for MENRO reporting) — admin-only.
+- `/api/admin/team` — admin team: list, add a teammate by name and email (`POST`), new setup link (`POST /:userId/invite-link`), remove or restore access (`PATCH /:userId`). No one can remove their own access or the last active admin.
+- `GET /api/admin/audit-log?action=&actor=&before=` — the activity log shown in the command center.
+- `/api/notifications` — in-app notifications for orders, payments, messages and new food (`new_listing`, one per store until read).
+- `/api/push` — phone alerts: `GET /settings`, `POST /subscribe`, `POST /unsubscribe`, `PATCH /preferences` (`newListingAlerts`).
 
 Failed sign-ins are limited to 10 per network and email (and 60 per network across all emails) every 15 minutes; successful sign-ins are not counted, so people sharing Wi-Fi do not lock each other out. Sign-ups are limited to 20 per network. Reservation attempts are limited to 5 per account every 15 minutes (per network for guests). Guests may hold 2 pending passes per network; signed-in residents are limited to one pending pass per account instead. A pending claim is unique by device token and normalized Philippine mobile number. The stock decrement and claim insert run in one MongoDB transaction; partial unique indexes enforce the one-pending-claim rule. Every 60 seconds, the worker expires unredeemed claims and restores their stock, then marks past-cutoff active or sold-out batches expired.
+
+## Phone alerts and app badges
+
+Buyers, NGOs and stores can turn on phone alerts from the bell menu. Alerts cover orders, payments, messages and (for buyers and NGOs) new food from stores; the installed app's icon shows the unread count, like a chat app. To turn alerts on for your deployment, run once:
+
+```sh
+npm run vapid --workspace server
+```
+
+and add `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` to Render (and `server/.env` for local testing). On iPhone, alerts and icon badges work after SalbarKain is added to the Home Screen (iOS 16.4 or later).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: the server's database tests against a throwaway MongoDB replica set, and a production build of the client. It needs no secrets and never touches your real database.
 
 ## Development seed
 

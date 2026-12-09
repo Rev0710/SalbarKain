@@ -78,6 +78,12 @@ const userSchema = new Schema({
   defaultAllergens: { type: [{ type: String, enum: ['None / Allergen-Free', 'Shrimp / Seafood', 'Peanuts / Tree Nuts', 'Dairy', 'Eggs', 'Gluten / Wheat', 'Pork (Non-Halal)'] }], default: ['None / Allergen-Free'] },
   verificationReviewedAt: { type: Date },
   verificationNote: { type: String, trim: true, maxlength: 300, select: false },
+  // Admin team: who invited this admin, and when they last signed in. Each admin
+  // has their own account, so every action in the audit log names one person.
+  invitedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  lastSignInAt: { type: Date, default: null },
+  // Buyers and NGOs: alerts when a store posts new food (in-app and on the phone).
+  newListingAlerts: { type: Boolean, default: true },
 }, { timestamps: true, strict: 'throw' });
 
 userSchema.index({ location: '2dsphere' });

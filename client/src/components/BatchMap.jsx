@@ -80,7 +80,7 @@ function FocusMapView({ partner }) {
       map.invalidateSize({ pan: false });
       map.flyTo(position, 16, { duration: 0.8 });
     }, 280);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); try { map.stop(); } catch { /* map already removed */ } };
   }, [map, partner]);
   return null;
 }

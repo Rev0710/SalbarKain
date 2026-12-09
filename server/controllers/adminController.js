@@ -1,7 +1,6 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
-const nodemailer = require('nodemailer');
 const cloudinary = require('../config/cloudinary');
 const User = require('../models/User');
 const Batch = require('../models/Batch');
@@ -111,6 +110,21 @@ async function aggregateLedger(req, municipality = 'all') {
   return ImpactEntry.aggregate(pipeline);
 }
 
+// The first-time checklist on the overview: whether the team has its own code
+// and more than one person, and whether this admin has looked at the log.
+async function setupStatus(req) {
+  const [activeAdmins, pendingAdmins, myActions] = await Promise.all([
+    User.countDocuments({ role: 'admin', verificationStatus: 'verified' }),
+    User.countDocuments({ role: 'admin', verificationStatus: 'pending' }),
+    AdminAuditLog.countDocuments({ actorId: req.user.id }),
+  ]);
+  return {
+    adminCodeCustomized: Boolean(process.env.ADMIN_ACCESS_CODE?.trim()),
+    phoneAlertsConfigured: Boolean(process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim()),
+    activeAdmins, pendingAdmins, myActions,
+  };
+}
+
 async function overview(req, res) {
   await backfillScopedImpactEntries(req);
   const scope = adminScope(req);
@@ -148,6 +162,7 @@ async function overview(req, res) {
     kpis: { mealsSaved: totals.mealsSaved, foodDivertedKg: Number(totals.foodDivertedKg.toFixed(2)), co2PreventedKg: Number(totals.co2PreventedKg.toFixed(2)), verifiedMerchantsCount, pendingReviewsCount, flaggedCount },
     heatmap: { type: 'FeatureCollection', features: heatmap }, ledger,
     mapCenter: ILOILO_CENTER,
+    setup: await setupStatus(req),
   } });
 }
 
@@ -323,131 +338,6 @@ async function exportMenro(req, res) {
   res.set({ 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="salbarkain-impact-ledger.csv"' }).type('text/csv').send(csv);
 }
 
-async function inviteLguAdmin(req, res) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can invite municipal LGU officers.');
-  const { officerName, email, assignedMunicipality } = req.body || {};
-  if (typeof officerName !== 'string' || officerName.trim().length < 2 || officerName.trim().length > 100) throw httpError(400, 'INVALID_NAME', 'Enter the officer or office name.');
-  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw httpError(400, 'INVALID_EMAIL', 'Enter a valid official email address.');
-  if (typeof assignedMunicipality !== 'string' || !MUNICIPALITIES.includes(assignedMunicipality)) throw httpError(400, 'INVALID_MUNICIPALITY', 'Choose an Iloilo municipality or city.');
-
-  const emailValue = email.trim().toLowerCase();
-  let user = await User.findOne({ email: emailValue }).select('+inviteTokenHash +inviteExpires');
-  const isNewOfficer = !user;
-  if (user && (user.role !== 'admin' || user.assignedMunicipality === 'ALL' || user.verificationStatus !== 'pending')) {
-    throw httpError(409, 'EMAIL_ALREADY_REGISTERED', 'This email belongs to an existing account. Use a new official email address.');
-  }
-
-  const inviteToken = crypto.randomBytes(32).toString('hex');
-  const inviteTokenHash = crypto.createHash('sha256').update(inviteToken).digest('hex');
-  const inviteExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  if (!user) {
-    const unusablePasswordHash = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 12);
-    user = new User({ role: 'admin', name: officerName.trim(), email: emailValue, passwordHash: unusablePasswordHash, assignedMunicipality, municipality: assignedMunicipality, barangay: 'Unspecified', address: `${assignedMunicipality}, Iloilo`, location: { type: 'Point', coordinates: [122.55, 10.745] }, verified: false, verificationStatus: 'pending' });
-  } else {
-    user.name = officerName.trim();
-    user.assignedMunicipality = assignedMunicipality;
-    user.municipality = assignedMunicipality;
-    user.verificationStatus = 'pending';
-    user.verified = false;
-  }
-  user.inviteTokenHash = inviteTokenHash;
-  user.inviteExpires = inviteExpires;
-  await user.save();
-
-  const clientUrl = (process.env.CLIENT_URL || process.env.CLIENT_ORIGINS?.split(',')[0] || 'http://localhost:5173').trim().replace(/\/+$/, '');
-  const inviteUrl = `${clientUrl}/activate-lgu?token=${encodeURIComponent(inviteToken)}`;
-  let emailSent = false;
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.trim();
-  if (smtpUser && smtpPass) {
-    try {
-      const transporter = nodemailer.createTransport({ host: process.env.SMTP_HOST || 'smtp.gmail.com', port: Number(process.env.SMTP_PORT) || 587, secure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true', auth: { user: smtpUser, pass: smtpPass } });
-      const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM?.trim() || smtpUser,
-        to: emailValue,
-        subject: 'Official SalbarKain Iloilo LGU admin activation invitation',
-        text: `Hello ${officerName.trim()},\n\nThe Iloilo Provincial Super-Admin invited you to administer ${assignedMunicipality}. Activate your account within 24 hours: ${inviteUrl}\n\nIf you were not expecting this invitation, ignore this email.`,
-        html: `<div style="font-family:Arial,sans-serif;color:#0F172A;max-width:600px;margin:auto"><p style="color:#15803D;font-weight:bold">SALBARKAIN · ILOILO LGU</p><h1>Municipal admin invitation</h1><p>Hello ${escapeHtml(officerName.trim())},</p><p>The Iloilo Provincial Super-Admin invited you to administer <strong>${escapeHtml(assignedMunicipality)}</strong>.</p><p><a href="${escapeHtml(inviteUrl)}" style="display:inline-block;background:#15803D;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none">Activate LGU account</a></p><p>This single-use link expires in 24 hours. If you were not expecting this invitation, ignore this email.</p></div>`,
-      });
-      emailSent = true;
-    } catch (error) {
-      console.error('LGU invite email failed:', { code: error.code || 'SMTP_SEND_FAILED' });
-    }
-  }
-  if (!emailSent) console.info(`[LGU INVITE LINK for ${emailValue}]: ${inviteUrl}`);
-  await recordAdminAction(req, {
-    action: 'lgu_officer_invited', targetType: 'user', target: user._id, targetLabel: user.name,
-    targetMunicipality: assignedMunicipality, details: { emailSent, reinvite: !isNewOfficer },
-  });
-  res.status(isNewOfficer ? 201 : 200).json({ success: true, data: { officer: { id: user._id.toString(), officerName: user.name, email: user.email, assignedMunicipality, verificationStatus: 'pending', inviteExpires }, inviteUrl, emailSent, message: emailSent ? 'Invite email sent via SMTP.' : 'Email is not available right now. Copy this secure activation link and share it with the officer.' } });
-}
-
-async function listLguAdmins(req, res) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can view municipal LGU invitations.');
-  const officers = await User.find({ role: 'admin', assignedMunicipality: { $ne: 'ALL' } })
-    .select('name email municipality assignedMunicipality verificationStatus verified createdAt inviteExpires')
-    .sort({ createdAt: -1 }).limit(200).lean();
-  res.set('Cache-Control', 'no-store').json({ success: true, data: { officers: officers.map((officer) => ({ id: String(officer._id), officerName: officer.name, email: officer.email, assignedMunicipality: officer.assignedMunicipality || officer.municipality, verificationStatus: officer.verificationStatus || (officer.verified ? 'verified' : 'pending'), createdAt: officer.createdAt, inviteExpires: officer.inviteExpires || null })) } });
-}
-
-async function renewLguInvite(req, res, sendEmail) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can manage municipal LGU invitations.');
-  const officer = await User.findOne({ _id: req.params.officerId, role: 'admin', assignedMunicipality: { $ne: 'ALL' }, verificationStatus: 'pending' }).select('+inviteTokenHash +inviteExpires');
-  if (!officer) throw httpError(404, 'PENDING_OFFICER_NOT_FOUND', 'A pending municipal LGU invitation was not found.');
-  const inviteToken = crypto.randomBytes(32).toString('hex');
-  officer.inviteTokenHash = crypto.createHash('sha256').update(inviteToken).digest('hex');
-  officer.inviteExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  await officer.save();
-  const clientUrl = (process.env.CLIENT_URL || process.env.CLIENT_ORIGINS?.split(',')[0] || 'http://localhost:5173').trim().replace(/\/+$/, '');
-  const inviteUrl = `${clientUrl}/activate-lgu?token=${encodeURIComponent(inviteToken)}`;
-  let emailSent = false;
-  if (sendEmail && process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()) {
-    try {
-      const smtpUser = process.env.SMTP_USER.trim();
-      const transporter = nodemailer.createTransport({ host: process.env.SMTP_HOST || 'smtp.gmail.com', port: Number(process.env.SMTP_PORT) || 587, secure: String(process.env.SMTP_SECURE || '').toLowerCase() === 'true', auth: { user: smtpUser, pass: process.env.SMTP_PASS.trim() } });
-      const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM?.trim() || smtpUser, to: officer.email,
-        subject: 'Your SalbarKain Iloilo LGU activation link',
-        text: `Hello ${officer.name}, your activation link for ${officer.assignedMunicipality} is ${inviteUrl}. It expires in 24 hours.`,
-        html: `<div style="font-family:Arial,sans-serif;color:#0F172A"><p style="color:#15803D;font-weight:bold">SALBARKAIN · ILOILO LGU</p><h1>Municipal admin activation</h1><p>Hello ${escapeHtml(officer.name)},</p><p>Your jurisdiction is <strong>${escapeHtml(officer.assignedMunicipality)}</strong>.</p><p><a href="${escapeHtml(inviteUrl)}">Activate your account</a></p><p>This link expires in 24 hours.</p></div>`,
-      });
-      emailSent = true;
-    } catch (error) { console.error('LGU invite resend failed:', { code: error.code || 'SMTP_SEND_FAILED' }); }
-  }
-  await recordAdminAction(req, {
-    action: 'lgu_invite_renewed', targetType: 'user', target: officer._id, targetLabel: officer.name,
-    targetMunicipality: officer.assignedMunicipality, details: { emailSent, viaEmail: Boolean(sendEmail) },
-  });
-  res.set('Cache-Control', 'no-store').json({ success: true, data: { officer: { id: String(officer._id), officerName: officer.name, email: officer.email, assignedMunicipality: officer.assignedMunicipality, inviteExpires: officer.inviteExpires }, inviteUrl, emailSent, message: emailSent ? 'A fresh activation link was emailed.' : 'SMTP is unavailable. Copy and share this fresh activation link.' } });
-}
-
-async function createLguActivationLink(req, res) { return renewLguInvite(req, res, false); }
-async function resendLguInvite(req, res) { return renewLguInvite(req, res, true); }
-
-async function setLguOfficerStatus(req, res) {
-  if (req.user.assignedMunicipality !== 'ALL') throw httpError(403, 'PROVINCIAL_ADMIN_REQUIRED', 'Only the SalbarKain admin can change municipal LGU access.');
-  const { status } = req.body || {};
-  if (!['verified', 'suspended'].includes(status)) throw httpError(400, 'INVALID_OFFICER_STATUS', 'Choose active or suspended access.');
-  const officer = await User.findOne({ _id: req.params.officerId, role: 'admin', assignedMunicipality: { $ne: 'ALL' } }).select('+inviteTokenHash +inviteExpires');
-  if (!officer) throw httpError(404, 'OFFICER_NOT_FOUND', 'Municipal LGU admin was not found.');
-  if (officer.verificationStatus === 'pending' && status === 'verified') throw httpError(409, 'INVITE_NOT_ACTIVATED', 'This officer must activate their account from the secure invitation first.');
-  const previousStatus = officer.verificationStatus;
-  officer.verificationStatus = status;
-  officer.verified = status === 'verified';
-  officer.verificationReviewedAt = new Date();
-  officer.verifiedBy = req.user.id;
-  officer.verifiedAt = new Date();
-  if (status === 'suspended') { officer.inviteTokenHash = null; officer.inviteExpires = null; }
-  await officer.save();
-  await recordAdminAction(req, {
-    action: 'lgu_officer_status_changed', targetType: 'user', target: officer._id, targetLabel: officer.name,
-    targetMunicipality: officer.assignedMunicipality, details: { from: previousStatus, to: status },
-  });
-  res.set('Cache-Control', 'no-store').json({ success: true, data: { officer: { id: String(officer._id), officerName: officer.name, assignedMunicipality: officer.assignedMunicipality, verificationStatus: officer.verificationStatus, verified: officer.verified } } });
-}
-
 // Completed packs per verified NGO account, counted from the NGO's own claims
 // (not by matching phone numbers), optionally limited to stores in scope.
 async function ngoRescueTotals(ngoIds, merchantIds) {
@@ -565,10 +455,14 @@ async function listAdminAuditLog(req, res) {
   const jurisdiction = req.user.assignedMunicipality || 'ALL';
   const filter = jurisdiction === 'ALL' ? {} : { $or: [{ actorJurisdiction: jurisdiction }, { targetMunicipality: jurisdiction }] };
   if (typeof req.query.action === 'string' && AdminAuditLog.ADMIN_ACTIONS.includes(req.query.action)) filter.action = req.query.action;
+  if (typeof req.query.actor === 'string' && mongoose.isValidObjectId(req.query.actor)) filter.actorId = new mongoose.Types.ObjectId(req.query.actor);
+  // Older pages: entries before the last one already shown.
+  const before = typeof req.query.before === 'string' ? new Date(req.query.before) : null;
+  if (before && Number.isFinite(before.getTime())) filter.createdAt = { $lt: before };
   const entries = await AdminAuditLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
   res.set('Cache-Control', 'no-store').json({ success: true, data: { entries: entries.map((entry) => ({
     id: String(entry._id), createdAt: entry.createdAt, action: entry.action,
-    actorName: entry.actorName, actorJurisdiction: entry.actorJurisdiction,
+    actorId: String(entry.actorId), actorName: entry.actorName, actorJurisdiction: entry.actorJurisdiction,
     targetType: entry.targetType, targetId: String(entry.targetId), targetLabel: entry.targetLabel,
     targetMunicipality: entry.targetMunicipality, reason: entry.reason, details: entry.details,
   })) } });
@@ -636,4 +530,4 @@ async function deletePartnerAccount(req, res) {
   res.json({ success: true, message: `${label} was deleted.`, data: { id: user._id.toString() } });
 }
 
-module.exports = { deletePartnerAccount, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };
+module.exports = { deletePartnerAccount, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };
