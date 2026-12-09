@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { jsPDF } from 'jspdf';
 import { api } from '../utils/api.js';
 import { getDeviceToken } from '../utils/identity.js';
 
@@ -58,8 +57,10 @@ export default function MyImpactModal({ session, onClose }) {
     return () => { active = false; };
   }, [role, session?.id, reloadKey]);
 
-  function downloadCertificate() {
+  async function downloadCertificate() {
     if (role !== 'merchant' || asNumber(impact?.completedRescues) < 50) return;
+    // jsPDF is large, so it loads only when someone downloads a certificate.
+    const { jsPDF } = await import('jspdf');
     const pdf = new jsPDF({ orientation: 'landscape' });
     pdf.setTextColor(21, 128, 61); pdf.setFontSize(30); pdf.text('Certified Zero-Waste Storefront', 148, 70, { align: 'center' });
     pdf.setTextColor(15, 23, 42); pdf.setFontSize(18); pdf.text(session?.organizationName || session?.storeName || 'SalbarKain Partner Store', 148, 95, { align: 'center' });

@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
+// Per-buyer limit for listings that predate the store setting.
+const DEFAULT_MAX_PER_BUYER = 5;
 const STORAGE_TYPES = ['room_temp_baked', 'refrigerated_cooked'];
 const CONSUME_WITHIN = ['2_hours', 'tonight', '24_hours'];
 const ALLERGENS = [
@@ -18,6 +20,9 @@ const schema = new Schema({
   itemName: { type: String, required: true, trim: true, maxlength: 120 },
   quantity: { type: Number, required: true, min: 1, validate: Number.isInteger },
   remainingQty: { type: Number, required: true, min: 0, validate: Number.isInteger },
+  // Most packs one buyer may reserve in a single pickup. The store sets it;
+  // older listings without it fall back to DEFAULT_MAX_PER_BUYER.
+  maxPerBuyer: { type: Number, min: 1, max: 10000, validate: Number.isInteger, default: DEFAULT_MAX_PER_BUYER },
   price: { type: Number, min: 0, required() { return !this.isDonationOnly; } },
   originalPrice: { type: Number, min: 0, default: null },
   isDonationOnly: { type: Boolean, default: false, required: true },
@@ -73,3 +78,4 @@ module.exports = mongoose.model('Batch', schema);
 module.exports.STORAGE_TYPES = STORAGE_TYPES;
 module.exports.CONSUME_WITHIN = CONSUME_WITHIN;
 module.exports.ALLERGENS = ALLERGENS;
+module.exports.DEFAULT_MAX_PER_BUYER = DEFAULT_MAX_PER_BUYER;

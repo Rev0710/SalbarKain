@@ -55,7 +55,7 @@ export default function MessagesPage({ session, onSignIn, onBrowse }) {
   const open = orderId => { setParams(orderId ? { order: orderId } : {}); };
 
   if (!session) return <main className="messages-shell"><section className="messages-gate"><h1>Messages</h1><p>Sign in to message the stores you reserved food from.</p><button type="button" className="primary-button" onClick={onSignIn}>Sign in</button></section></main>;
-  if (!allowed) return <main className="messages-shell"><section className="messages-gate"><h1>Messages</h1><p>{session.role === 'merchant' ? 'Messages open once the SalbarKain team verifies your store.' : 'Messages are for residents, NGOs and stores.'}</p></section></main>;
+  if (!allowed) return <main className="messages-shell"><section className="messages-gate"><h1>Messages</h1><p>{session.role === 'merchant' ? 'Messages open once the SalbarKain team verifies your store.' : 'Messages are for buyers, NGOs and stores.'}</p></section></main>;
 
   return <main className={`messages-shell${selected ? ' has-thread' : ''}`}>
     <div className="messages-layout">

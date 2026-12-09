@@ -13,9 +13,16 @@ export const PLATE_FILES = {
   // Bakery pieces break up the run of plates. Vector art: one file serves every size.
   donut: 'donut.svg', pandesal: 'pandesal.svg', ensaymada: 'ensaymada.svg',
 };
+// Photos ship as WebP in three cuts (200 / 400 / 720 px); the PNG stays as the
+// fallback src. Phones pick a small cut instead of the 400 KB original.
 export function artSrc(kind, small = false) {
   const file = PLATE_FILES[kind];
   return file.endsWith('.svg') ? `/plates/${file}` : `/plates/${file}${small ? '-sm' : ''}.png`;
+}
+export function artSrcSet(kind, small = false) {
+  const file = PLATE_FILES[kind];
+  if (file.endsWith('.svg')) return undefined;
+  return small ? `/plates/${file}-sm.webp 200w, /plates/${file}-md.webp 400w` : `/plates/${file}-sm.webp 200w, /plates/${file}-md.webp 400w, /plates/${file}.webp 720w`;
 }
 
 // A plate sits on a coloured crescent ("swoosh") that peeks out from one side.
@@ -43,18 +50,18 @@ function Swoosh({ extra = '' }) {
   return <span className={`lp-swoosh lp-shape-${look.shape} lp-pattern-${look.pattern} ${extra}`} style={look.style} />;
 }
 
-export function Plate({ kind, className = '', eager = false, swoosh = 'amber', at = 'bl' }) {
+export function Plate({ kind, className = '', eager = false, swoosh = 'amber', at = 'bl', sizes = '(max-width: 700px) 72vw, 36vw' }) {
   return <div className={`lp-plate lp-swoosh-${swoosh} lp-at-${at} ${className}`} aria-hidden="true">
     <Swoosh />
     {at === 'tb' && <Swoosh extra="lp-swoosh-2" />}
-    <img className="lp-plate-img" src={artSrc(kind)} alt="" width="720" height="713" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable="false" />
+    <img className="lp-plate-img" src={artSrc(kind)} srcSet={artSrcSet(kind)} sizes={sizes} alt="" width="720" height="713" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable="false" />
   </div>;
 }
 
 // Small plate set into a headline; uses the 200px cut of the artwork.
 // letter: the plate stands in for the letter O inside a word.
 export function InlinePlate({ kind, letter = false }) {
-  return <span className={`lp-inline-plate ${letter ? 'lp-inline-o' : ''}`} aria-hidden="true"><img src={artSrc(kind, true)} alt="" width="200" height="198" decoding="async" draggable="false" /></span>;
+  return <span className={`lp-inline-plate ${letter ? 'lp-inline-o' : ''}`} aria-hidden="true"><img src={artSrc(kind, true)} srcSet={artSrcSet(kind, true)} sizes="(max-width: 700px) 60px, 130px" alt="" width="200" height="198" decoding="async" draggable="false" /></span>;
 }
 
 export function Arrow() {
@@ -92,7 +99,7 @@ export function useScrubWords(ref) {
       const viewport = window.innerHeight;
       const progress = Math.min(1, Math.max(0, (viewport * 0.85 - rect.top) / (rect.height + viewport * 0.3)));
       const lit = progress * words.length;
-      words.forEach((word, index) => { word.style.opacity = String(0.18 + 0.82 * Math.min(1, Math.max(0, lit - index))); });
+      words.forEach((word, index) => { word.style.opacity = String(0.5 + 0.5 * Math.min(1, Math.max(0, lit - index))); });
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
     update();

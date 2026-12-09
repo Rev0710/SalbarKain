@@ -7,7 +7,8 @@ import { serverNow } from '../utils/serverClock.js';
 import PhoneInput from './PhoneInput.jsx';
 import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
 
-const MAX_GUEST_QTY = 5;
+// Listings posted before stores could set their own limit allow 5 per buyer.
+const DEFAULT_MAX_PER_BUYER = 5;
 
 export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = false, account = null }) {
   const [name, setName] = useState(() => account?.name || getGuestProfile().name);
@@ -22,7 +23,8 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
   const donationOnly = Boolean(batch.isDonationOnly);
   const isNgo = Boolean(verifiedNgo || batch.verifiedNgo);
   const remaining = Math.max(0, Number(batch.remainingQty) || 0);
-  const maxQty = isNgo ? remaining : Math.min(remaining, MAX_GUEST_QTY);
+  const perBuyerLimit = Number.isInteger(Number(batch?.maxPerBuyer)) && Number(batch.maxPerBuyer) > 0 ? Number(batch.maxPerBuyer) : DEFAULT_MAX_PER_BUYER;
+  const maxQty = isNgo ? remaining : Math.min(remaining, perBuyerLimit);
   const flashActive = isFlashDropActive(batch, now);
   const unitPrice = getEffectiveUnitPrice(batch, now, { verifiedNgo: isNgo });
   const orderTotal = Number((unitPrice * qty).toFixed(2));
@@ -128,7 +130,7 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
       </section>
       <form className="mt-6 grid gap-4" onSubmit={submit}>
         <fieldset className="quantity-stepper" disabled={busy || maxQty < 1}>
-          <legend>How many packs? <span>({isNgo ? `${remaining} available` : `up to ${MAX_GUEST_QTY} per buyer`})</span></legend>
+          <legend>How many packs? <span>({isNgo ? `${remaining} available` : maxQty < perBuyerLimit ? `${maxQty} left` : `this store allows up to ${perBuyerLimit} per buyer`})</span></legend>
           <div className="quantity-stepper-controls">
             <button type="button" aria-label="Decrease quantity" disabled={qty <= 1} onClick={() => changeQuantity(qty - 1)}>−</button>
             <input aria-label="Pickup quantity" type="number" min="1" max={maxQty} step="1" inputMode="numeric" value={qty} onChange={event => changeQuantity(event.target.value)} />

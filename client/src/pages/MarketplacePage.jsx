@@ -10,6 +10,8 @@ import { BatchSkeletons } from '../components/LoadingSkeletons.jsx';
 import { getDeviceToken, getGuestProfile } from '../utils/identity.js';
 import { getEffectiveUnitPrice, isFlashDropActive } from '../utils/pricing.js';
 import { serverNow } from '../utils/serverClock.js';
+import usePullToRefresh from '../utils/usePullToRefresh.js';
+import { MARKET_REFRESHED_EVENT } from '../utils/events.js';
 
 const FILTERS = ['All', 'Under ₱30', 'Surprise Magic Bayong', 'Last-Hour Flash Drop', 'Free for NGOs'];
 function matchesMunicipality(value = '', selected = 'All Iloilo') {
@@ -82,13 +84,22 @@ function PinIcon() {
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="12" cy="10" r="2.3" stroke="currentColor" strokeWidth="1.8" /></svg>;
 }
 
+// The circle that drops in under the header while pulling, then spins.
+function PullIndicator({ distance, phase, threshold }) {
+  const progress = Math.min(1, distance / threshold);
+  return <>
+    <div className={`pull-indicator is-${phase}`} style={{ '--pull': `${distance}px`, '--pull-progress': progress }} aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
+    </div>
+    <p className="sr-only" role="status" aria-live="polite">{phase === 'refreshing' ? 'Updating listings' : ''}</p>
+  </>;
+}
+
 export default function MarketplacePage({ session, activeClaim = null, onShowPickupPass, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
   // NGO-only food (donations, priority windows) is listed for verified NGOs only.
   const viewerIsVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true);
   const navigate = useNavigate();
-  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [isRefreshing, setIsRefreshing] = useState(false); const [pullState, setPullState] = useState('idle'); const [selected] = useState(null);
-  const touchStartY = useRef(null);
-  const touchDeltaY = useRef(0);
+  const [batches, setBatches] = useState([]); const [partners, setPartners] = useState([]); const [partnerError, setPartnerError] = useState(''); const [filter, setFilter] = useState('All'); const [municipality, setMunicipality] = useState('All Iloilo'); const [loading, setLoading] = useState(true); const [partnersLoading, setPartnersLoading] = useState(true); const [error, setError] = useState(''); const [selected] = useState(null);
   const [now, setNow] = useState(serverNow());
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [userCoords, setUserCoords] = useState(null);
@@ -173,63 +184,32 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
   }
-  const refreshMarketplace = useCallback(async () => {
-    if (isRefreshing) return;
+  // Pull down to refresh (touch, wheel or trackpad), plus a quiet refresh every
+  // minute while the page is open and whenever the person comes back to it.
+  const refreshingRef = useRef(false);
+  const lastRefreshAt = useRef(Date.now());
+  const refreshMarketplace = useCallback(async ({ quiet = false } = {}) => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     const controller = new AbortController();
-    setIsRefreshing(true);
-    setPullState('refreshing');
-    setPartnersLoading(true);
-    setPartnerError('');
     try {
-      await Promise.all([
-        refresh(controller.signal, origin),
-        api.get('/batches/partners', { signal: controller.signal })
-          .then(({ data }) => setPartners(Array.isArray(data?.data?.partners) ? data.data.partners : []))
-          .catch((err) => {
-            if (err.code !== 'ERR_CANCELED') {
-              setPartnerError(err.response?.data?.message || 'Verified partner locations are temporarily unavailable.');
-              setPartners([]);
-            }
-          })
-          .finally(() => setPartnersLoading(false)),
-      ]);
+      await Promise.all([refresh(controller.signal, origin, { quiet }), loadPartners(controller.signal, { quiet: true })]);
+      lastRefreshAt.current = Date.now();
+      window.dispatchEvent(new Event(MARKET_REFRESHED_EVENT));
     } finally {
-      setIsRefreshing(false);
-      setPullState('idle');
+      refreshingRef.current = false;
     }
-  }, [isRefreshing, origin, refresh]);
-
-  function onTouchStart(event) {
-    if (window.scrollY !== 0 || event.touches.length !== 1 || isRefreshing) {
-      touchStartY.current = null;
-      return;
-    }
-    touchStartY.current = event.touches[0].clientY;
-    touchDeltaY.current = 0;
-  }
-
-  function onTouchMove(event) {
-    if (touchStartY.current === null || window.scrollY !== 0 || event.touches.length !== 1) return;
-    const delta = event.touches[0].clientY - touchStartY.current;
-    touchDeltaY.current = Math.max(0, delta);
-    if (delta > 0) setPullState(delta > 75 ? 'ready' : 'pulling');
-    else setPullState('idle');
-  }
-
-  function onTouchEnd() {
-    const shouldRefresh = touchStartY.current !== null && touchDeltaY.current > 75 && window.scrollY === 0;
-    touchStartY.current = null;
-    touchDeltaY.current = 0;
-    if (shouldRefresh) void refreshMarketplace();
-    else if (pullState !== 'refreshing') setPullState('idle');
-  }
-
-  function onTouchCancel() {
-    touchStartY.current = null;
-    touchDeltaY.current = 0;
-    if (!isRefreshing) setPullState('idle');
-  }
-  // Residents, merchants and guests only see food they can reserve now. The
+  }, [origin, refresh, loadPartners]);
+  const pull = usePullToRefresh(refreshMarketplace);
+  useEffect(() => {
+    const quietRefresh = () => { if (document.visibilityState === 'visible' && navigator.onLine) void refreshMarketplace({ quiet: true }); };
+    const timer = window.setInterval(quietRefresh, 60_000);
+    const onReturn = () => { if (Date.now() - lastRefreshAt.current > 30_000) quietRefresh(); };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('online', quietRefresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onReturn); window.removeEventListener('online', quietRefresh); };
+  }, [refreshMarketplace]);
+  // Buyers, merchants and guests only see food they can reserve now. The
   // server already leaves out donations and NGO-priority batches; this second
   // check (on server time) also drops a batch whose priority window started
   // after the list loaded.
@@ -282,8 +262,8 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
   // Phones show one panel at a time; elsewhere the store list sits beside the food.
   function showStores() { setMobileTab('map'); document.querySelector('.partner-hub-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function postSurplus() { if (session?.role === 'merchant') navigate('/workspace'); else onPartnerSignIn(); }
-  return <main className="market-shell rs" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
-    {pullState !== 'idle' && <div className="pull-refresh-indicator" role="status" aria-live="polite">{isRefreshing && <span className="market-refresh-icon animate-spin" aria-hidden="true">↻</span>}{isRefreshing ? 'Updating Iloilo listings...' : pullState === 'ready' ? 'Release to refresh live surplus...' : 'Pull down to refresh live surplus...'}</div>}
+  return <main className="market-shell rs">
+    <PullIndicator {...pull} />
     {offline && <div className="alert-banner mb-4" role="alert">You’re offline. Reconnect to refresh batches and make a pickup reservation.</div>}
     <header className="rs-top">
       <div className="rs-top-row">

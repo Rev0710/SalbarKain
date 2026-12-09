@@ -20,7 +20,7 @@ router.get('/ngo-stats', authenticate, authorizeRoles('ngo'), requireVerified, a
 router.get('/recent-rescues', rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }), asyncHandler(listRecentRescues));
 router.get('/:qrToken/status', rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false }), asyncHandler(getClaimStatus));
 router.get('/:qrToken/preview', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }), authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(previewClaim));
-router.post('/', claimLimiter, optionalAuth, asyncHandler(createClaim));
+router.post('/', optionalAuth, claimLimiter, asyncHandler(createClaim));
 router.patch('/:qrToken/cancel', optionalAuth, asyncHandler(cancelClaim));
 // Online payment: upload the receipt (unlocks the pickup code), or switch to paying at the store.
 const paymentProofLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { success: false, code: 'PAYMENT_PROOF_RATE_LIMITED', message: 'Too many uploads. Try again in a few minutes.' } });

@@ -214,6 +214,62 @@ if (!testUri) {
         assert.ok(await AuthLog.findOne({ ipHash: hashIdentifier('198.51.100.4'), event: 'rate_limited' }));
       });
 
+      await t.test('shared Wi-Fi: one person mistyping a password does not lock out others, and successes are not counted', async () => {
+        const wifi = '198.51.100.60';
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          await requestJson('/api/auth/login', { method: 'POST', ip: wifi, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'typo-person@test.invalid', password: 'wrong-password-value' }) });
+        }
+        const neighbor = await createMerchant('same-wifi');
+        for (let attempt = 0; attempt < 12; attempt += 1) {
+          const ok = await requestJson('/api/auth/login', { method: 'POST', ip: wifi, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: neighbor.user.email, password: testPassword }) });
+          assert.equal(ok.status, 200, 'a different person on the same network signs in normally, every time');
+        }
+      });
+
+      await t.test('admins sign in only on the admin page, with the admin code', async () => {
+        const admin = await User.create({ role: 'admin', name: 'Integration Code Admin', email: `code-admin-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Admin office, Iloilo', location: { type: 'Point', coordinates: [122.56, 10.72] }, assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(admin._id);
+        const post = (path, body, ip) => requestJson(path, { method: 'POST', ip, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const regular = await post('/api/auth/login', { email: admin.email, password: testPassword }, '198.51.100.61');
+        assert.equal(regular.status, 403);
+        assert.equal(regular.body.code, 'ADMIN_SIGN_IN_REQUIRED');
+        const wrongCode = await post('/api/auth/admin-login', { email: admin.email, password: testPassword, adminCode: 'WRONG' }, '198.51.100.62');
+        assert.equal(wrongCode.status, 401);
+        assert.ok(await AuthLog.findOne({ userId: admin._id, event: 'admin_login_failure' }));
+        const ok = await post('/api/auth/admin-login', { email: admin.email, password: testPassword, adminCode: process.env.ADMIN_ACCESS_CODE || 'SALBARKAIN_2026' }, '198.51.100.62');
+        assert.equal(ok.status, 200);
+        assert.equal(ok.body.data.user.role, 'admin');
+        assert.ok(await AuthLog.findOne({ userId: admin._id, event: 'admin_login_success' }));
+        const merchant = await createMerchant('not-admin');
+        const notAdmin = await post('/api/auth/admin-login', { email: merchant.user.email, password: testPassword, adminCode: 'SALBARKAIN_2026' }, '198.51.100.63');
+        assert.equal(notAdmin.status, 401);
+      });
+
+      await t.test('each store sets how many packs one buyer may reserve', async () => {
+        const merchant = await createMerchant('per-buyer');
+        const batch = await createBatch(merchant.user, 'per buyer', 40);
+        await Batch.updateOne({ _id: batch._id }, { $set: { maxPerBuyer: 15 } });
+        const reserve = (qty, index) => requestJson('/api/claims', { method: 'POST', ip: `203.0.113.${60 + index}`, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty, buyerName: `Bulk Buyer ${index}`, phone: `0919${String(3000000 + index).padStart(7, '0')}`, deviceToken: `bulk-device-${Date.now()}-${index}`, safetyAcknowledged: true }) });
+        const over = await reserve(16, 1);
+        assert.equal(over.status, 400);
+        assert.equal(over.body.code, 'QUANTITY_LIMIT_EXCEEDED');
+        const ok = await reserve(15, 2);
+        assert.equal(ok.status, 201);
+        assert.equal((await Batch.findById(batch._id).lean()).remainingQty, 25);
+      });
+
+      await t.test('signed-in residents on one network are not blocked by the guest network cap', async () => {
+        const merchant = await createMerchant('resident-wifi');
+        const batch = await createBatch(merchant.user, 'resident wifi', 20);
+        const wifi = '203.0.113.70';
+        for (let index = 0; index < 4; index += 1) {
+          const resident = await User.create({ role: 'user', name: `Wifi Resident ${index}`, email: `wifi-res-${index}-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+          createdUserIds.push(resident._id);
+          const created = await requestJson('/api/claims', { method: 'POST', ip: wifi, headers: { authorization: `Bearer ${signAccessToken(resident)}`, 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: `Wifi Resident ${index}`, phone: `0920${String(4000000 + index).padStart(7, '0')}`, deviceToken: `wifi-device-${Date.now()}-${index}`, safetyAcknowledged: true }) });
+          assert.equal(created.status, 201, `resident ${index + 1} on the shared network can reserve`);
+        }
+      });
+
       await t.test('claim limiter blocks repeated requests and oversized images get a structured 413', async () => {
         for (let attempt = 0; attempt < 5; attempt += 1) {
           const response = await requestJson('/api/claims', { method: 'POST', ip: '198.51.100.7', headers: { 'content-type': 'application/json' }, body: '{}' });

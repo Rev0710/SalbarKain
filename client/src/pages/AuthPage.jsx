@@ -19,13 +19,12 @@ function clock(ms) {
 
 const MUNICIPALITIES = ILOILO_LOCALITIES;
 const SIGN_IN_ROLES = [
-  { value: 'user', title: 'Resident', subtitle: 'Rescue food near you', mark: 'R' },
+  { value: 'user', title: 'Buyer', subtitle: 'Rescue food near you', mark: 'B' },
   { value: 'merchant', title: 'Merchant', subtitle: 'Bakery / Eatery', mark: 'M' },
   { value: 'ngo', title: 'NGO / Shelter', subtitle: 'Accredited Relief', mark: 'N' },
-  { value: 'admin', title: 'Admin', subtitle: 'SalbarKain team', mark: 'A' },
 ];
 const REGISTER_ROLES = [
-  { value: 'user', title: 'Resident', subtitle: 'Reserve food & track your impact', mark: 'R' },
+  { value: 'user', title: 'Buyer', subtitle: 'Reserve food & track your impact', mark: 'B' },
   { value: 'merchant', title: 'Merchant', subtitle: 'Bakery, eatery, or grocery', mark: 'M' },
   { value: 'ngo', title: 'NGO / Shelter', subtitle: 'Accredited relief partner', mark: 'N' },
 ];
@@ -34,7 +33,6 @@ const REGISTER_ROLES = [
 // would advertise the admin email to everyone.
 const SHOW_DEMO_LOGINS = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_LOGINS === 'true';
 const DEMO_EMAILS = [
-  { label: 'Admin', email: 'admin@salbarkain.ph', role: 'admin' },
   { label: 'Verified Merchant', email: 'demo.pavia@salbarkain.test', role: 'merchant' },
   { label: 'Verified NGO', email: 'demo.shelter@salbarkain.test', role: 'ngo' },
 ];
@@ -50,7 +48,8 @@ function RoleCard({ role, selected, onSelect }) {
 
 export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initialMode = 'login', initialRole = 'user' }) {
   const [mode, setMode] = useState(initialMode);
-  const [role, setRole] = useState(initialRole);
+  // Admins sign in on /admin/login, so this window only offers the other roles.
+  const [role, setRole] = useState(initialRole === 'admin' ? 'user' : initialRole);
   // Forgot password: 'request' asks for the email, 'reset' takes the emailed code.
   const [resetStep, setResetStep] = useState('request'); const [codeExpiresAt, setCodeExpiresAt] = useState(0); const [resendAt, setResendAt] = useState(0); const [slowServer, setSlowServer] = useState(false); const [tick, setTick] = useState(() => serverNow()); const [resetCode, setResetCode] = useState(''); const [newPassword, setNewPassword] = useState(''); const [notice, setNotice] = useState('');
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
@@ -64,7 +63,6 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
 
   function switchMode(nextMode) {
     setMode(nextMode);
-    if (nextMode === 'register' && role === 'admin') setRole('user');
     if (nextMode === 'forgot') { setResetStep('request'); setResetCode(''); setNewPassword(''); }
     setError(''); setNotice('');
   }
@@ -153,7 +151,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
       const endpoint = !registration ? '/auth/login' : role === 'user' ? '/auth/register-user' : '/auth/register';
       const { data } = await api.post(endpoint, body, registration && role !== 'user' ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
       if (!registration && data?.data?.user?.role !== role) {
-        const actualRole = { admin: 'Admin', ngo: 'NGO / Shelter', merchant: 'Merchant', user: 'Resident' }[data?.data?.user?.role] || 'another account type';
+        const actualRole = { ngo: 'NGO / Shelter', merchant: 'Merchant', user: 'Buyer' }[data?.data?.user?.role] || 'another account type';
         setError(`This account is registered as ${actualRole}. Select that role and sign in again.`);
         return;
       }
@@ -182,12 +180,11 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
         <Logo className="auth-mobile-logo" />
         <Link className="auth-back-link" to="/" onClick={onClose}><span aria-hidden="true">←</span> Back to home</Link>
         <button className="auth-close-button" type="button" onClick={onClose} aria-label="Close sign in">×</button>
-        <header className="auth-workspace-header"><p className="auth-eyebrow">{mode === 'forgot' ? 'Account recovery' : role === 'user' ? 'Resident account' : 'Partner portal'}</p><h1 id="auth-title" className="auth-display">{mode === 'forgot' ? 'Reset your password' : mode === 'login' ? 'Welcome back' : role === 'user' ? 'Create your resident account' : 'Join the SalbarKain Network'}</h1><p>{mode === 'forgot' ? 'We’ll email a 6-digit code to the address on your account.' : mode === 'login' ? 'Sign in with your email and password.' : role === 'user' ? 'Keep your reservations, ratings, and food-rescue impact in one account.' : 'Register your local organization to help rescue Iloilo surplus.'}</p></header>
+        <header className="auth-workspace-header"><p className="auth-eyebrow">{mode === 'forgot' ? 'Account recovery' : role === 'user' ? 'Buyer account' : 'Partner portal'}</p><h1 id="auth-title" className="auth-display">{mode === 'forgot' ? 'Reset your password' : mode === 'login' ? 'Welcome back' : role === 'user' ? 'Create your buyer account' : 'Join the SalbarKain Network'}</h1><p>{mode === 'forgot' ? 'We’ll email a 6-digit code to the address on your account.' : mode === 'login' ? 'Sign in with your email and password.' : role === 'user' ? 'Keep your reservations, ratings, and food-rescue impact in one account.' : 'Register your local organization to help rescue Iloilo surplus.'}</p></header>
         <div className="auth-mode-switch" role="tablist" aria-label="Authentication mode"><button type="button" role="tab" aria-selected={mode === 'login' || mode === 'forgot'} className={mode === 'login' || mode === 'forgot' ? 'is-active' : ''} onClick={() => switchMode('login')}>Sign in</button><button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'is-active' : ''} onClick={() => switchMode('register')}>Register</button></div>
 
         {mode === 'login' ? <>
           <div className="auth-role-grid" role="group" aria-label="Choose your account type">{SIGN_IN_ROLES.map(item => <RoleCard key={item.value} role={item} selected={role === item.value} onSelect={value => { setRole(value); setError(''); }} />)}</div>
-          {role === 'admin' && <div className="auth-civic-notice"><span aria-hidden="true">!</span><p>Restricted to the SalbarKain admin team.</p></div>}
           <form className="auth-form" onSubmit={submit}>
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
@@ -243,9 +240,10 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
             <label className="auth-field"><span className="auth-field-label">Storefront photo <span className="auth-optional">Optional</span></span><input className="auth-file-input" type="file" accept="image/*" onChange={event => setStorefrontPhoto(event.target.files?.[0] || null)} /></label><p className="auth-review-note">Your account will remain pending until your documents are reviewed.</p>
           </section></>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="auth-submit" type="submit" disabled={busy}>{busy ? (role === 'user' ? 'Creating account…' : 'Submitting application…') : role === 'user' ? 'Create resident account' : 'Submit verification application'}<span aria-hidden="true">→</span></button>
+          <button className="auth-submit" type="submit" disabled={busy}>{busy ? (role === 'user' ? 'Creating account…' : 'Submitting application…') : role === 'user' ? 'Create buyer account' : 'Submit verification application'}<span aria-hidden="true">→</span></button>
           {role === 'user' && <GoogleSignInButton text="signup_with" onCredential={signInWithGoogle} disabled={busy} />}
         </form>}
+        {mode === 'login' && <p className="auth-admin-note">On the SalbarKain admin team? <Link to="/admin/login" onClick={onClose}>Sign in as admin</Link></p>}
         <p className="auth-workspace-footnote">Secure sign-in · Your password is never stored in readable form.</p>
       </div>
     </section>

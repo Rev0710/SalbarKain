@@ -1,7 +1,7 @@
 const { uploadImageBuffer } = require('../utils/uploadImage');
 const { isFlashDropActive } = require('../utils/pricing');
 const Batch = require('../models/Batch');
-const { STORAGE_TYPES, CONSUME_WITHIN, ALLERGENS } = require('../models/Batch');
+const { STORAGE_TYPES, CONSUME_WITHIN, ALLERGENS, DEFAULT_MAX_PER_BUYER } = require('../models/Batch');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
 const { batchCache, BATCH_CACHE_PREFIX, invalidateBatchCache } = require('../utils/cache');
@@ -66,6 +66,11 @@ function parseBatchBody(body) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) {
     throw httpError(400, 'INVALID_QUANTITY', 'Quantity must be a whole number from 1 to 10,000.');
   }
+  const maxPerBuyerProvided = body.maxPerBuyer !== undefined && body.maxPerBuyer !== null && body.maxPerBuyer !== '';
+  const maxPerBuyer = maxPerBuyerProvided ? Number(body.maxPerBuyer) : Math.min(DEFAULT_MAX_PER_BUYER, quantity);
+  if (!Number.isInteger(maxPerBuyer) || maxPerBuyer < 1 || maxPerBuyer > quantity) {
+    throw httpError(400, 'INVALID_MAX_PER_BUYER', `Set a per-buyer limit from 1 to ${quantity} (the batch quantity).`);
+  }
   if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now() + 15 * 60 * 1000) {
     throw httpError(400, 'INVALID_EXPIRY', 'Pickup cutoff must be at least 15 minutes in the future.');
   }
@@ -99,6 +104,7 @@ function parseBatchBody(body) {
     itemName,
     quantity,
     remainingQty: quantity,
+    maxPerBuyer,
     price: isDonationOnly ? 0 : price,
     isDonationOnly,
     expiresAt,
@@ -181,6 +187,7 @@ async function createBatch(req, res) {
           photoUrl: batch.photoUrl,
           quantity: batch.quantity,
           remainingQty: batch.remainingQty,
+          maxPerBuyer: batch.maxPerBuyer,
           price: batch.price,
           isDonationOnly: batch.isDonationOnly,
           expiresAt: batch.expiresAt,
@@ -383,7 +390,7 @@ async function listMyBatches(req, res) {
 async function listMyHistory(req, res) {
   const batches = (await Batch.find({ merchantId: req.user.id, status: { $nin: ['withdrawn', 'flagged'] } })
     .sort({ createdAt: -1 }).limit(20)
-    .select('itemName photoUrl photoPublicId price isDonationOnly storageType consumeWithin allergens keyIngredients ngoPriorityUntil createdAt')
+    .select('itemName photoUrl photoPublicId price maxPerBuyer isDonationOnly storageType consumeWithin allergens keyIngredients ngoPriorityUntil createdAt')
     .lean()).map((batch) => ({ ...batch, photoUrl: normalizeDemoPhotoUrl(batch.photoUrl) }));
   res.status(200).json({ success: true, data: { batches } });
 }

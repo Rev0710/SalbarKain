@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../utils/api.js';
 
-export default function VerificationUploadPanel() {
+export default function VerificationUploadPanel({ intro = 'For checking, a clear photo is okay. Upload a permit or organization document for admin review.' }) {
   const [document, setDocument] = useState(null);
   const [storefront, setStorefront] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +38,7 @@ export default function VerificationUploadPanel() {
   return (
     <section className="panel verification-upload">
       <h2>Submit verification documents</h2>
-      <p className="panel-subtitle">For checking, a clear photo is okay. Upload a permit or organization document for admin review.</p>
+      <p className="panel-subtitle">{intro}</p>
       <form className="form-stack" onSubmit={submit}>
         <label className="field-label">Permit / verification document
           <input className="field-input" type="file" accept="application/pdf,image/*" required onChange={event => setDocument(event.target.files?.[0] || null)} />

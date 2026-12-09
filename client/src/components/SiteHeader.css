@@ -25,7 +25,7 @@
   margin: 0 auto;
   padding: 0 max(clamp(16px, 4.5vw, 56px), env(safe-area-inset-left));
 }
-.site-header.site-header-editorial .brand { grid-column: 2; grid-row: 1; display: block; line-height: 0; border-radius: 6px; }
+.site-header.site-header-editorial .brand { grid-column: 2; grid-row: 1; display: flex; align-items: center; min-height: 44px; line-height: 0; border-radius: 6px; }
 .site-header.site-header-editorial .brand:focus-visible { outline: 3px solid #F2A83B; outline-offset: 6px; }
 .site-header-editorial .sk-logo { display: block; width: auto; height: 30px; }
 

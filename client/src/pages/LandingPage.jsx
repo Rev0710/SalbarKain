@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import '@fontsource/instrument-serif/400.css';
 import '@fontsource/instrument-serif/400-italic.css';
@@ -14,7 +15,7 @@ const FIGURES = [
 ];
 
 const WHO = [
-  { role: 'user', name: 'Families and residents', note: 'Affordable meals close to home' },
+  { role: 'user', name: 'Families and buyers', note: 'Affordable meals close to home' },
   { role: 'ngo', name: 'NGOs and shelters', note: 'Free donations, first access' },
   { role: 'merchant', name: 'Bakeries and carinderias', note: 'Less waste, recovered income' },
   { role: null, name: 'Barangays and city offices', note: 'Clear data on rescued food (future pilot)' },
@@ -31,7 +32,7 @@ const HOW_RIGHT = [
 
 const PROMISES = [
   { kind: 'shield', swoosh: 'tan', title: 'Every partner is checked', detail: 'Stores upload a business permit and shelters their accreditation before they can post or receive food.' },
-  { kind: 'scale', swoosh: 'amber', title: 'Fair for every neighbor', detail: 'Up to five packs per resident, and no one can hold a whole batch. Unclaimed food goes back on sale.' },
+  { kind: 'scale', swoosh: 'amber', title: 'Fair for every neighbor', detail: 'Each store sets how many packs one buyer can take, and no one can hold a whole batch. Unclaimed food goes back on sale.' },
   { kind: 'flag', swoosh: 'forest', title: 'Unsafe food comes down fast', detail: 'People who picked up a batch can report a problem. Repeated verified reports hide it right away.' },
 ];
 
@@ -100,7 +101,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
           <span className="lp-line">landfill <InlinePlate kind="ensaymada" /></span>
         </h2>
         <div className="lp-vision-foot">
-          <img className="lp-thumb" src="/plates/ngos-and-shelters-sm.png" alt="" width="200" height="198" loading="lazy" decoding="async" />
+          <img className="lp-thumb" src="/plates/ngos-and-shelters-sm.png" srcSet="/plates/ngos-and-shelters-sm.webp 200w, /plates/ngos-and-shelters-md.webp 400w" sizes="64px" alt="" width="200" height="198" loading="lazy" decoding="async" />
           <p>SalbarKain, from <em>salbar</em> “to save” and <em>kain</em> “to eat”, turns closing-time surplus into a short, fair handoff that works on any phone.</p>
           <button type="button" className="lp-underline lp-caps" onClick={() => onRegister('user')}>Join free</button>
         </div>
@@ -140,7 +141,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
           </li>)}
         </ul>
         <Plate kind="shelter" swoosh="tan" at="tr" className="lp-who-plate-b" />
-        <p className="lp-who-note">Residents reserve food for less. Verified shelters receive donations for free. Stores recover income from food that would have been thrown out.</p>
+        <p className="lp-who-note">Buyers reserve food for less. Verified shelters receive donations for free. Stores recover income from food that would have been thrown out.</p>
         <Plate kind="donut" swoosh="forest" at="tl" className="lp-who-plate-c" />
         <button type="button" className="lp-orb lp-orb-small" onClick={() => onRegister('merchant')}><span>Register<br />a store</span></button>
       </div>
@@ -207,6 +208,7 @@ export default function LandingPage({ onSignIn, onRegister }) {
       <p className="lp-closing-links">
         <button type="button" className="lp-underline" onClick={() => onRegister('ngo')}>Register your organization</button>
         <button type="button" className="lp-underline" onClick={onSignIn}>Sign in</button>
+        <Link className="lp-underline" to="/admin/login">Sign in as admin</Link>
       </p>
       <div className="lp-install">
         <p><strong>Keep it on your phone.</strong> SalbarKain installs like an app, with no app store needed, and your pickup pass opens even with a weak signal.</p>

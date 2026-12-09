@@ -184,8 +184,55 @@ async function login(req, res) {
     throw httpError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
   }
 
+  // Admins have their own sign-in page that also asks for the admin code.
+  if (user.role === 'admin') {
+    await recordAuthEvent(req, 'login_failure', { email: user.email, userId: user._id });
+    throw httpError(403, 'ADMIN_SIGN_IN_REQUIRED', 'Admin accounts sign in on the admin page. Choose "Sign in as admin" at the bottom of the home page.');
+  }
+
   const token = signAccessToken(user);
   await recordAuthEvent(req, 'login_success', { email: user.email, userId: user._id });
+  res.status(200).json({ success: true, data: { user: publicUser(user), token } });
+}
+
+// The admin code is a second factor shared with the admin team. Set
+// ADMIN_ACCESS_CODE on the server to change it without a code release.
+const DEFAULT_ADMIN_ACCESS_CODE = 'SALBARKAIN_2026';
+function adminCodeMatches(candidate) {
+  const expected = (process.env.ADMIN_ACCESS_CODE || DEFAULT_ADMIN_ACCESS_CODE).trim();
+  const given = typeof candidate === 'string' ? candidate.trim() : '';
+  const a = createHash('sha256').update(given).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b) && given.length > 0;
+}
+
+// Compared against when no admin matches, so a miss takes as long as a hit.
+let dummyHashPromise;
+function dummyPasswordHash() {
+  dummyHashPromise ||= bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
+  return dummyHashPromise;
+}
+
+async function adminLogin(req, res) {
+  const body = req.body;
+  if (!body || typeof body.email !== 'string' || typeof body.password !== 'string' || typeof body.adminCode !== 'string') {
+    await recordAuthEvent(req, 'admin_login_failure', { email: typeof body?.email === 'string' ? body.email : undefined });
+    throw httpError(400, 'INVALID_CREDENTIALS', 'Enter your email, password and admin code.');
+  }
+  const user = await User.findOne({ email: body.email.trim().toLowerCase(), role: 'admin' }).select('+passwordHash');
+  // Check the password and code together so the reply never reveals which one was wrong.
+  const passwordOk = user ? await bcrypt.compare(body.password, user.passwordHash) : await bcrypt.compare(body.password, await dummyPasswordHash());
+  const codeOk = adminCodeMatches(body.adminCode);
+  if (!user || !passwordOk || !codeOk) {
+    await recordAuthEvent(req, 'admin_login_failure', { email: body.email, userId: user?._id });
+    throw httpError(401, 'INVALID_ADMIN_CREDENTIALS', 'Email, password or admin code is incorrect.');
+  }
+  if (user.verificationStatus !== 'verified') {
+    await recordAuthEvent(req, 'admin_login_failure', { email: user.email, userId: user._id });
+    throw httpError(403, 'ADMIN_ACCESS_REVOKED', 'This admin account is not currently active.');
+  }
+  const token = signAccessToken(user);
+  await recordAuthEvent(req, 'admin_login_success', { email: user.email, userId: user._id });
   res.status(200).json({ success: true, data: { user: publicUser(user), token } });
 }
 
@@ -411,7 +458,7 @@ async function resetPassword(req, res) {
 // ---------------------------------------------------------------------------
 async function findResident(req, extraFields = '') {
   const user = await User.findOne({ _id: req.user.id, role: 'user' }).select(extraFields);
-  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Resident account was not found.');
+  if (!user) throw httpError(404, 'ACCOUNT_NOT_FOUND', 'Buyer account was not found.');
   return user;
 }
 
@@ -568,4 +615,4 @@ async function googleSignIn(req, res) {
   res.status(created ? 201 : 200).json({ success: true, data: { user: publicUser(user), token: signAccessToken(user), created } });
 }
 
-module.exports = { googleSignIn, getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };
+module.exports = { googleSignIn, getMyProfile, updateMyProfile, changeMyEmail, changeMyPassword, registerUser, forgotPassword, resetPassword, register, login, adminLogin, submitVerificationUpdate, requestPasswordCode, confirmPasswordChange, verifyLguInvite, activateLguAdmin };

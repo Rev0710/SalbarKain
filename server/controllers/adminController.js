@@ -307,11 +307,6 @@ async function reviewFlaggedBatch(req, res) {
   res.json({ success: true, data: { merchant: { id: merchant._id.toString(), verificationStatus: merchant.verificationStatus } } });
 }
 
-async function restoreFlaggedBatch(req, res) {
-  req.body = { ...(req.body || {}), action: 'restore' };
-  return reviewFlaggedBatch(req, res);
-}
-
 function csvCell(value) {
   const text = String(value ?? '').replace(/^[\s]*([=+@-])/, "'$1");
   return `"${text.replace(/"/g, '""')}"`;
@@ -641,4 +636,4 @@ async function deletePartnerAccount(req, res) {
   res.json({ success: true, message: `${label} was deleted.`, data: { id: user._id.toString() } });
 }
 
-module.exports = { deletePartnerAccount, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, restoreFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };
+module.exports = { deletePartnerAccount, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, inviteLguAdmin, listLguAdmins, createLguActivationLink, resendLguInvite, setLguOfficerStatus, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };

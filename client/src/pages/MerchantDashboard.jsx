@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { jsPDF } from 'jspdf';
 import { api } from '../utils/api.js';
 import { formatCutoff } from '../utils/time.js';
 import MerchantBatchForm from '../components/MerchantBatchForm.jsx';
 import MerchantScanner from '../components/MerchantScanner.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
+import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
 import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
 import MerchantPaymentsPanel, { ReceiptViewer } from '../components/MerchantPaymentsPanel.jsx';
 import { InventorySkeletons } from '../components/LoadingSkeletons.jsx';
@@ -17,48 +17,6 @@ import { chatLink } from '../utils/inbox.js';
 
 const ILOILO_MUNICIPALITIES = ILOILO_LOCALITIES;
 
-function VerificationUploadPanel() {
-  const [document, setDocument] = useState(null);
-  const [storefront, setStorefront] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    setError('');
-    setDone(false);
-    if (!document) return setError('Choose a permit or verification photo.');
-    const form = new FormData();
-    form.append('verificationDoc', document);
-    if (storefront) form.append('storefrontPhoto', storefront);
-    setBusy(true);
-    try {
-      await api.patch('/auth/verification', form, { headers: { 'Content-Type': 'multipart/form-data' } });
-      formElement.reset();
-      setDocument(null);
-      setStorefront(null);
-      setDone(true);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Your verification documents could not be submitted.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <section className="panel verification-upload">
-    <h2>Submit verification documents</h2>
-    <p className="panel-subtitle">A clear permit or verification photo lets the Iloilo review team approve your store.</p>
-    <form className="form-stack" onSubmit={submit}>
-      <label className="field-label">Permit / verification document<input className="field-input" type="file" accept="application/pdf,image/*" required onChange={event => setDocument(event.target.files?.[0] || null)} /></label>
-      <label className="field-label">Storefront photo <span className="form-note">Optional</span><input className="field-input" type="file" accept="image/*" onChange={event => setStorefront(event.target.files?.[0] || null)} /></label>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {done && <p className="verified-badge" role="status">Documents submitted for review.</p>}
-      <button className="primary-button" disabled={busy}>{busy ? 'Submitting…' : 'Submit for review'}</button>
-    </form>
-  </section>;
-}
 
 function formatMoney(value) {
   return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 2 }).format(Number(value) || 0);
@@ -71,7 +29,8 @@ function countdown(deadline, now) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-function downloadCertificate(storeName, completedRescues) {
+async function downloadCertificate(storeName, completedRescues) {
+  const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const width = pdf.internal.pageSize.getWidth();
   const height = pdf.internal.pageSize.getHeight();
@@ -441,7 +400,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     </section> : <>
 
     {!isVerified && <div className="alert-banner verification-banner"><strong>Verification {session.verificationStatus === 'rejected' ? 'needs attention' : 'pending'}.</strong> Your listing and pickup tools unlock after the review team approves your account.</div>}
-    {!isVerified && <VerificationUploadPanel />}
+    {!isVerified && <VerificationUploadPanel intro="A clear permit or verification photo lets the Iloilo review team approve your store." />}
 
     <section className="merchant-kpis" aria-label="Store performance">
       <article className="merchant-kpi"><span>Meals rescued</span><strong>{completedRescues}</strong><small>{(completedRescues * 0.5).toFixed(1)} kg food diverted</small></article>
@@ -474,7 +433,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
         <div className="merchant-inventory-heading"><div><h2>Your listed batches</h2><p className="panel-subtitle">Review what is live and repost a previous batch when it returns.</p></div><div className="merchant-inventory-filters" role="group" aria-label="Filter listed batches"><button type="button" className={inventoryView === 'active' ? 'active' : ''} aria-pressed={inventoryView === 'active'} onClick={() => setInventoryView('active')}>Active <span>{activeBatches.length}</span></button><button type="button" className={inventoryView === 'expired' ? 'active' : ''} aria-pressed={inventoryView === 'expired'} onClick={() => setInventoryView('expired')}>Expired / archive <span>{expiredBatches.length}</span></button></div></div>
         {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : 'No expired or removed batches yet'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : 'Past batches will collect here so they do not crowd your live inventory.'}</span></div> : <div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
           <img src={safeImageUrl(batch.photoUrl) || '/demo-images/pandesal.svg'} alt={batch.itemName} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/demo-images/pandesal.svg'; }} />
-          <div><h3>{batch.itemName}</h3><p>{batch.remainingQty} of {batch.quantity} portions · {batch.isDonationOnly ? 'Free NGO donation' : formatMoney(batch.price)} · until {formatCutoff(batch.expiresAt)}</p></div>
+          <div><h3>{batch.itemName}</h3><p>{batch.remainingQty} of {batch.quantity} portions · {batch.isDonationOnly ? 'Free NGO donation' : `${formatMoney(batch.price)} · up to ${batch.maxPerBuyer || 5} per buyer`} · until {formatCutoff(batch.expiresAt)}</p></div>
           <span className={`status-tag ${batch.status}`}>{batch.status === 'withdrawn' ? 'Removed' : batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
           {(() => {
             const held = inventoryView === 'active' ? ngoReservation(batch, now) : null;
