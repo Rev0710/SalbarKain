@@ -7,22 +7,41 @@ const STATUS = { verified: 'Active', pending: 'Invited', suspended: 'Access remo
 
 // One account per admin: add teammates, resend their setup link, remove or
 // restore access. Every change here lands in the activity log.
-export default function AdminTeamPanel({ onNotice = () => {} }) {
+export default function AdminTeamPanel({ onNotice = () => {}, refreshKey = 0, session = {}, onSessionUpdate }) {
   const [team, setTeam] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [adding, setAdding] = useState(false); const [formError, setFormError] = useState('');
   const [link, setLink] = useState(null); // { name, email, url, emailSent }
   const [confirm, setConfirm] = useState(null); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false);
 
+  const [renaming, setRenaming] = useState(false); const [newName, setNewName] = useState(''); const [renameBusy, setRenameBusy] = useState(false); const [renameError, setRenameError] = useState('');
+
   const load = useCallback(async () => {
     try {
       const { data } = await api.get('/admin/team');
-      setTeam(Array.isArray(data?.data?.team) ? data.data.team : []);
+      const rows = Array.isArray(data?.data?.team) ? data.data.team : [];
+      setTeam(rows);
       setError('');
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'The admin team could not load.');
     } finally { setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
+  // Keep the header's "Signed in as" in step with the name on the account.
+  const you = team.find(member => member.isYou);
+  useEffect(() => { if (you?.name && session.name !== you.name) onSessionUpdate?.({ name: you.name }); }, [you?.name, session.name, onSessionUpdate]);
+
+  async function saveName(event) {
+    event.preventDefault();
+    setRenameError(''); setRenameBusy(true);
+    try {
+      const { data } = await api.patch('/admin/team/me', { name: newName.trim() });
+      setTeam(current => current.map(member => member.isYou ? { ...member, name: data.data.name } : member));
+      setRenaming(false);
+      onNotice('Your name is updated everywhere, including past activity.');
+    } catch (requestError) {
+      setRenameError(requestError.response?.data?.message || 'Your name could not be saved. Try again.');
+    } finally { setRenameBusy(false); }
+  }
 
   async function addTeammate(event) {
     event.preventDefault();
@@ -103,14 +122,19 @@ export default function AdminTeamPanel({ onNotice = () => {} }) {
       : error ? <div className="alert-banner admin-error-banner" role="alert"><span>{error}</span><button type="button" className="secondary-button compact" onClick={load}>Retry</button></div>
       : <ul className="ad-team-list">{team.map(member => <li key={member.id} className="ad-team-row">
         <div className="ad-team-who">
-          <strong>{member.name}{member.isYou ? ' (you)' : ''}</strong>
-          <span>{member.email}</span>
+          {member.isYou && renaming ? <form className="ad-team-rename" onSubmit={saveName}>
+            <label className="field-label">Your name<input className="field-input" required minLength={2} maxLength={100} autoComplete="name" placeholder="Admin" value={newName} onChange={event => setNewName(event.target.value)} autoFocus /></label>
+            <div className="ad-team-rename-actions"><button type="submit" className="primary-button compact" disabled={renameBusy || newName.trim().length < 2}>{renameBusy ? 'Saving…' : 'Save name'}</button><button type="button" className="secondary-button compact" disabled={renameBusy} onClick={() => setRenaming(false)}>Cancel</button></div>
+            {renameError && <p className="form-error" role="alert">{renameError}</p>}
+          </form> : <><strong>{member.name}{member.isYou ? ' (you)' : ''}</strong><span>{member.email}</span></>}
         </div>
         <span className={`admin-status-badge ${member.status === 'verified' ? 'verified' : member.status === 'pending' ? 'pending' : 'suspended'}`}>{STATUS[member.status] || member.status}</span>
         <p className="ad-team-meta">{member.status === 'pending'
           ? `Invited${member.invitedBy ? ` by ${member.invitedBy}` : ''} · link ${member.inviteExpires && new Date(member.inviteExpires) > new Date() ? `expires ${when(member.inviteExpires)}` : 'expired'}`
           : `${member.invitedBy ? `Added by ${member.invitedBy} · ` : ''}${member.lastSignInAt ? `last signed in ${when(member.lastSignInAt)}` : 'not signed in yet'}`}</p>
-        {!member.isYou && <div className="ad-team-actions">
+        {member.isYou ? <div className="ad-team-actions">
+          {!renaming && <button type="button" className="secondary-button compact" onClick={() => { setNewName(member.name); setRenameError(''); setRenaming(true); }}>Edit name</button>}
+        </div> : <div className="ad-team-actions">
           {member.status === 'pending' && <button type="button" className="secondary-button compact" onClick={() => newLink(member)}>New link</button>}
           {member.status !== 'suspended' && <button type="button" className="secondary-button compact admin-suspend-button" onClick={() => askAccess(member, 'suspended')}>{member.status === 'pending' ? 'Cancel invite' : 'Remove access'}</button>}
           {member.status === 'suspended' && <button type="button" className="secondary-button compact" onClick={() => askAccess(member, 'verified')}>Restore access</button>}

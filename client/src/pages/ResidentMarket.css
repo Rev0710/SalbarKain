@@ -96,6 +96,9 @@
 .market-shell.rs .rs-category-select svg { position: absolute; right: 11px; width: 14px; height: 14px; color: var(--rs-muted); pointer-events: none; }
 .market-shell.rs .rs-category-select.is-active { border-color: var(--rs-amber); background: var(--rs-amber); color: var(--rs-on-amber); }
 .market-shell.rs .rs-category-select.is-active svg { color: var(--rs-on-amber); }
+/* The open list keeps dark text on white: options would otherwise inherit the
+   white text of the active (green) pill and disappear on the white list. */
+.market-shell.rs .rs-category-select option { background: var(--rs-surface); color: var(--rs-ink); }
 
 /* ---------- Food list + stores ---------- */
 .market-shell.rs .rs-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

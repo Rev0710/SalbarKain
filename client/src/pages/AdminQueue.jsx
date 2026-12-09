@@ -16,6 +16,8 @@ import { InlinePlate, Plate } from '../components/EditorialKit.jsx';
 import AdminChecklist, { markLogSeen } from '../components/admin/AdminChecklist.jsx';
 import AdminTeamPanel from '../components/admin/AdminTeamPanel.jsx';
 import AdminActivityLog from '../components/admin/AdminActivityLog.jsx';
+import PullIndicator from '../components/PullIndicator.jsx';
+import usePullToRefresh from '../utils/usePullToRefresh.js';
 import '@fontsource/instrument-serif/400.css';
 import './LandingPage.css';
 import './AdminTheme.css';
@@ -242,8 +244,10 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [waking, setWaking] = useState(false);
   const [confirmation, setConfirmation] = useState(null); const [confirmationBusy, setConfirmationBusy] = useState(false); const [confirmReason, setConfirmReason] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true); setError(''); setWaking(false);
+  // quiet: a pull-to-refresh keeps the current screen up while new data loads.
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
+    setError(''); setWaking(false);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const [overviewResponse, verificationsResponse, flaggedResponse, leaderboardResponse, batchResponse] = await Promise.all([
@@ -279,6 +283,21 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
   }, [onSessionEnded]);
 
   useEffect(() => { load(); }, [load]);
+  // Pull down (or keep scrolling up at the top) to refresh, like the buyer side.
+  // The team and activity tabs reload their own lists when refreshKey changes.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const pull = usePullToRefresh(async () => { setRefreshKey(key => key + 1); await load({ quiet: true }); });
+  // Coming back to the tab after a while also brings the numbers up to date,
+  // so nobody has to find a gesture or a button to see new reports.
+  useEffect(() => {
+    let last = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 60_000) return;
+      last = Date.now(); setRefreshKey(key => key + 1); void load({ quiet: true });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [load]);
   useEffect(() => {
     let active = true; setDocumentUrl('');
     if (selected?.hasVerificationDocument && selected.id) {
@@ -305,7 +324,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
     setBusy(applicant.id);
     try {
       await api.patch(`/admin/verifications/${encodeURIComponent(applicant.id)}`, { decision, rejectionReason: typeof reason === 'string' ? reason : applicant.id === selected?.id ? rejectionReason.trim() : '' });
-      setSelected(null); setRejectionReason(''); await load();
+      setSelected(null); setRejectionReason(''); await load({ quiet: true });
       onNotice(decision === 'approve' ? 'Partner verified and enabled.' : decision === 'suspend' ? 'Account suspended; active listings withdrawn.' : 'Application rejected with a recorded reason.');
     } catch (actionError) { onNotice(actionError.response?.data?.message || 'The account status could not be saved.'); }
     finally { setBusy(''); }
@@ -322,7 +341,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
     setBusy(applicant.id);
     try {
       await api.delete(`/admin/partners/${encodeURIComponent(applicant.id)}`, { data: { reason } });
-      await load();
+      await load({ quiet: true });
       onNotice(`${applicant.storeName || applicant.organizationName || 'Partner account'} was deleted.`);
     } catch (actionError) { onNotice(actionError.response?.data?.message || 'The account could not be deleted.'); }
     finally { setBusy(''); }
@@ -342,7 +361,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
   async function saveFlagReview(batchId, action) {
     if (!batchId) return;
     setBusy(batchId);
-    try { await api.patch(`/admin/flagged/${encodeURIComponent(batchId)}`, { action }); await load(); onNotice(action === 'restore' ? 'Listing restored.' : action === 'dismiss' ? 'Reports dismissed, reporter strikes recorded, and listing restored.' : action === 'recall' ? 'Safety recall issued and pending pickup passes cancelled.' : 'Merchant suspended and active listings withdrawn.'); }
+    try { await api.patch(`/admin/flagged/${encodeURIComponent(batchId)}`, { action }); await load({ quiet: true }); onNotice(action === 'restore' ? 'Listing restored.' : action === 'dismiss' ? 'Reports dismissed, reporter strikes recorded, and listing restored.' : action === 'recall' ? 'Safety recall issued and pending pickup passes cancelled.' : 'Merchant suspended and active listings withdrawn.'); }
     catch (actionError) { onNotice(actionError.response?.data?.message || 'The flagged listing action could not be saved.'); }
     finally { setBusy(''); }
   }
@@ -357,7 +376,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
   async function setCertification(row, certified) {
     if (!row?.id) return;
     setBusy(row.id);
-    try { await api.patch(`/admin/leaderboard/${encodeURIComponent(row.id)}/certification`, { certified }); await load(); onNotice(certified ? 'Zero-waste recognition issued.' : 'Zero-waste recognition revoked.'); }
+    try { await api.patch(`/admin/leaderboard/${encodeURIComponent(row.id)}/certification`, { certified }); await load({ quiet: true }); onNotice(certified ? 'Zero-waste recognition issued.' : 'Zero-waste recognition revoked.'); }
     catch (actionError) { onNotice(actionError.response?.data?.message || 'Recognition status could not be changed.'); }
     finally { setBusy(''); }
   }
@@ -419,6 +438,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
   const filteredFlaggedBatches = useMemo(() => flaggedBatches.filter(batch => flaggedFilter === 'all' || (flaggedFilter === 'safety' ? batch?.foodSafetyFlagged : !batch?.foodSafetyFlagged)), [flaggedBatches, flaggedFilter]);
 
   return <main className="dashboard-shell admin-command-center ad-dashboard">
+    <PullIndicator {...pull} label="Updating the command center" />
     <header className="ad-hero">
       <div className="ad-hero-copy">
         <h1 className="ad-display">Admin c<InlinePlate kind="rescued" letter />mmand center</h1>
@@ -427,7 +447,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
       </div>
       <div className="ad-hero-art" aria-hidden="true"><Plate kind="shield" swoosh="amber" at="bl" eager sizes="(max-width: 760px) 120px, 300px" /><Plate kind="pandesal" swoosh="coral" at="tr" eager sizes="140px" /></div>
     </header>
-    <div className="admin-tabs" role="tablist" aria-label="Admin command center sections">{TABS.map(([key, label]) => { const count = key === 'verifications' ? pendingCount : key === 'flagged' ? flaggedBatches.length : 0; return <button key={key} type="button" role="tab" aria-selected={tab === key} className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => { if (key === 'verifications') setStatusFilter('pending'); setTab(key); }}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} items need review`}>{formatNumber(count)}</span>}</button>; })}<button type="button" className="secondary-button" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+    <div className="admin-tabs" role="tablist" aria-label="Admin command center sections">{TABS.map(([key, label]) => { const count = key === 'verifications' ? pendingCount : key === 'flagged' ? flaggedBatches.length : 0; return <button key={key} type="button" role="tab" aria-selected={tab === key} className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => { if (key === 'verifications') setStatusFilter('pending'); setTab(key); }}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} items need review`}>{formatNumber(count)}</span>}</button>; })}</div>
     {waking && <div className="alert-banner admin-wake-banner" role="status"><span>Waking up the server—retrying…</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry now</button></div>}
     {error && <div className="alert-banner admin-error-banner" role="alert"><span>{error}</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry</button></div>}
     {loading ? <AdminSkeleton /> : <>
@@ -469,8 +489,8 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
 
 
       {tab === 'leaderboard' && <div className="admin-partner-progress-grid"><PartnerProgressSection title="Top Merchants — Road to 50 Rescues" partners={asArray(leaderboard.merchants)} target={50} nameKey="storeName" busy={busy} onCertification={setCertification} onPreview={(partner, target) => setCertificatePartner({ partner, target })} /><PartnerProgressSection title="Top Verified NGOs — Road to 100 Rescues" partners={asArray(leaderboard.ngos)} target={100} nameKey="name" busy={busy} onCertification={setCertification} onPreview={(partner, target) => setCertificatePartner({ partner, target })} /></div>}
-      {tab === 'team' && <AdminTeamPanel onNotice={onNotice} />}
-      {tab === 'activity' && <AdminActivityLog session={session} />}
+      {tab === 'team' && <AdminTeamPanel onNotice={onNotice} refreshKey={refreshKey} session={session} onSessionUpdate={onSessionUpdate} />}
+      {tab === 'activity' && <AdminActivityLog session={session} refreshKey={refreshKey} />}
     </>}
     <VerificationDialog user={selected} documentUrl={documentUrl} rejectionReason={rejectionReason} setRejectionReason={setRejectionReason} busy={Boolean(busy === selected?.id)} onClose={() => { setSelected(null); setDocumentUrl(''); }} onDecision={reviewApplicant} onLocationCorrected={applicant => { if (applicant) setSelected(current => ({ ...current, ...applicant })); onNotice('Partner location corrected.'); void load(); }} />
     {certificatePartner && <div className="overlay admin-modal-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && setCertificatePartner(null)}><section className="dialog admin-certificate-preview" role="dialog" aria-modal="true" aria-labelledby="certificate-preview-title"><button className="close-button" type="button" aria-label="Close certificate preview" onClick={() => setCertificatePartner(null)}>×</button><p className="eyebrow">SalbarKain · Iloilo zero-waste network</p><h2 id="certificate-preview-title">Certificate preview</h2><div className="admin-certificate-sheet"><span>VERIFIED COMMUNITY PARTNER</span><h3>Certified Zero-Waste Partner</h3><p>This recognizes</p><strong>{certificatePartner.partner?.storeName || certificatePartner.partner?.name || 'Verified partner'}</strong><p>for rescuing {formatNumber(certificatePartner.partner?.rescues)} food packs and diverting {formatNumber((Number(certificatePartner.partner?.rescues) || 0) * 0.5, 2)} kg of food from waste.</p><small>{locationText(certificatePartner.partner?.barangay, 'General Area')}, {locationText(certificatePartner.partner?.municipality, 'Iloilo City')} · Threshold {certificatePartner.target} packs</small></div><button type="button" className="secondary-button" onClick={() => setCertificatePartner(null)}>Close preview</button></section></div>}

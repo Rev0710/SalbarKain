@@ -18,6 +18,7 @@ import { setIconBadge, turnOffPhoneAlerts } from './utils/pushAlerts.js';
 import { safeImageUrl } from './utils/safeImageUrl.js';
 import NotificationBell, { MessagesLink } from './components/NotificationBell.jsx';
 import ResidentTabBar from './components/ResidentTabBar.jsx';
+import { NGO_TABS, PartnerTabBar } from './components/WorkspaceNav.jsx';
 import { announceInboxChange, canUseMessages, useInboxSummary } from './utils/inbox.js';
 
 const PartnerDashboardPage = lazy(() => import('./pages/PartnerDashboardPage.jsx'));
@@ -288,7 +289,10 @@ function AppShell() {
     </div>;
   }
   const adminSide = view === 'admin' && session?.role === 'admin';
-  return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}${view === 'messages' ? ' is-messages' : ''}${adminSide ? ' is-admin-side' : ''}${session && (['market', 'profile', 'map'].includes(view) || (view === 'messages' && session.role === 'user')) ? ' rs-frame' : ''}${session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view) ? ' has-rs-tabbar' : ''}`}>
+  // Merchant and NGO workspaces carry their own bottom bar on phones; NGOs keep it on Messages too.
+  const partnerWorkspace = view === 'dashboard' && ['merchant', 'ngo'].includes(session?.role);
+  const partnerBar = partnerWorkspace || (view === 'messages' && session?.role === 'ngo');
+  return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}${view === 'messages' ? ' is-messages' : ''}${adminSide ? ' is-admin-side' : ''}${session && (['market', 'profile', 'map'].includes(view) || (view === 'messages' && ['user', 'ngo'].includes(session.role))) ? ' rs-frame' : ''}${(session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view)) || partnerBar ? ' has-rs-tabbar' : ''}${partnerWorkspace ? ' pw-frame' : ''}`}>
     <header className="site-header site-header-editorial">
       <div className="nav-inner">
         <Link className="brand" to="/" aria-label="SalbarKain home"><Logo title="SalbarKain" /></Link>
@@ -347,6 +351,7 @@ function AppShell() {
     </div>
     <RescueToast />
     {session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view) && <ResidentTabBar unreadMessages={inbox.unreadMessages} />}
+    {session?.role === 'ngo' && view === 'messages' && <PartnerTabBar label="NGO workspace" tabs={NGO_TABS} current="messages" badges={{ messages: inbox.unreadMessages }} />}
     <Footer showAdminLink={!session} />
     {loginOpen && <Suspense fallback={null}><AuthPage key={`${authIntent.mode}-${authIntent.role}`} initialMode={authIntent.mode} initialRole={authIntent.role} onClose={() => setLoginOpen(false)} onLogin={handleLogin} /></Suspense>}
     <ConfirmModal isOpen={logoutConfirmOpen} title="Sign out of SalbarKain?" message="You will need to sign back in to manage batches or verify pickups." confirmLabel="Sign out" cancelLabel="Stay signed in" onConfirm={logout} onCancel={() => setLogoutConfirmOpen(false)} />

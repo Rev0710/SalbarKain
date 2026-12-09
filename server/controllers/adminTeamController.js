@@ -66,6 +66,16 @@ async function listTeam(req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { team: admins.map((user) => teamMember(user, req)) } });
 }
 
+// PATCH /api/admin/team/me { name } — an admin changes the name shown on
+// their account, in the team list and in the activity log.
+async function renameSelf(req, res) {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ') : '';
+  if (name.length < 2 || name.length > 100) throw httpError(400, 'INVALID_NAME', 'Enter a name between 2 and 100 characters.');
+  const user = await User.findOneAndUpdate({ _id: req.user.id, role: 'admin' }, { $set: { name } }, { new: true }).select('name').lean();
+  if (!user) throw httpError(404, 'ADMIN_NOT_FOUND', 'Your admin account was not found.');
+  res.json({ success: true, data: { name: user.name } });
+}
+
 // POST /api/admin/team { name, email }
 async function inviteAdmin(req, res) {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim().replace(/\s+/g, ' ') : '';
@@ -159,4 +169,4 @@ async function setAdminAccess(req, res) {
   res.json({ success: true, data: { member: teamMember(user.toObject(), req), inviteUrl } });
 }
 
-module.exports = { listTeam, inviteAdmin, renewInvite, setAdminAccess, INVITE_TTL_MS };
+module.exports = { listTeam, inviteAdmin, renewInvite, setAdminAccess, renameSelf, INVITE_TTL_MS };

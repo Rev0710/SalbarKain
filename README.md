@@ -1,6 +1,92 @@
 # SalbarKain — Local Surplus Food Rescue
 
-Free-stack MERN monorepo for local merchants, residents, and verified NGOs.
+Free-stack MERN monorepo for local merchants, buyers, and verified NGOs.
+
+## System architecture
+
+SalbarKain is a MERN monorepo (`client/` and `server/` npm workspaces). The React app is an installable PWA served by Vercel; it talks only to the Express API on Render, which owns every rule (stock, limits, payments, verification) and is the only part that reaches MongoDB and the outside services.
+
+```mermaid
+flowchart TB
+  subgraph People["People"]
+    direction LR
+    B["Buyers"]
+    M["Merchants"]
+    N["NGOs"]
+    A["Admins"]
+  end
+
+  subgraph Vercel["Vercel: client/ (React 19, Vite, Tailwind)"]
+    direction LR
+    PWA["Installable PWA<br/>pages, maps, QR pass, scanner"]
+    SW["Service worker<br/>offline shell, tiles, push, icon badge"]
+  end
+
+  subgraph Render["Render: server/ (Node, Express, Mongoose)"]
+    direction LR
+    MW["Middleware<br/>helmet, CORS, rate limits,<br/>JWT auth, roles, sanitizing"]
+    API["Routes and controllers<br/>/api/auth, batches, claims, merchants,<br/>ngos, admin, messages, notifications, push"]
+    WK["Expiry worker<br/>every 60 s"]
+  end
+
+  subgraph Services["Hosted services (free tiers)"]
+    direction LR
+    DB[("MongoDB Atlas<br/>users, batches, claims, messages,<br/>notifications, impact, audit logs")]
+    IMG["Cloudinary<br/>food photos, private permits<br/>(ImgBB fallback for photos)"]
+    MAIL["Email<br/>SMTP, Brevo or Gmail API"]
+    PUSH["Browser push services<br/>Web Push, VAPID"]
+  end
+
+  subgraph Public["Public web services"]
+    direction LR
+    GID["Google Identity<br/>sign-in"]
+    TILES["Map tiles<br/>OpenStreetMap, Esri"]
+  end
+
+  People --> PWA
+  PWA <--> SW
+  PWA -- "HTTPS JSON, Bearer JWT" --> MW --> API
+  API <--> DB
+  WK <--> DB
+  API --> IMG
+  API --> MAIL
+  API --> PUSH
+  PUSH -. "alert and unread count" .-> SW
+  PWA --> GID
+  API -. "verify ID token" .-> GID
+  PWA --> TILES
+```
+
+**Client (`client/src`)**
+
+| Part | What it does |
+|---|---|
+| `App.jsx` | Routes (`/`, `/map`, `/messages`, `/profile`, `/workspace`, `/admin`, `/admin/login`, `/admin/activate`), the session, the header and the phone bottom bars. |
+| `pages/` | Buyer marketplace and map, merchant and NGO workspaces (`/workspace?tab=…`), admin command center, sign-in pages, public pages. |
+| `components/` | Shared pieces: reservation drawer, QR pass, scanner, chat, notification bell, maps, workspace navigation. |
+| `utils/` | API client (axios with the JWT), server clock, inbox polling, phone alerts, pull-to-refresh, pricing. |
+
+**Server (`server/`)**
+
+| Layer | Folder | What it does |
+|---|---|---|
+| Entry | `server.js`, `config/` | Express app, security headers, CORS, database connection and start-up index checks. |
+| Guards | `middleware/` | JWT sign-in and roles, rate limits, uploads (type and size checks), input sanitizing, security audit, errors. |
+| Routes | `routes/` | One router per area, mounted under `/api/...`. |
+| Logic | `controllers/` | Request handling: listings, reservations, payments, verification, admin team, analytics. |
+| Data | `models/` | Mongoose schemas and indexes (including the one-pending-reservation rule). |
+| Services | `utils/` | Pricing, store hours, notifications and push, email, image upload, audit logs, the expiry worker. |
+
+**How the main flows move through it**
+
+1. **Posting food:** a verified merchant uploads a batch; the photo goes to Cloudinary, the batch to MongoDB, and buyers who keep new-food alerts on get one alert per store, in the app and on their phone (NGO-priority food alerts verified NGOs first).
+2. **Reserving:** the stock decrement and the reservation are written in one MongoDB transaction, so two people can't take the last pack. The buyer gets a QR pass with a pickup deadline (45 minutes, or the store's cutoff).
+3. **Paying online (optional):** the buyer uploads a receipt; the store confirms it or marks it not received. Money never passes through SalbarKain.
+4. **Pickup:** the store scans the QR pass or types its code; completion and the impact-ledger entry are saved together.
+5. **Clean-up:** every 60 seconds the worker expires missed pickups, puts their packs back on sale, and closes listings past their cutoff.
+6. **Oversight:** admins verify partners, review reports and manage the admin team; every decision lands in the audit log with the admin's account.
+
+**Deployment and checks:** Vercel builds `client/` (with a strict Content Security Policy in `vercel.json`); Render runs `server/` (`render.yaml`); MongoDB Atlas, Cloudinary and the email provider use free tiers. GitHub Actions (`.github/workflows/ci.yml`) runs the database tests against a throwaway MongoDB and builds the client on every push.
 
 ## Start locally
 
@@ -41,7 +127,7 @@ Never commit `.env` files. Create an Atlas Shared M0 cluster and database user. 
 - `/api/notifications` — in-app notifications for orders, payments, messages and new food (`new_listing`, one per store until read).
 - `/api/push` — phone alerts: `GET /settings`, `POST /subscribe`, `POST /unsubscribe`, `PATCH /preferences` (`newListingAlerts`).
 
-Failed sign-ins are limited to 10 per network and email (and 60 per network across all emails) every 15 minutes; successful sign-ins are not counted, so people sharing Wi-Fi do not lock each other out. Sign-ups are limited to 20 per network. Reservation attempts are limited to 5 per account every 15 minutes (per network for guests). Guests may hold 2 pending passes per network; signed-in residents are limited to one pending pass per account instead. A pending claim is unique by device token and normalized Philippine mobile number. The stock decrement and claim insert run in one MongoDB transaction; partial unique indexes enforce the one-pending-claim rule. Every 60 seconds, the worker expires unredeemed claims and restores their stock, then marks past-cutoff active or sold-out batches expired.
+Failed sign-ins are limited to 10 per network and email (and 60 per network across all emails) every 15 minutes; successful sign-ins are not counted, so people sharing Wi-Fi do not lock each other out. Sign-ups are limited to 20 per network. Reservation attempts are limited to 5 per account every 15 minutes (per network for guests). Guests may hold 2 pending passes per network; signed-in buyers are limited to one pending pass per account instead. A pending claim is unique by device token and normalized Philippine mobile number. The stock decrement and claim insert run in one MongoDB transaction; partial unique indexes enforce the one-pending-claim rule. Every 60 seconds, the worker expires unredeemed claims and restores their stock, then marks past-cutoff active or sold-out batches expired.
 
 ## Phone alerts and app badges
 
@@ -69,9 +155,9 @@ Seeding is blocked unless `NODE_ENV=development`. It creates synthetic pre-verif
 
 The client is an installable PWA. It caches the app shell, public food photos, and visited OpenStreetMap tiles. A current QR pass is stored on-device until its 45-minute pickup deadline so it can reopen offline; API responses and buyer personal details are not service-worker cached. Marketplace discovery uses the visitor’s geolocation when allowed and lists recent batches across areas otherwise. `/how-it-works` and `/about` are public pages. Flash Drop pricing is recalculated by the API at claim time; Magic Bayong safety tags are shown before the mandatory buyer acknowledgment. Merchant, NGO, and buyer rescue badges are available from My Impact; eligible merchants can download a PDF certificate.
 
-The seeded admin emails are `demo.admin@salbarkain.test` (provincial scope), `admin@salbarkain.ph` (provincial scope), and `pavia.lgu@salbarkain.ph` (Pavia scope); all seeded accounts use the local `SEED_PASSWORD`. Sign in through the normal partner login; admins are routed to `/admin`. The pending seed applicant has no permit attached, so it can be rejected but cannot be approved until a document is uploaded. Seeded admin passwords are not hard-coded into the app; use the private seed password you configured.
+The seeded admin emails are `demo.admin@salbarkain.test` (provincial scope), `admin@salbarkain.ph` (provincial scope), and `pavia.lgu@salbarkain.ph` (Pavia scope); all seeded accounts use the local `SEED_PASSWORD`. Admins sign in at `/admin/login` with the admin code and land on `/admin`. The pending seed applicant has no permit attached, so it can be rejected but cannot be approved until a document is uploaded. Seeded admin passwords are not hard-coded into the app; use the private seed password you configured.
 
-The `/admin` command center provides jurisdiction-scoped overview KPIs and heatmap, KYB review, flagged listing actions, MENRO barangay CSV export, and partner recognition. Only an `ALL` provincial admin can create municipality-scoped admin accounts. Public registration continues to allow merchant and NGO roles only.
+The `/admin` command center provides jurisdiction-scoped overview KPIs and heatmap, KYB review, flagged listing actions, MENRO barangay CSV export, and partner recognition. New admins are added from the Admin team tab, one account per person. Public registration allows buyer, merchant and NGO accounts only.
 
 For Render, set `TRUST_PROXY=1` and set `CLIENT_ORIGINS` to the deployed Vercel origin. Add JWT, database, and media credentials as Render environment variables. These integrations use free tiers; provider accounts and credentials must be configured by the project owner.
 

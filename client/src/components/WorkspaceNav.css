@@ -1,0 +1,64 @@
+/* Merchant and NGO workspaces: palette tokens, the section tabs, and the
+   phone bottom bar (which reuses the buyer bar from ResidentMarket.css).
+   Palette: Kangkong (green), Gata (coconut cream), Pandesal (amber),
+   Sili (chili red), on a near-black ink. */
+.pw,
+.pw-frame,
+.pw-tabs,
+.pw-tabbar,
+.overlay.pw-overlay {
+  --pw-kangkong: #133524;
+  --pw-kangkong-2: #1D4A34;
+  --pw-kangkong-soft: #E4ECE5;
+  --pw-gata: #F5EAD6;
+  --pw-paper: #FBF6EC;
+  --pw-soft: #F6EEDF;
+  --pw-surface: #FFFFFF;
+  --pw-pandesal: #EFA739;
+  --pw-pandesal-soft: #FCEBCB;
+  --pw-pandesal-ink: #6B4A0E;  /* Pandesal darkened for text on light backgrounds (AA). */
+  --pw-sili: #E5583D;
+  --pw-sili-soft: #FCE6E0;
+  --pw-sili-text: #B13A22;     /* Sili darkened for text on light backgrounds (AA). */
+  --pw-ink: #191B18;
+  --pw-muted: #575A52;
+  --pw-line: #E6DCCB;
+  --pw-shadow: 0 10px 30px rgb(25 27 24 / 6%);
+  --pw-display: 'Instrument Serif', 'Times New Roman', Georgia, serif;
+  --pw-font: 'Bricolage Grotesque', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* ---------- Frame ---------- */
+.app-frame.pw-frame { background: var(--pw-paper); }
+/* The footer sits at the end of the page here instead of floating over the
+   last row of the workspace. */
+.app-frame.pw-frame .app-footer { position: static; border-top-color: var(--pw-line); background: var(--pw-paper); color: var(--pw-muted); }
+.app-frame.pw-frame .app-main { padding-bottom: 0; }
+.app-frame.pw-frame .role-pill.role-merchant { background: var(--pw-kangkong); color: var(--pw-gata); }
+.app-frame.pw-frame .role-pill.role-ngo { background: var(--pw-pandesal); color: var(--pw-ink); }
+.app-frame.pw-frame .header-role-destination { color: var(--pw-muted); }
+
+/* ---------- Section tabs (tablets and computers) ---------- */
+.pw-tabs { display: flex; gap: 4px; width: max-content; max-width: 100%; margin: 0 0 clamp(20px, 3vw, 28px); padding: 5px; overflow-x: auto; border: 1px solid var(--pw-line); border-radius: 999px; background: var(--pw-surface); box-shadow: var(--pw-shadow); scrollbar-width: none; font-family: var(--pw-font); }
+.pw-tabs::-webkit-scrollbar { display: none; }
+.pw-tab { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 999px; color: var(--pw-muted); font-size: 14px; font-weight: 600; line-height: 1; text-decoration: none; white-space: nowrap; transition: background .2s ease, color .2s ease; }
+.pw-tab:hover { background: var(--pw-soft); color: var(--pw-ink); }
+.pw-tab.is-current { background: var(--pw-kangkong); color: #FFFFFF; }
+.pw-tab:focus-visible { outline: 3px solid var(--pw-kangkong); outline-offset: 2px; }
+.pw-tab-badge { display: inline-grid; min-width: 20px; height: 20px; place-items: center; padding: 0 6px; border-radius: 999px; background: var(--pw-pandesal); color: var(--pw-ink); font-size: 11px; font-weight: 800; }
+
+/* ---------- Bottom bar (phones) ---------- */
+@media (max-width: 767px) {
+  .pw-tabs { display: none; }
+  .rs-tabbar.pw-tabbar { --rs-amber: var(--pw-kangkong); --rs-red: var(--pw-sili-text); --blob: 68px; width: min(calc(100% - 24px), 400px); }
+  .rs-tabbar.pw-tabbar-5 { --blob: 60px; }
+  .rs-tabbar.pw-tabbar .rs-tab-blob { left: calc(8px + (100% - 16px) / var(--n) * (var(--i) + .5) - var(--blob) / 2); width: var(--blob); height: var(--blob); margin-top: calc(var(--blob) / -2); }
+  .rs-tabbar.pw-tabbar .rs-tab { min-height: 64px; }
+  .rs-tabbar.pw-tabbar .rs-tab:focus-visible { outline: 3px solid var(--pw-kangkong); outline-offset: -3px; }
+  .rs-tabbar.pw-tabbar .rs-tab.is-current:focus-visible { outline-color: var(--pw-pandesal); }
+  .rs-tabbar.pw-tabbar .rs-tab-badge { color: #FFFFFF; }
+}
+@media (max-width: 359px) {
+  .rs-tabbar.pw-tabbar-5 { --blob: 54px; }
+  .rs-tabbar.pw-tabbar-5 .rs-tab-label { font-size: 9px; }
+}

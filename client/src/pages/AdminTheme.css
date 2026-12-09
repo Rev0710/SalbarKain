@@ -101,7 +101,7 @@
 .ad-hero .lp-plate-img { filter: drop-shadow(0 16px 24px rgb(0 0 0 / 32%)); }
 
 .ad-dashboard .admin-tabs { border-bottom-color: var(--ad-line); }
-.ad-dashboard .admin-tabs .filter-pill { min-height: 44px; border-color: var(--ad-line); background: transparent; color: var(--ad-ink); }
+.ad-dashboard .admin-tabs .filter-pill { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; border-color: var(--ad-line); background: transparent; color: var(--ad-ink); white-space: nowrap; }
 .ad-dashboard .admin-tabs [role=tab][aria-selected=true] { border-color: var(--ad-kangkong); background: var(--ad-kangkong); color: var(--ad-gata); }
 .ad-dashboard .admin-tab-count { background: var(--ad-sili); color: var(--ad-ink); }
 .ad-dashboard .panel { border-color: var(--ad-line); background: #FFFDF8; }
@@ -184,10 +184,17 @@
 .ad-team-row .admin-status-badge { grid-area: badge; align-self: start; white-space: nowrap; }
 .ad-team-meta { grid-area: meta; margin: 0; color: var(--ad-muted); font-size: .85rem; }
 .ad-team-actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 8px; }
+/* Every row uses the same column widths (the badge and button columns are
+   fixed, not sized by their own content), so names, badges, notes and buttons
+   line up down the list, including on your own row, which has no Remove button. */
 @media (min-width: 900px) {
-  .ad-team-row { grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1.4fr) auto; grid-template-areas: "who badge meta actions"; align-items: center; }
+  .ad-team-row { grid-template-columns: minmax(0, 1.3fr) 8.5rem minmax(0, 1.5fr) 13rem; grid-template-areas: "who badge meta actions"; align-items: center; }
+  .ad-team-row .admin-status-badge { justify-self: start; align-self: center; }
   .ad-team-actions { justify-content: flex-end; }
 }
+.ad-team-rename { display: grid; gap: 8px; }
+.ad-team-rename .field-input { min-height: 44px; }
+.ad-team-rename-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 760px) { .ad-team-fields { grid-template-columns: minmax(0, 1fr); } .ad-team-link-row { flex-direction: column; } }
 
 .ad-activity-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-bottom: 14px; }

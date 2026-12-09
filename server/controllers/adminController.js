@@ -448,8 +448,8 @@ async function correctPartnerLocation(req, res) {
   res.json({ success: true, data: { applicant: adminSafeUser(user) } });
 }
 
-// Admin decision history. The Provincial Super-Admin sees every entry; a
-// municipal officer sees entries made in, or about partners in, their municipality.
+// Admin decision history. Admins see every entry; an account limited to one
+// municipality sees entries made in, or about partners in, that municipality.
 async function listAdminAuditLog(req, res) {
   const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
   const jurisdiction = req.user.assignedMunicipality || 'ALL';
@@ -460,9 +460,14 @@ async function listAdminAuditLog(req, res) {
   const before = typeof req.query.before === 'string' ? new Date(req.query.before) : null;
   if (before && Number.isFinite(before.getTime())) filter.createdAt = { $lt: before };
   const entries = await AdminAuditLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
+  // Show each admin under their current name; the name saved with the entry is
+  // the fallback (the actor ID is what ties an entry to one person).
+  const actorIds = [...new Set(entries.map((entry) => String(entry.actorId)))];
+  const actors = actorIds.length ? await User.find({ _id: { $in: actorIds } }).select('name').lean() : [];
+  const currentNames = new Map(actors.map((actor) => [String(actor._id), actor.name]));
   res.set('Cache-Control', 'no-store').json({ success: true, data: { entries: entries.map((entry) => ({
     id: String(entry._id), createdAt: entry.createdAt, action: entry.action,
-    actorId: String(entry.actorId), actorName: entry.actorName, actorJurisdiction: entry.actorJurisdiction,
+    actorId: String(entry.actorId), actorName: currentNames.get(String(entry.actorId)) || entry.actorName, actorJurisdiction: entry.actorJurisdiction,
     targetType: entry.targetType, targetId: String(entry.targetId), targetLabel: entry.targetLabel,
     targetMunicipality: entry.targetMunicipality, reason: entry.reason, details: entry.details,
   })) } });

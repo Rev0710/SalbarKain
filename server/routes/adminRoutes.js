@@ -5,7 +5,7 @@ const { authenticate, authorizeRoles } = require('../middleware/auth');
 const { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation, deletePartnerAccount } = require('../controllers/adminController');
 
 const router = express.Router();
-const { listTeam, inviteAdmin, renewInvite, setAdminAccess } = require('../controllers/adminTeamController');
+const { listTeam, inviteAdmin, renewInvite, setAdminAccess, renameSelf } = require('../controllers/adminTeamController');
 const inviteLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, keyGenerator: (req) => `admin:${req.user.id}`, standardHeaders: 'draft-8', legacyHeaders: false, message: { success: false, code: 'ADMIN_INVITE_RATE_LIMITED', message: 'Too many admin invitations. Try again in an hour.' } });
 router.use(authenticate, authorizeRoles('admin'));
 router.get('/overview', asyncHandler(overview));
@@ -19,6 +19,7 @@ router.get('/export-menro', asyncHandler(exportMenro));
 router.get('/team', asyncHandler(listTeam));
 router.post('/team', inviteLimiter, asyncHandler(inviteAdmin));
 router.post('/team/:userId/invite-link', inviteLimiter, asyncHandler(renewInvite));
+router.patch('/team/me', asyncHandler(renameSelf));
 router.patch('/team/:userId', asyncHandler(setAdminAccess));
 router.get('/leaderboard', asyncHandler(leaderboard));
 router.patch('/leaderboard/:userId/certification', asyncHandler(setPartnerCertification));

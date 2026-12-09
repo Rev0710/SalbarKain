@@ -24,6 +24,8 @@ async function connectDatabase() {
     try { await Claim.collection.dropIndex(indexName); } catch (error) { if (error.codeName !== 'IndexNotFound' && error.code !== 27) throw error; }
   }
   await Claim.updateMany({ isNgoClaim: { $exists: false } }, { $set: { isNgoClaim: false } });
+  // The first admin account was named "Iloilo Provincial Super-Admin"; it is now just "Admin".
+  await User.updateMany({ role: 'admin', name: 'Iloilo Provincial Super-Admin' }, { $set: { name: 'Admin' } });
   await Promise.all([User.createIndexes(), Batch.createIndexes(), Claim.createIndexes(), AuthLog.createIndexes(), ImpactEntry.createIndexes(), ReportReporter.createIndexes(), AdminAuditLog.createIndexes(), Conversation.createIndexes(), Message.createIndexes(), Notification.createIndexes()]);
   const ngoCounts = await Claim.aggregate([{ $match: { status: 'pending', isNgoClaim: true, claimantUserId: { $exists: true } } }, { $group: { _id: '$claimantUserId', count: { $sum: 1 } } }]);
   await User.updateMany({ role: 'ngo' }, { $set: { activeNgoClaimCount: 0 } });

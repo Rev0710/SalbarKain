@@ -11,6 +11,7 @@ import { getDeviceToken, getGuestProfile } from '../utils/identity.js';
 import { getEffectiveUnitPrice, isFlashDropActive } from '../utils/pricing.js';
 import { serverNow } from '../utils/serverClock.js';
 import usePullToRefresh from '../utils/usePullToRefresh.js';
+import PullIndicator from '../components/PullIndicator.jsx';
 import { MARKET_REFRESHED_EVENT } from '../utils/events.js';
 
 const FILTERS = ['All', 'Under ₱30', 'Surprise Magic Bayong', 'Last-Hour Flash Drop', 'Free for NGOs'];
@@ -82,17 +83,6 @@ function ChevronIcon() {
 
 function PinIcon() {
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="12" cy="10" r="2.3" stroke="currentColor" strokeWidth="1.8" /></svg>;
-}
-
-// The circle that drops in under the header while pulling, then spins.
-function PullIndicator({ distance, phase, threshold }) {
-  const progress = Math.min(1, distance / threshold);
-  return <>
-    <div className={`pull-indicator is-${phase}`} style={{ '--pull': `${distance}px`, '--pull-progress': progress }} aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
-    </div>
-    <p className="sr-only" role="status" aria-live="polite">{phase === 'refreshing' ? 'Updating listings' : ''}</p>
-  </>;
 }
 
 export default function MarketplacePage({ session, activeClaim = null, onShowPickupPass, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
@@ -276,9 +266,9 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
   const liveStoreCount = useMemo(() => new Set(viewableBatches.map(batch => String(batch.merchantId?._id || batch.merchantId || ''))).size, [viewableBatches]);
   // Phones show one panel at a time; elsewhere the store list sits beside the food.
   function showStores() { setMobileTab('map'); document.querySelector('.partner-hub-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-  function postSurplus() { if (session?.role === 'merchant') navigate('/workspace'); else onPartnerSignIn(); }
+  function postSurplus() { if (session?.role === 'merchant') navigate('/workspace?tab=listings'); else onPartnerSignIn(); }
   return <main className="market-shell rs">
-    <PullIndicator {...pull} />
+    <PullIndicator {...pull} label="Updating listings" />
     {offline && <div className="alert-banner mb-4" role="alert">You’re offline. Reconnect to refresh batches and make a pickup reservation.</div>}
     <header className="rs-top">
       <div className="rs-top-row">

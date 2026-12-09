@@ -3,8 +3,8 @@ import { api } from '../../utils/api.js';
 
 const RANGES = [4, 8, 12];
 const SERIES = [
-  { key: 'posted', label: 'Posted', color: '#E8A33D' },
-  { key: 'pickedUp', label: 'Picked up', color: '#15803D' },
+  { key: 'posted', label: 'Posted', color: '#EFA739' },
+  { key: 'pickedUp', label: 'Picked up', color: '#2D7A50' },
 ];
 const number = (value, digits = 0) => new Intl.NumberFormat('en-PH', { maximumFractionDigits: digits }).format(Number(value) || 0);
 const peso = (value) => `₱${number(value, 2)}`;
@@ -75,13 +75,14 @@ function WeeklyChart({ weeks }) {
 
 // A store's own numbers: how much of what it posts gets picked up, how much
 // food that saved and what it earned, week by week.
-export default function StoreAnalyticsPanel() {
+export default function StoreAnalyticsPanel({ refreshKey = 0 }) {
   const [weeks, setWeeks] = useState(8);
   const [data, setData] = useState(null); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [table, setTable] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // quiet: a pull-to-refresh keeps the chart on screen while it updates.
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
     try {
       const response = await api.get('/merchants/analytics', { params: { weeks } });
       setData(response.data?.data || null); setError('');
@@ -90,6 +91,7 @@ export default function StoreAnalyticsPanel() {
     } finally { setLoading(false); }
   }, [weeks]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (refreshKey) void load({ quiet: true }); }, [refreshKey, load]);
 
   const totals = data?.totals; const rows = Array.isArray(data?.weeks) ? data.weeks : [];
   const empty = totals && totals.posted === 0 && totals.reserved === 0;

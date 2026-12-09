@@ -26,7 +26,7 @@ function detailLine(entry) {
 }
 
 // Read-only history of admin decisions: who did what, to whom, and why.
-export default function AdminActivityLog({ session = {} }) {
+export default function AdminActivityLog({ session = {}, refreshKey = 0 }) {
   const [entries, setEntries] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [action, setAction] = useState(''); const [mine, setMine] = useState(false); const [more, setMore] = useState(false); const [loadingMore, setLoadingMore] = useState(false);
 
@@ -44,6 +44,13 @@ export default function AdminActivityLog({ session = {} }) {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [fetchPage]);
+  // Pull-to-refresh: reload the newest entries without blanking the list.
+  useEffect(() => {
+    if (!refreshKey) return undefined;
+    let alive = true;
+    fetchPage().then(rows => { if (alive) { setEntries(rows); setMore(rows.length === PAGE); setError(''); } }).catch(() => {});
+    return () => { alive = false; };
+  }, [refreshKey]); // fetchPage changes with the filters, which reload on their own.
 
   async function loadOlder() {
     setLoadingMore(true);

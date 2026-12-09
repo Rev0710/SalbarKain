@@ -451,6 +451,13 @@ if (!testUri) {
         assert.ok([401, 403].includes(afterRemoval.status), 'a removed admin loses access straight away');
         const log = await requestJson(`/api/admin/audit-log?actor=${lead._id}`, { ip: '203.0.113.91', headers: leadAuth });
         assert.ok(log.body.data.entries.some((entry) => entry.action === 'admin_access_changed'));
+        const tooShort = await requestJson('/api/admin/team/me', { method: 'PATCH', ip: '203.0.113.91', headers: leadAuth, body: JSON.stringify({ name: 'A' }) });
+        assert.equal(tooShort.status, 400);
+        const rename = await requestJson('/api/admin/team/me', { method: 'PATCH', ip: '203.0.113.91', headers: leadAuth, body: JSON.stringify({ name: '  Integration   Admin ' }) });
+        assert.equal(rename.status, 200);
+        assert.equal(rename.body.data.name, 'Integration Admin');
+        const renamedLog = await requestJson(`/api/admin/audit-log?actor=${lead._id}`, { ip: '203.0.113.91', headers: leadAuth });
+        assert.ok(renamedLog.body.data.entries.every((entry) => entry.actorName === 'Integration Admin'), 'older entries show the admin under their current name');
       });
 
       await t.test('stores edit a live listing without dropping packs already reserved', async () => {

@@ -76,7 +76,7 @@ export function ReceiptViewer({ payment, onClose, onReviewed }) {
 }
 
 // The store's Payments tab: online payments from the last 14 days.
-export default function MerchantPaymentsPanel({ onChanged }) {
+export default function MerchantPaymentsPanel({ onChanged, refreshKey = 0 }) {
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -93,6 +93,8 @@ export default function MerchantPaymentsPanel({ onChanged }) {
     finally { if (!quiet) setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // Pull-to-refresh on the workspace.
+  useEffect(() => { if (refreshKey) void load({ quiet: true }); }, [refreshKey, load]);
   // New receipts arrive while the tab is open.
   useEffect(() => {
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load({ quiet: true }); }, 20_000);
@@ -110,7 +112,6 @@ export default function MerchantPaymentsPanel({ onChanged }) {
   return <section className="panel merchant-payments" aria-labelledby="merchant-payments-title">
     <div className="merchant-payments-head">
       <div><p className="eyebrow">Online payments</p><h2 id="merchant-payments-title">Payments</h2><p className="panel-subtitle">Check each receipt against your GCash, Maya or bank app. Confirm it, or mark it not received so the buyer can fix it. Records stay here for 14 days.</p></div>
-      <button type="button" className="secondary-button compact" onClick={() => void load()}>Refresh</button>
     </div>
     <p className="merchant-payments-policy"><strong>SalbarKain does not process refunds.</strong> Buyers are told online payments are not refundable through the app. If a buyer asks you for a refund, use the receipts below to decide at your counter.</p>
     <div className="payment-filters" role="tablist" aria-label="Filter payments">
