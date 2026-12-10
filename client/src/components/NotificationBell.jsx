@@ -26,10 +26,22 @@ export default function NotificationBell({ unreadNotifications = 0, unreadMessag
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState(() => Date.now());
+  // Stores, buyers and NGOs can follow the reports they sent.
+  const canReport = ['merchant', 'user', 'ngo'].includes(role);
+  const reportsLink = role === 'merchant' ? '/workspace?tab=reports' : '/my-reports';
+  const [reportCounts, setReportCounts] = useState(null);
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
   // On phones the bell also carries unread messages, since there is no separate Messages icon.
   const badge = compact ? unreadNotifications + unreadMessages : unreadNotifications;
+
+  const loadReportCounts = useCallback(async () => {
+    if (!canReport) return;
+    try {
+      const { data } = await api.get('/reports/mine');
+      setReportCounts(data?.data?.counts || null);
+    } catch { setReportCounts(null); }
+  }, [canReport]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,12 +60,13 @@ export default function NotificationBell({ unreadNotifications = 0, unreadMessag
   useEffect(() => {
     if (!open) return undefined;
     void load();
+    void loadReportCounts();
     const onPointer = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
     const onKey = event => { if (event.key === 'Escape') { setOpen(false); buttonRef.current?.focus(); } };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey); };
-  }, [open, load]);
+  }, [open, load, loadReportCounts]);
 
   async function openItem(item) {
     setOpen(false);
@@ -85,14 +98,17 @@ export default function NotificationBell({ unreadNotifications = 0, unreadMessag
       <button type="button" className="notify-messages" onClick={() => { setOpen(false); navigate('/messages'); }}>
         <span>Messages</span>{unreadMessages > 0 ? <strong>{unreadMessages} unread</strong> : <em>Open</em>}
       </button>
+      {canReport && <button type="button" className="notify-messages notify-reports" onClick={() => { setOpen(false); navigate(reportsLink); }}>
+        <span>My reports</span>{reportCounts?.unseen > 0 ? <strong>{reportCounts.unseen} new {reportCounts.unseen === 1 ? 'answer' : 'answers'}</strong> : reportCounts?.open > 0 ? <em>{reportCounts.open} waiting</em> : <em>Open</em>}
+      </button>}
       {loading && !items.length ? <p className="notify-empty">Loading…</p>
         : error ? <p className="notify-empty" role="alert">{error}</p>
-        : items.length === 0 ? <p className="notify-empty">No notifications yet. Orders, payments, messages and new food from stores will show up here.</p>
+        : items.length === 0 ? <p className="notify-empty">No notifications yet. Orders, payments, messages, report updates and new food from stores will show up here.</p>
         : <ul className="notify-list">{items.map(item => <li key={item.id}>
           <button type="button" className={`notify-item is-${item.type}${item.read ? '' : ' is-unread'}`} onClick={() => openItem(item)}>
             <span className="notify-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d={TYPE_ICON[item.type] || TYPE_ICON.message} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
             <span className="notify-copy">
-              <span className="notify-title">{item.title}{item.count > 1 ? ` (${item.count})` : ''}</span>
+              <span className="notify-title">{item.title}{item.count > 1 && !/\d/.test(item.title) ? ` (${item.count})` : ''}</span>
               <span className="notify-body">{item.body}</span>
               <time dateTime={item.createdAt}>{timeAgo(item.createdAt, clock)}</time>
             </span>

@@ -15,6 +15,8 @@ const notificationSchema = new Schema({
   // one store collapse into a single unread notification.
   merchantId: { type: Schema.Types.ObjectId, ref: 'User', default: null, immutable: true },
   batchId: { type: Schema.Types.ObjectId, ref: 'Batch', default: null },
+  // Where the notification opens, when it isn't an order or a listing (for example the reports log).
+  link: { type: String, trim: true, maxlength: 120, default: '', match: /^(\/[^\s]*)?$/ },
   // New messages in one chat collapse into a single unread notification.
   count: { type: Number, min: 1, default: 1 },
   readAt: { type: Date, default: null },

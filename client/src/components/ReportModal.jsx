@@ -5,16 +5,16 @@ const REPORT_TYPES = [
   {
     value: 'spoilage',
     title: 'Spoiled / Expired / Unsafe Food',
-    description: 'Food smells off, is past safe consumption time, or poses an allergen hazard. Reports from buyers who picked up this food count as verified; two verified spoilage strikes hide the listing for admin review.',
+    description: 'The food smells off, is past its safe time, or has an allergen problem.',
   },
   {
     value: 'general',
     title: 'Misleading Listing / Store Closed',
-    description: 'Wrong price, inaccurate quantity, or storefront is already closed. Three reports from verified buyers hide the listing for review.',
+    description: 'The price or quantity is wrong, or the store was closed during pickup time.',
   },
 ];
 
-export default function ReportModal({ isOpen, batch, isLoading = false, onSubmit, onCancel }) {
+export default function ReportModal({ isOpen, batch, isLoading = false, error = '', onSubmit, onCancel }) {
   const [type, setType] = useState('');
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState(null);
@@ -74,10 +74,40 @@ export default function ReportModal({ isOpen, batch, isLoading = false, onSubmit
       <label className="field-label report-note-label">Optional note<textarea className="field-input" value={note} onChange={event => setNote(event.target.value)} maxLength={140} rows={3} placeholder="Add brief details for the review team (optional)" /><small>{note.length}/140 characters</small></label>
       <label className="field-label">Attach Photo Proof (optional)<input className="field-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { setPhoto(event.target.files?.[0] || null); setPhotoError(''); }} /><small>JPG, PNG or WebP · up to 5 MB</small></label>
       {photo && <p className="form-note">Selected: {photo.name}</p>}{photoError && <p className="form-error" role="alert">{photoError}</p>}
+      <p className="form-note report-modal-review-note">The SalbarKain team checks every report before any action is taken.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="report-modal-actions">
         <button type="button" className="secondary-button" onClick={onCancel} disabled={isLoading}>Cancel</button>
-        <button type="button" className="report-submit-button" disabled={!type || isLoading || compressing} onClick={() => void submitReport()}>{isLoading || compressing ? 'Preparing…' : 'Submit Report'}</button>
+        <button type="button" className="report-submit-button" disabled={!type || isLoading || compressing} onClick={() => void submitReport()}>{compressing ? 'Preparing photo…' : isLoading ? 'Sending report…' : 'Submit Report'}</button>
       </div>
+    </section>
+  </div>;
+}
+
+// Shown after the report form closes: the reporter hears straight away that the
+// team has it. Also shown if they try to report the same listing again.
+export const REPORT_THANKS = 'Thank you for reporting. We will review your report as soon as possible. Sorry for the inconvenience.';
+export function ReportThanks({ open, itemName = '', alreadyReported = false, listingHidden = false, onClose }) {
+  const doneRef = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return undefined;
+    doneRef.current?.focus();
+    const onKeyDown = event => { if (event.key === 'Escape' || event.key === 'Tab') { if (event.key === 'Escape') closeRef.current?.(); else { event.preventDefault(); doneRef.current?.focus(); } } };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+  if (!open) return null;
+  return <div className="overlay confirm-modal-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && onClose?.()}>
+    <section className="dialog confirm-modal report-thanks" role="alertdialog" aria-modal="true" aria-labelledby="report-thanks-title" aria-describedby="report-thanks-text">
+      <span className="confirm-modal-mark" aria-hidden="true">✓</span>
+      <h2 id="report-thanks-title">{alreadyReported ? 'You already reported this listing' : 'Thank you for reporting'}</h2>
+      <p id="report-thanks-text">{alreadyReported
+        ? `Thank you. Your report${itemName ? ` about ${itemName}` : ''} is with the SalbarKain team. We will review it as soon as possible. Sorry for the inconvenience.`
+        : `We will review your report${itemName ? ` about ${itemName}` : ''} as soon as possible. Sorry for the inconvenience.`}</p>
+      {listingHidden && <p className="report-thanks-extra">The listing is hidden while we check it.</p>}
+      <div className="confirm-modal-actions"><button ref={doneRef} type="button" className="primary-button" onClick={onClose}>Done</button></div>
     </section>
   </div>;
 }

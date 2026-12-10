@@ -1,0 +1,64 @@
+/* My reports: the log of reports someone sent and where each one stands.
+   Palette: Kangkong #133524, Gata #F5EAD6, Pandesal #EFA739, Sili #E5583D, ink #191B18. */
+.mr { display: grid; gap: 16px; color: #191B18; }
+.mr-state { margin: 0; color: #4A4D48; font-size: 14px; }
+.mr-state.is-error { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: #9A2E1A; }
+
+.mr-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mr-summary p { display: grid; gap: 2px; margin: 0; border-radius: 16px; padding: 14px 16px; background: #FFFFFF; box-shadow: 0 1px 0 rgb(25 27 24 / .04), 0 6px 18px rgb(19 53 36 / .06); }
+.mr-summary strong { font-size: 26px; font-weight: 800; line-height: 1.1; color: #133524; font-variant-numeric: tabular-nums; }
+.mr-summary span { color: #4A4D48; font-size: 12.5px; }
+.mr-summary .is-new { background: #FCEFD3; }
+.mr-summary .is-new strong { color: #7A4A00; }
+
+.mr-filter { display: flex; flex-wrap: wrap; gap: 8px; }
+.mr-filter button { min-height: 40px; border: 0; border-radius: 999px; padding: 0 16px; color: #133524; background: #F5EAD6; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.mr-filter button.is-current { color: #FFFFFF; background: #133524; }
+.mr-filter button:focus-visible { outline: 3px solid #EFA739; outline-offset: 2px; }
+
+.mr-empty { display: grid; justify-items: start; gap: 8px; border-radius: 18px; padding: 20px; background: #FFFFFF; }
+.mr-empty strong { font-size: 16px; }
+.mr-empty p { margin: 0; max-width: 60ch; color: #4A4D48; font-size: 14px; line-height: 1.55; }
+
+.mr-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.mr-item { display: grid; gap: 8px; border-radius: 18px; padding: 16px 18px; background: #FFFFFF; box-shadow: 0 1px 0 rgb(25 27 24 / .04), 0 8px 22px rgb(19 53 36 / .06); }
+.mr-item.is-unseen { box-shadow: inset 4px 0 0 #EFA739, 0 8px 22px rgb(19 53 36 / .08); }
+.mr-item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mr-ref { color: #4A4D48; font-size: 12px; font-weight: 650; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.mr-pill { border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; }
+.mr-pill.is-waiting { color: #7A4A00; background: #FCEFD3; }
+.mr-pill.is-done { color: #133524; background: #E3F0E7; }
+.mr-pill.is-closed { color: #3F423D; background: #EEEDE8; }
+.mr-new { border-radius: 999px; padding: 3px 10px; color: #FFFFFF; background: #B83A22; font-size: 12px; font-weight: 700; }
+.mr-subject { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700; color: #191B18; overflow-wrap: anywhere; }
+.mr-meta { margin: 0; color: #4A4D48; font-size: 13px; overflow-wrap: anywhere; }
+.mr-note { margin: 0; color: #2E312C; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+
+.mr-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.mr-steps li { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 8px; }
+.mr-step-dot { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; color: #FFFFFF; background: #D9D6CC; font-size: 12px; font-weight: 800; }
+.mr-steps .is-done .mr-step-dot { background: #133524; }
+.mr-steps .is-current .mr-step-dot { background: #EFA739; box-shadow: 0 0 0 4px rgb(239 167 57 / .25); }
+.mr-step-copy { display: grid; gap: 1px; min-width: 0; }
+.mr-step-copy strong { font-size: 13px; line-height: 1.3; }
+.mr-step-copy small { color: #4A4D48; font-size: 12px; }
+.mr-steps .is-next .mr-step-copy strong { color: #4A4D48; font-weight: 600; }
+
+.mr-answer { display: grid; gap: 3px; border-radius: 14px; padding: 12px 14px; background: #F2F7F3; }
+.mr-answer strong { color: #133524; font-size: 13px; }
+.mr-answer p { margin: 0; color: #191B18; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.mr-answer small { color: #4A4D48; font-size: 12px; }
+.mr-answer.is-message { background: #FBF5EA; }
+
+@media (max-width: 480px) {
+  .mr-summary { gap: 8px; }
+  .mr-summary p { padding: 12px; }
+  .mr-summary strong { font-size: 22px; }
+  .mr-steps { grid-template-columns: 1fr; gap: 8px; }
+}
+
+/* The page buyers and NGOs open from the bell, the menu or their profile. */
+.my-reports-page { width: min(100% - 32px, 760px); margin: 0 auto; padding: 28px 0 120px; }
+.my-reports-head { display: grid; gap: 6px; margin-bottom: 18px; }
+.my-reports-head h1 { margin: 0; color: #133524; font-family: 'Instrument Serif', Georgia, serif; font-size: clamp(34px, 6vw, 46px); font-weight: 400; line-height: 1.05; }
+.my-reports-head p { margin: 0; max-width: 60ch; color: #4A4D48; font-size: 15px; line-height: 1.55; }

@@ -35,3 +35,7 @@
   .profile-photo-actions { justify-items: start; }
   .profile-form, .profile-columns { grid-template-columns: minmax(0, 1fr); }
 }
+/* Link to the listings this buyer reported and what the team decided. */
+.profile-reports-link { display: inline-flex; align-items: center; min-height: 40px; margin-top: 10px; border-radius: 999px; padding: 0 16px; color: #133524; background: #F5EAD6; font-size: 14px; font-weight: 650; text-decoration: none; }
+.profile-reports-link:hover { background: #EEDDBF; }
+.profile-reports-link:focus-visible { outline: 3px solid #EFA739; outline-offset: 2px; }

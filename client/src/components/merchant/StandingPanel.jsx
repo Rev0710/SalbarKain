@@ -1,9 +1,9 @@
+import { Link } from 'react-router-dom';
 import { REPORT_NOTE, REPORT_RULES, REPORT_STEPS, STORE_GUIDELINES } from '../../utils/partnerGuidelines.js';
 
 // Store › Account standing: confirmed reports so far, what happens next, the
 // partner guidelines, the store's own problem reports with the team's answers,
 // and messages from the team about its listings.
-const STATUS_WORDS = { open: 'We’re reviewing it', resolved: 'Answered', dismissed: 'Closed', confirmed: 'Confirmed' };
 const OUTCOMES = { warning: 'Warning', suspended: '7-day pause', closed: 'Account closed' };
 const day = value => (value ? new Date(value).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 const when = value => (value ? new Date(value).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
@@ -41,12 +41,10 @@ export default function StandingPanel({ data, loading, error, onRetry }) {
             {notice.messages.map((message, index) => <p key={index} className="pw-notice-message">{message.body}<small>{message.fromName} · {when(message.sentAt)}</small></p>)}
           </li>)}</ul></div>}
 
-          <div className="pw-standing-block"><h4>Your problem reports</h4>{reports.length ? <ul className="pw-myreports">{reports.map(report => <li key={report.id}>
-            <p className="pw-notice-top"><strong>{report.reasonLabel}</strong><span className={`pw-notice-tag is-${report.status}`}>{STATUS_WORDS[report.status] || report.status}</span><small>{when(report.createdAt)}</small></p>
-            <p className="pw-myreport-note">{report.note}</p>
-            {report.reply && <p className="pw-notice-message"><b>Answer:</b> {report.reply}<small>SalbarKain team · {when(report.reviewedAt)}</small></p>}
-            {report.messages.map((message, index) => <p key={index} className="pw-notice-message">{message.body}<small>{message.fromName} · {when(message.sentAt)}</small></p>)}
-          </li>)}</ul> : <p className="panel-subtitle">You haven’t reported any problems. If something in the app isn’t working, tell us with Report a problem at the top of this page.</p>}</div>
+          <div className="pw-standing-block pw-standing-reports"><h4>Your problem reports</h4>
+            <p className="panel-subtitle">{reports.length ? `${reports.filter(report => report.status === 'open').length} waiting for review · ${reports.filter(report => report.status !== 'open').length} resolved.` : 'You haven’t reported any problems yet.'} Follow each one, with the team’s answers, in My reports.</p>
+            <Link className="secondary-button compact" to="/workspace?tab=reports">Open My reports</Link>
+          </div>
 
           <details className="pw-guidelines">
             <summary>Partner guidelines and report limits</summary>

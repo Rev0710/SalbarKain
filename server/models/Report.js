@@ -45,10 +45,13 @@ const reportSchema = new Schema({
   // For confirmed listing reports: which confirmed report this was for the store, and what followed.
   strikeNumber: { type: Number, min: 0, default: 0 },
   outcome: { type: String, enum: ['', 'warning', 'suspended', 'closed'], default: '' },
+  // When the person who sent the report last opened their reports, so new answers show as new.
+  reporterSeenAt: { type: Date, default: null },
 }, { timestamps: true });
 
 reportSchema.index({ status: 1, createdAt: -1 });
 reportSchema.index({ merchantId: 1, kind: 1, createdAt: -1 });
+reportSchema.index({ reporterId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Report', reportSchema);
 module.exports.REPORT_REASONS = REPORT_REASONS;

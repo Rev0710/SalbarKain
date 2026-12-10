@@ -7,7 +7,7 @@ const REASONS = [
   ['bug', 'Something is broken'], ['scanner', 'QR scanner'], ['payments', 'Payments'], ['listings', 'Posting or editing food'],
   ['notifications', 'Alerts and messages'], ['account', 'Account or sign-in'], ['other', 'Something else'],
 ];
-const THANKS = 'We will review your report as soon as possible. Sorry for the inconvenience.';
+const THANKS = 'Thank you for reporting. We will review your report as soon as possible. Sorry for the inconvenience.';
 
 export default function ReportProblemDialog({ open, page = '', onClose, onSent }) {
   const [reason, setReason] = useState('bug'); const [note, setNote] = useState(''); const [shot, setShot] = useState(null);

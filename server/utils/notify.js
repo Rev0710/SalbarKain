@@ -18,6 +18,7 @@ function peso(value) {
 
 // Where a notification opens in the app (also used by the phone alert).
 function notificationLink(row) {
+  if (row.link && row.link.startsWith('/')) return row.link;
   if (row.claimId) return `/messages?order=${row.claimId}`;
   if (row.type === 'new_listing') return row.batchId ? `/?batch=${row.batchId}` : '/';
   // Messages from the admin team and changes to a store's standing open its Store section.
@@ -30,10 +31,10 @@ function alertPhone(userId, row) {
   return sendPush(userId, { title: row.title, body: row.body, url: notificationLink(row), tag: row.claimId ? `order-${row.claimId}` : row.type, badge: () => unreadTotal(userId) });
 }
 
-async function notify(userId, { type, title, body = '', claimId = null }) {
+async function notify(userId, { type, title, body = '', claimId = null, link = '' }) {
   if (!userId) return;
   try {
-    const row = await Notification.create({ userId, type, title: clip(title, 120), body: clip(body, 240), claimId });
+    const row = await Notification.create({ userId, type, title: clip(title, 120), body: clip(body, 240), claimId, ...(link ? { link } : {}) });
     void alertPhone(userId, row);
   } catch (error) {
     console.error('Notification failed:', error.message);

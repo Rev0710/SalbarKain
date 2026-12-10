@@ -1740,3 +1740,7 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .edit-listing .form-note { margin:-4px 0 0; }
 .edit-listing-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:4px; }
 @media (max-width:420px) { .edit-listing-actions > button { flex:1 1 100%; } }
+.report-modal-review-note { margin:14px 0 0; color:#475569; font-size:12px; line-height:1.45; }
+.report-thanks { text-align:left; }
+.report-thanks .report-thanks-extra { margin:8px 0 0; color:#475569; font-size:13px; line-height:1.5; }
+.report-thanks .confirm-modal-actions .primary-button { min-width:120px; }

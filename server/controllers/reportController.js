@@ -13,9 +13,16 @@ const { STRIKES, applyConfirmedReport, manilaDate } = require('../utils/partnerS
 
 const { REPORT_REASONS } = Report;
 // What the person who sent a report is told straight away.
-const RECEIVED_MESSAGE = 'We will review your report as soon as possible. Sorry for the inconvenience.';
+const RECEIVED_MESSAGE = 'Thank you for reporting. We will review your report as soon as possible. Sorry for the inconvenience.';
 const SYSTEM_REASON_LABELS = { bug: 'Something is broken', payments: 'Payments', scanner: 'QR scanner', listings: 'Posting or editing food', notifications: 'Alerts and messages', account: 'Account or sign-in', other: 'Something else' };
 const LISTING_REASON_LABELS = { spoilage: 'Unsafe or spoiled food', general: 'Misleading listing or store closed' };
+
+// Where each person finds their reports: stores in their workspace, buyers and NGOs on their own page.
+const REPORTS_LINK = { merchant: '/workspace?tab=reports', user: '/my-reports', ngo: '/my-reports' };
+// A short reference people can quote when they talk to the team, e.g. RPT-3F9A1C.
+const reportRef = (id) => `RPT-${String(id).slice(-6).toUpperCase()}`;
+const isUnseen = (report) => Boolean(report.reviewedAt && (!report.reporterSeenAt || new Date(report.reporterSeenAt) < new Date(report.reviewedAt)));
+const lastActivity = (report) => [report.reviewedAt, ...(report.messages || []).map((message) => message.sentAt), report.createdAt].filter(Boolean).map((value) => new Date(value)).sort((a, b) => b - a)[0] || null;
 
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
@@ -80,26 +87,50 @@ async function createSystemReport(req, res) {
     merchantId: req.user.id, storeName: store?.storeName || store?.name || '',
     reporterId: req.user.id, reporterRole: 'merchant', reporterName: store?.storeName || store?.name || '',
   });
-  res.status(201).json({ success: true, message: RECEIVED_MESSAGE, data: { report: { id: String(report._id), status: report.status } } });
+  await notify(req.user.id, { type: 'report_update', title: `We received your report ${reportRef(report._id)}`, body: `${SYSTEM_REASON_LABELS[reason]}: we will review it as soon as possible. You can follow it in My reports.`, link: REPORTS_LINK.merchant });
+  res.status(201).json({ success: true, message: RECEIVED_MESSAGE, data: { report: { id: String(report._id), ref: reportRef(report._id), status: report.status } } });
 }
 
-// GET /api/reports/mine — the store's standing, its app-problem reports with
-// answers, and messages from the admin team about reports on its listings.
+// GET /api/reports/mine — everything the signed-in person reported, with where
+// each report stands. Stores also get their standing and the team's messages
+// about reports on their listings (never who reported them).
 async function listMyReports(req, res) {
-  const [store, reports] = await Promise.all([
-    User.findById(req.user.id).select('verificationStatus confirmedReports suspendedUntil suspendedByReports').lean(),
-    Report.find({ merchantId: req.user.id }).sort({ createdAt: -1 }).limit(40).lean(),
-  ]);
-  const mine = reports.filter((report) => report.kind === 'system').map((report) => ({
-    id: String(report._id), reason: report.reason, reasonLabel: SYSTEM_REASON_LABELS[report.reason], note: report.note,
-    status: report.status, reply: report.reply, messages: report.messages || [], createdAt: report.createdAt, reviewedAt: report.reviewedAt,
+  const role = req.user.role;
+  if (role === 'merchant') {
+    const [store, reports] = await Promise.all([
+      User.findById(req.user.id).select('verificationStatus confirmedReports suspendedUntil suspendedByReports').lean(),
+      Report.find({ merchantId: req.user.id }).sort({ createdAt: -1 }).limit(60).lean(),
+    ]);
+    const mine = reports.filter((report) => report.kind === 'system').map((report) => ({
+      id: String(report._id), ref: reportRef(report._id), kind: 'system', reason: report.reason, reasonLabel: SYSTEM_REASON_LABELS[report.reason], note: report.note,
+      page: report.page || '', hasScreenshot: Boolean(report.photoUrl),
+      status: report.status, reply: report.reply, messages: report.messages || [], createdAt: report.createdAt, reviewedAt: report.reviewedAt,
+      updatedAt: lastActivity(report), unseen: isUnseen(report),
+    }));
+    const aboutMe = reports.filter((report) => report.kind === 'listing' && (report.status === 'confirmed' || report.messages?.length)).map((report) => ({
+      id: String(report._id), ref: reportRef(report._id), itemName: report.itemName, reasonLabel: LISTING_REASON_LABELS[report.reason], status: report.status,
+      strikeNumber: report.strikeNumber, outcome: report.outcome, messages: report.messages || [], reviewedAt: report.reviewedAt, createdAt: report.createdAt,
+    }));
+    const counts = { total: mine.length, open: mine.filter((report) => report.status === 'open').length, answered: mine.filter((report) => report.status !== 'open').length, unseen: mine.filter((report) => report.unseen).length };
+    return res.set('Cache-Control', 'no-store').json({ success: true, data: { standing: standingFor(store), reports: mine, aboutMyListings: aboutMe, counts } });
+  }
+  // Buyers and NGOs: the listings they reported. The team's private note and the
+  // store's strike count stay with the admin team.
+  const reports = await Report.find({ reporterId: req.user.id, kind: 'listing' }).sort({ createdAt: -1 }).limit(60).lean();
+  const mine = reports.map((report) => ({
+    id: String(report._id), ref: reportRef(report._id), kind: 'listing', reason: report.reason, reasonLabel: LISTING_REASON_LABELS[report.reason], note: report.note,
+    itemName: report.itemName, storeName: report.storeName, hasPhoto: Boolean(report.photoUrl),
+    status: report.status, createdAt: report.createdAt, reviewedAt: report.reviewedAt, updatedAt: lastActivity(report), unseen: isUnseen(report),
   }));
-  // About the store's listings: the store sees the outcome and the team's messages, never who reported.
-  const aboutMe = reports.filter((report) => report.kind === 'listing' && (report.status === 'confirmed' || report.messages?.length)).map((report) => ({
-    id: String(report._id), itemName: report.itemName, reasonLabel: LISTING_REASON_LABELS[report.reason], status: report.status,
-    strikeNumber: report.strikeNumber, outcome: report.outcome, messages: report.messages || [], reviewedAt: report.reviewedAt, createdAt: report.createdAt,
-  }));
-  res.set('Cache-Control', 'no-store').json({ success: true, data: { standing: standingFor(store), reports: mine, aboutMyListings: aboutMe } });
+  const counts = { total: mine.length, open: mine.filter((report) => report.status === 'open').length, answered: mine.filter((report) => report.status !== 'open').length, unseen: mine.filter((report) => report.unseen).length };
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { reports: mine, counts } });
+}
+
+// POST /api/reports/mine/seen — the person opened their reports, so answers are no longer new.
+async function markMyReportsSeen(req, res) {
+  const filter = req.user.role === 'merchant' ? { merchantId: req.user.id, kind: 'system' } : { reporterId: req.user.id };
+  const result = await Report.updateMany({ ...filter, reviewedAt: { $ne: null } }, { $set: { reporterSeenAt: new Date() } });
+  res.json({ success: true, data: { updated: result.modifiedCount || 0 } });
 }
 
 // Called after a buyer or NGO reports a listing (batchController.reportBatch).
@@ -108,7 +139,7 @@ async function recordListingReport({ batch, reason, note, photoUrl, verifiedClai
   try {
     const store = await User.findById(batch.merchantId).select('storeName name').lean();
     const reporter = user ? await User.findById(user.id).select('name organizationName role').lean() : null;
-    await Report.create({
+    const created = await Report.create({
       kind: 'listing', reason, note: text(note, 600), photoUrl: photoUrl || '',
       merchantId: batch.merchantId, storeName: store?.storeName || store?.name || '',
       batchId: batch._id, itemName: batch.itemName || '',
@@ -116,6 +147,9 @@ async function recordListingReport({ batch, reason, note, photoUrl, verifiedClai
       reporterName: reporter ? (reporter.organizationName || reporter.name || '') : '',
       verifiedClaimer: Boolean(verifiedClaimer),
     });
+    if (reporter) {
+      await notify(reporter._id, { type: 'report_update', title: `We received your report ${reportRef(created._id)}`, body: `About “${batch.itemName || 'a listing'}” from ${store?.storeName || store?.name || 'a store'}. We will review it as soon as possible. Sorry for the inconvenience.`, link: REPORTS_LINK[reporter.role] || '/my-reports' });
+    }
   } catch (error) {
     console.error('Report record failed:', error.message);
   }
@@ -200,12 +234,13 @@ async function decideReport(req, res) {
 
   // Close the loop with the people involved.
   if (decision === 'resolve') {
-    await notify(report.merchantId, { type: 'admin_message', title: 'The SalbarKain team answered your report', body: reply });
+    await notify(report.merchantId, { type: 'report_update', title: `Your report ${reportRef(report._id)} is resolved`, body: reply, link: REPORTS_LINK.merchant });
   } else if (report.reporterId) {
     const what = report.itemName ? `“${report.itemName}” from ${report.storeName || 'the store'}` : `${report.storeName || 'a store'}`;
+    const link = REPORTS_LINK[report.reporterRole] || '/my-reports';
     await notify(report.reporterId, decision === 'confirm'
-      ? { type: 'report_update', title: 'Thank you, we acted on your report', body: `We confirmed your report about ${what} and took action with the store.` }
-      : { type: 'report_update', title: 'We reviewed your report', body: `We looked into your report about ${what} and didn’t find enough to act on this time. Thank you for helping keep food safe.` });
+      ? { type: 'report_update', title: `Thank you, we acted on your report ${reportRef(report._id)}`, body: `We confirmed your report about ${what} and took action with the store.`, link }
+      : { type: 'report_update', title: `We reviewed your report ${reportRef(report._id)}`, body: `We looked into your report about ${what} and didn’t find enough to act on this time. Thank you for helping keep food safe.`, link });
   }
 
   const store = await User.findById(report.merchantId).select('storeName name municipality verificationStatus confirmedReports suspendedUntil suspendedByReports').lean();
@@ -223,7 +258,7 @@ async function messageMerchant(req, res) {
   const message = { fromName: 'SalbarKain team', body, sentAt: new Date() };
   const updated = await Report.findByIdAndUpdate(report._id, { $push: { messages: message } }, { new: true }).lean();
   const about = report.kind === 'system' ? 'your report' : report.itemName ? `“${report.itemName}”` : 'one of your listings';
-  await notify(report.merchantId, { type: 'admin_message', title: `Message from the SalbarKain team about ${about}`, body });
+  await notify(report.merchantId, { type: 'admin_message', title: `Message from the SalbarKain team about ${about}`, body, link: report.kind === 'system' ? REPORTS_LINK.merchant : '/workspace?tab=store' });
   await recordAdminAction(req, {
     action: 'merchant_messaged', targetType: 'user', target: report.merchantId, targetLabel: store.storeName || store.name,
     reason: body.slice(0, 300), details: { reportId: String(report._id) },
@@ -267,4 +302,4 @@ async function merchantReviews(req, res) {
   })) } });
 }
 
-module.exports = { RECEIVED_MESSAGE, createSystemReport, listMyReports, recordListingReport, listReports, decideReport, messageMerchant, merchantRatings, merchantReviews, standingFor };
+module.exports = { RECEIVED_MESSAGE, reportRef, createSystemReport, listMyReports, markMyReportsSeen, recordListingReport, listReports, decideReport, messageMerchant, merchantRatings, merchantReviews, standingFor };

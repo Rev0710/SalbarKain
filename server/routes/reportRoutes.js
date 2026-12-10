@@ -3,7 +3,7 @@ const { rateLimit } = require('express-rate-limit');
 const asyncHandler = require('../middleware/asyncHandler');
 const { imageUpload } = require('../middleware/upload');
 const { authenticate, authorizeRoles } = require('../middleware/auth');
-const { createSystemReport, listMyReports } = require('../controllers/reportController');
+const { createSystemReport, listMyReports, markMyReportsSeen } = require('../controllers/reportController');
 
 const router = express.Router();
 
@@ -15,6 +15,9 @@ const systemReportLimiter = rateLimit({
 });
 
 router.post('/system', authenticate, authorizeRoles('merchant'), systemReportLimiter, imageUpload.single('screenshot'), asyncHandler(createSystemReport));
-router.get('/mine', authenticate, authorizeRoles('merchant'), asyncHandler(listMyReports));
+// Everyone who can send a report can follow it: stores, buyers and NGOs.
+const mineLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, keyGenerator: (req) => `my-reports:${req.user.id}`, standardHeaders: 'draft-8', legacyHeaders: false });
+router.get('/mine', authenticate, authorizeRoles('merchant', 'user', 'ngo'), mineLimiter, asyncHandler(listMyReports));
+router.post('/mine/seen', authenticate, authorizeRoles('merchant', 'user', 'ngo'), mineLimiter, asyncHandler(markMyReportsSeen));
 
 module.exports = router;

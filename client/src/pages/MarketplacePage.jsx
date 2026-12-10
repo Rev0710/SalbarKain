@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import BatchCard from '../components/BatchCard.jsx';
-import ReportModal from '../components/ReportModal.jsx';
+import ReportModal, { ReportThanks } from '../components/ReportModal.jsx';
 import IloiloPartnerPanel from '../components/IloiloPartnerPanel.jsx';
 import './ResidentMarket.css';
 
@@ -85,6 +85,14 @@ function PinIcon() {
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="12" cy="10" r="2.3" stroke="currentColor" strokeWidth="1.8" /></svg>;
 }
 
+const REPORTED_KEY = 'salbarkain:reportedListings';
+function readReportedListings() {
+  try { const list = JSON.parse(localStorage.getItem(REPORTED_KEY) || '[]'); return Array.isArray(list) ? list.map(String) : []; } catch { return []; }
+}
+function rememberReportedListing(id) {
+  try { const list = readReportedListings().filter(item => item !== String(id)); list.push(String(id)); localStorage.setItem(REPORTED_KEY, JSON.stringify(list.slice(-200))); } catch { /* private mode: the server still refuses a repeat */ }
+}
+
 export default function MarketplacePage({ session, activeClaim = null, onShowPickupPass, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
   // NGO-only food (donations, priority windows) is listed for verified NGOs only.
   const viewerIsVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true);
@@ -95,6 +103,8 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
   const [userCoords, setUserCoords] = useState(null);
   const [locationStatus, setLocationStatus] = useState('idle');
   const [reportBatch, setReportBatch] = useState(null);
+  const [reportError, setReportError] = useState('');
+  const [reportThanks, setReportThanks] = useState(null);
   const [reportBusy, setReportBusy] = useState(false);
   const [query, setQuery] = useState('');
   const hasLoadedBatches = useRef(false);
@@ -222,24 +232,39 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
       .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
   }, [townBatches, filter, now, userCoords, query]);
   function claim(batch) { const isVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true); const flashActive = isFlashDropActive(batch); const priorityActive = batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > serverNow(); if ((batch.isDonationOnly || priorityActive) && !isVerifiedNgo) { onNotice(batch.isDonationOnly ? 'NGO Donation Only. This batch is reserved for verified NGO and shelter accounts.' : `Reserved for Verified NGOs until ${new Date(batch.ngoPriorityUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`); if (batch.isDonationOnly && !session) onPartnerSignIn(); return; } onClaim({ ...batch, verifiedNgo: isVerifiedNgo, flashActive, quotePrice: getEffectiveUnitPrice(batch, serverNow(), { verifiedNgo: isVerifiedNgo }) }); }
+  // Listings this device already reported: tapping the flag again just says so.
+  const openReport = useCallback(batch => {
+    if (!batch) return;
+    if (readReportedListings().includes(String(batch._id))) { setReportThanks({ itemName: batch.itemName || '', alreadyReported: true }); return; }
+    setReportError(''); setReportBatch(batch);
+  }, []);
   async function submitReport({ type, note, photoProof }) {
     if (!reportBatch || reportBusy) return;
-    setReportBusy(true);
+    const batch = reportBatch;
+    setReportBusy(true); setReportError('');
     try {
-      const batch = reportBatch;
       const guest = getGuestProfile();
       const body = new FormData();
       body.append('deviceToken', getDeviceToken()); body.append('phone', guest.phone || '');
       body.append('reason', type); body.append('note', note || '');
       if (photoProof) body.append('photoProof', photoProof, photoProof.name || 'report-proof.jpg');
       const { data } = await api.patch(`/batches/${batch._id}/report`, body, { headers: { 'Content-Type': 'multipart/form-data' } });
-      // Every report goes to the admin team; the reporter hears that straight away.
-      const received = data.message || 'We will review your report as soon as possible. Sorry for the inconvenience.';
-      onNotice(data.data.hidden ? `${received} The listing is hidden while we check it.` : received);
-      if (data.data.hidden) setBatches(current => current.filter(item => item._id !== batch._id));
+      // Every report goes to the admin team: close the form and thank the reporter straight away.
+      rememberReportedListing(batch._id);
+      if (data.data?.hidden) setBatches(current => current.filter(item => item._id !== batch._id));
       setReportBatch(null);
-    } catch (err) { onNotice(err.response?.data?.message || 'This listing could not be reported right now.'); }
-    finally { setReportBusy(false); }
+      setReportThanks({ itemName: batch.itemName || '', listingHidden: Boolean(data.data?.hidden) });
+    } catch (err) {
+      const code = err.response?.data?.code;
+      if (code === 'ALREADY_REPORTED' || code === 'ALREADY_REPORTED_OR_HIDDEN') {
+        // Their earlier report is already with the team, so this is not an error for them.
+        rememberReportedListing(batch._id);
+        setReportBatch(null);
+        setReportThanks({ itemName: batch.itemName || '', alreadyReported: true });
+      } else {
+        setReportError(err.response?.data?.message || 'This report could not be sent. Check your connection and try again.');
+      }
+    } finally { setReportBusy(false); }
   }
   // Tapping a pin highlights its card but keeps the map in view, so the pin's popup (with Get directions) stays on screen.
   // "Show on map" on a store opens the map page, flown to that store.
@@ -315,7 +340,8 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
         ? <section className="evening-empty-state rs-empty" aria-labelledby="evening-empty-title"><p className="eyebrow">{query.trim() ? 'Search' : filter !== 'All' ? CATEGORY_LABELS[filter] || filter : municipality}</p><h2 id="evening-empty-title">{query.trim() ? 'No food matches your search' : 'Nothing matches this filter right now'}</h2><p>{viewableBatches.length ? `There ${viewableBatches.length === 1 ? 'is 1 batch' : `are ${viewableBatches.length} batches`} available with no filter.` : 'No store has food posted at the moment.'}</p><div className="evening-empty-actions"><button type="button" className="primary-button" onClick={resetFilters}>Show all food</button></div></section>
         : <section className="evening-empty-state rs-empty" aria-labelledby="evening-empty-title"><p className="eyebrow">Typical drop window · 7–9 PM</p><h2 id="evening-empty-title">{dropNote.title}</h2><p>{dropNote.body}</p><div className="evening-empty-actions">{session?.role === 'user'
           ? <button type="button" className="secondary-button rs-phone-only" onClick={showStores}>See stores near you</button>
-          : <><button type="button" className="secondary-button rs-phone-only" onClick={showStores}>See stores near you</button><button type="button" className="text-button" onClick={postSurplus}>Merchant? Post a batch</button></>}</div></section>)}{visible.map(batch => <div key={batch._id} data-batch={batch._id} className={selected === batch._id ? 'ring-2 ring-forest rounded-lg' : ''}><BatchCard batch={batch} isNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} distanceLabel={formatDistance(batch.distanceKm)} onClaim={claim} onSignIn={onPartnerSignIn} onReport={setReportBatch} /></div>)}</section><div className={mobileTab === 'list' ? 'mobile-market-hidden' : ''}><IloiloPartnerPanel partners={partners} fallbackBatches={viewableBatches} loading={partnersLoading} error={partnerError} selectedMunicipality={municipality} onMunicipalityChange={setMunicipality} onNavigate={navigateToPartner} userCoords={userCoords} distanceKmFromGeoJson={distanceKmFromGeoJson} formatDistance={formatDistance} /></div></div>
-    <ReportModal isOpen={Boolean(reportBatch)} batch={reportBatch} isLoading={reportBusy} onSubmit={submitReport} onCancel={() => { if (!reportBusy) setReportBatch(null); }} />
+          : <><button type="button" className="secondary-button rs-phone-only" onClick={showStores}>See stores near you</button><button type="button" className="text-button" onClick={postSurplus}>Merchant? Post a batch</button></>}</div></section>)}{visible.map(batch => <div key={batch._id} data-batch={batch._id} className={selected === batch._id ? 'ring-2 ring-forest rounded-lg' : ''}><BatchCard batch={batch} isNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} distanceLabel={formatDistance(batch.distanceKm)} onClaim={claim} onSignIn={onPartnerSignIn} onReport={openReport} /></div>)}</section><div className={mobileTab === 'list' ? 'mobile-market-hidden' : ''}><IloiloPartnerPanel partners={partners} fallbackBatches={viewableBatches} loading={partnersLoading} error={partnerError} selectedMunicipality={municipality} onMunicipalityChange={setMunicipality} onNavigate={navigateToPartner} userCoords={userCoords} distanceKmFromGeoJson={distanceKmFromGeoJson} formatDistance={formatDistance} /></div></div>
+    <ReportModal isOpen={Boolean(reportBatch)} batch={reportBatch} isLoading={reportBusy} error={reportError} onSubmit={submitReport} onCancel={() => { if (!reportBusy) { setReportBatch(null); setReportError(''); } }} />
+    <ReportThanks open={Boolean(reportThanks)} itemName={reportThanks?.itemName} alreadyReported={reportThanks?.alreadyReported} listingHidden={reportThanks?.listingHidden} onClose={() => setReportThanks(null)} />
   </main>;
 }

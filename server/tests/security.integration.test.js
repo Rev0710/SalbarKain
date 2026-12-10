@@ -974,7 +974,7 @@ if (!testUri) {
         // A buyer's report reaches the admin queue and the buyer is told it will be reviewed.
         const sent = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', ip: '203.0.113.151', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: `reports-device-${Date.now()}`, reason: 'general', note: 'Store was closed at 7pm' }) });
         assert.equal(sent.status, 200);
-        assert.equal(sent.body.message, 'We will review your report as soon as possible. Sorry for the inconvenience.');
+        assert.equal(sent.body.message, 'Thank you for reporting. We will review your report as soon as possible. Sorry for the inconvenience.');
         const queue = await requestJson('/api/admin/reports?status=open', { ip: '203.0.113.152', headers: adminAuth });
         const listed = queue.body.data.reports.find((report) => report.batchId === String(batch._id));
         assert.ok(listed, 'the report is in the admin queue');
@@ -988,6 +988,34 @@ if (!testUri) {
         const mine = await requestJson('/api/reports/mine', { ip: '203.0.113.153', headers: merchantAuth });
         assert.equal(mine.body.data.reports[0].reply, 'Allow camera access in your browser settings, then reload.');
         assert.equal(mine.body.data.standing.confirmedReports, 0);
+        assert.equal(mine.body.data.reports[0].status, 'resolved');
+        assert.equal(mine.body.data.counts.unseen, 1, 'the answer shows as new');
+        assert.ok(await Notification.findOne({ userId: merchant.user._id, type: 'report_update', link: '/workspace?tab=reports' }), 'the store got a bell notice that opens My reports');
+        const seen = await requestJson('/api/reports/mine/seen', { method: 'POST', ip: '203.0.113.153', headers: merchantAuth });
+        assert.equal(seen.status, 200);
+        const again = await requestJson('/api/reports/mine', { ip: '203.0.113.153', headers: merchantAuth });
+        assert.equal(again.body.data.counts.unseen, 0, 'after opening My reports the answer is no longer new');
+
+        // A signed-in buyer follows the listing they reported.
+        const buyer = await User.create({ role: 'user', name: 'Report Follower', email: `report-follower-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(buyer._id);
+        const buyerAuth = { authorization: `Bearer ${signAccessToken(buyer)}`, 'content-type': 'application/json' };
+        const buyerSent = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', ip: '203.0.113.154', headers: buyerAuth, body: JSON.stringify({ deviceToken: `reports-buyer-${Date.now()}`, reason: 'spoilage', note: 'Smelled sour' }) });
+        assert.equal(buyerSent.status, 200);
+        const buyerMine = await requestJson('/api/reports/mine', { ip: '203.0.113.154', headers: buyerAuth });
+        assert.equal(buyerMine.status, 200);
+        assert.equal(buyerMine.body.data.reports.length, 1);
+        assert.equal(buyerMine.body.data.reports[0].status, 'open');
+        assert.equal(buyerMine.body.data.reports[0].itemName, batch.itemName);
+        assert.ok(await Notification.findOne({ userId: buyer._id, type: 'report_update', link: '/my-reports' }), 'the buyer got a receipt that opens My reports');
+        const buyerReportId = buyerMine.body.data.reports[0].id;
+        const buyerDismissed = await requestJson(`/api/admin/reports/${buyerReportId}/decision`, { method: 'POST', ip: '203.0.113.152', headers: adminAuth, body: JSON.stringify({ decision: 'dismiss', note: 'Private note for the team' }) });
+        assert.equal(buyerDismissed.status, 200);
+        const buyerAfter = await requestJson('/api/reports/mine', { ip: '203.0.113.154', headers: buyerAuth });
+        assert.equal(buyerAfter.body.data.reports[0].status, 'dismissed');
+        assert.equal(JSON.stringify(buyerAfter.body).includes('Private note for the team'), false, 'the team’s note stays private');
+        const adminMine = await requestJson('/api/reports/mine', { ip: '203.0.113.152', headers: adminAuth });
+        assert.equal(adminMine.status, 403);
 
         // "Not valid" never counts.
         const dismissed = await requestJson(`/api/admin/reports/${listed.id}/decision`, { method: 'POST', ip: '203.0.113.152', headers: adminAuth, body: JSON.stringify({ decision: 'dismiss' }) });

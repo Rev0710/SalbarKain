@@ -8,6 +8,7 @@ import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
 import ReportProblemDialog from '../components/merchant/ReportProblemDialog.jsx';
 import StandingPanel from '../components/merchant/StandingPanel.jsx';
+import MyReportsLog from '../components/reports/MyReportsLog.jsx';
 import EditListingDialog from '../components/merchant/EditListingDialog.jsx';
 import StoreAnalyticsPanel from '../components/merchant/StoreAnalyticsPanel.jsx';
 import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
@@ -17,7 +18,7 @@ import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
 import { Link, useSearchParams } from 'react-router-dom';
-import { chatLink } from '../utils/inbox.js';
+import { announceInboxChange, chatLink } from '../utils/inbox.js';
 import usePullToRefresh from '../utils/usePullToRefresh.js';
 import PullIndicator from '../components/PullIndicator.jsx';
 import { MERCHANT_TABS, PartnerTabBar, WorkspaceTabs, workspaceTab } from '../components/WorkspaceNav.jsx';
@@ -229,7 +230,8 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   // the back button and links from the marketplace all land in the right place.
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab') || '';
-  const tab = workspaceTab(MERCHANT_TABS, requestedTab);
+  // My reports is its own section, opened from the header, the bell or the menu (not a bottom-bar tab).
+  const tab = requestedTab === 'reports' ? 'reports' : workspaceTab(MERCHANT_TABS, requestedTab);
   const [insightsView, setInsightsView] = useState(() => (['reviews', 'history'].includes(requestedTab) ? requestedTab : 'weekly'));
   useEffect(() => { if (['reviews', 'history'].includes(requestedTab)) setInsightsView(requestedTab); }, [requestedTab]);
   // Receipt opened from the pickup list.
@@ -249,6 +251,25 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     .finally(() => setStandingLoading(false)), []);
   useEffect(() => { void reloadStanding(); }, [reloadStanding]);
   const [problemOpen, setProblemOpen] = useState(false);
+  // Opening My reports marks the team's answers as seen on the server. The ones
+  // that were new stay marked "New answer" until the store leaves the section.
+  const [visitNewIds, setVisitNewIds] = useState(null);
+  useEffect(() => {
+    if (tab !== 'reports') { setVisitNewIds(null); return; }
+    void reloadStanding();
+  }, [tab, reloadStanding]);
+  useEffect(() => {
+    if (tab !== 'reports' || visitNewIds || !standing) return;
+    const ids = (standing.reports || []).filter(report => report.unseen).map(report => report.id);
+    setVisitNewIds(ids);
+    if (ids.length) api.post('/reports/mine/seen').then(() => { announceInboxChange(); void reloadStanding(); }).catch(() => {});
+  }, [tab, standing, visitNewIds, reloadStanding]);
+  const newAnswers = tab === 'reports' ? 0 : Number(standing?.counts?.unseen) || 0;
+  const reportsView = useMemo(() => {
+    if (!standing || !visitNewIds) return standing;
+    const fresh = new Set(visitNewIds);
+    return { ...standing, reports: (standing.reports || []).map(report => ({ ...report, unseen: fresh.has(report.id) })), counts: { ...(standing.counts || {}), unseen: fresh.size } };
+  }, [standing, visitNewIds]);
   const accountStatus = standing?.standing?.status || session.verificationStatus || (session.verified ? 'verified' : 'pending');
   const isVerified = accountStatus === 'verified' || (!standing && session.verified === true);
   const [ngos, setNgos] = useState([]);
@@ -454,12 +475,15 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
           <p className="pw-head-meta"><span className={`pw-status ${isVerified ? 'is-ok' : accountStatus === 'suspended' ? 'is-paused' : 'is-waiting'}`}>{isVerified ? 'Verified store' : accountStatus === 'suspended' ? (pausedUntil ? `Paused until ${pausedUntil}` : 'Suspended') : accountStatus === 'rejected' ? 'Needs attention' : 'Verification pending'}</span>{storePlace && <span>{storePlace}</span>}</p>
         </div>
       </div>
-      <div className="pw-head-actions"><button type="button" className="secondary-button pw-head-action" onClick={() => setProblemOpen(true)}>Report a problem</button><button type="button" className="secondary-button pw-head-action" onClick={onBrowse}>View marketplace</button></div>
+      <div className="pw-head-actions"><Link to="/workspace?tab=reports" className={`secondary-button pw-head-action ${tab === 'reports' ? 'is-current' : ''}`} aria-current={tab === 'reports' ? 'page' : undefined} aria-label={newAnswers ? `My reports, ${newAnswers} new ${newAnswers === 1 ? 'answer' : 'answers'}` : 'My reports'}>My reports{newAnswers > 0 && <span className="pw-head-badge" aria-hidden="true">{newAnswers}</span>}</Link><button type="button" className="secondary-button pw-head-action" onClick={() => setProblemOpen(true)}>Report a problem</button><button type="button" className="secondary-button pw-head-action" onClick={onBrowse}>View marketplace</button></div>
     </header>
 
     <WorkspaceTabs label="Merchant workspace" tabs={MERCHANT_TABS} current={tab} badges={badges} />
 
-    {tab === 'payments' ? <section className="pw-section" aria-labelledby="pw-section-title">
+    {tab === 'reports' ? <section className="pw-section" aria-labelledby="pw-section-title">
+      <SectionHead title="My reports" intro="Problems you reported to the SalbarKain team, where each one stands, and the team’s answers. To send a new one, use Report a problem at the top." />
+      <MyReportsLog kind="system" data={reportsView} loading={standingLoading} error={standingError} onRetry={() => { setStandingLoading(true); void reloadStanding(); }} onReportProblem={() => setProblemOpen(true)} />
+    </section> : tab === 'payments' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Payments" hidden />
       <MerchantPaymentsPanel onChanged={() => void reloadQueue()} refreshKey={refreshKey} />
     </section> : tab === 'insights' ? <section className="pw-section" aria-labelledby="pw-section-title">

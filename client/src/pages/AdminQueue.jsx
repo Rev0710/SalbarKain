@@ -19,11 +19,11 @@ import './AdminTheme.css';
 // The admin dashboard opens on "Needs review": partners who applied and open
 // reports. Each section has an English heading with a Hiligaynon line under it.
 const TABS = [
-  { key: 'needs', label: 'Needs review', hil: 'Ang mga nagahulat sa imo desisyon' },
+  { key: 'needs', label: 'Needs review', hil: 'Mga butang nga nagahulat sang imo desisyon' },
   { key: 'merchants', label: 'Merchant applications', hil: 'Mga tindahan nga nag-aplay' },
   { key: 'ngos', label: 'NGO applications', hil: 'Mga organisasyon nga nag-aplay' },
   { key: 'reports', label: 'Reports', hil: 'Mga report halin sa mga manugbakal kag tindahan' },
-  { key: 'ratings', label: 'Merchant ratings', hil: 'Grado kag komento sang mga manugbakal sa kada tindahan' },
+  { key: 'ratings', label: 'Merchant ratings', hil: 'Grado kag komento sang mga manugbakal para sa kada tindahan' },
   { key: 'accounts', label: 'Accounts', hil: 'Mga account sang partner: aktibo, suspendido, ukon ginsikway' },
   { key: 'team', label: 'Admin team', hil: 'Isa ka account sa kada admin' },
   { key: 'activity', label: 'Activity log', hil: 'Rekord sang tanan nga ginhimo sang mga admin' },
@@ -270,7 +270,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
     <header className="ad-hero">
       <div className="ad-hero-copy">
         <h1 className="ad-display">SalbarKain</h1>
-        <p className="ad-hero-hil" lang="hil">Diri makita mo ang mga nag-aplay kag ang mga report nga nagahulat sa imo desisyon.</p>
+        <p className="ad-hero-hil" lang="hil">Maayong pag-abot, {(session?.name || 'Admin').split(' ')[0]}! Ari diri ang mga bag-o nga aplikasyon kag mga report nga dapat mo tan-awon.</p>
         <div className="ad-hero-meta"><span className="ad-jurisdiction">{jurisdiction}</span><span>Signed in as {asText(session.name, 'Admin')}</span></div>
       </div>
       <div className="ad-hero-art" aria-hidden="true"><Plate kind="shield" swoosh="amber" at="bl" eager sizes="(max-width: 760px) 120px, 300px" /><Plate kind="pandesal" swoosh="coral" at="tr" eager sizes="140px" /></div>

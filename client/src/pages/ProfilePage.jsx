@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
@@ -197,6 +198,7 @@ export default function ProfilePage({ session, onSessionUpdate }) {
         <p className="profile-meta"><span className="profile-role">Buyer</span>{user?.email}{place ? <> · {place}</> : null}</p>
         <Status state={photoState} />
         {loadError && <p className="profile-status is-error" role="alert">{loadError}</p>}
+        <Link className="profile-reports-link" to="/my-reports">My reports</Link>
       </div>
     </section>
 
