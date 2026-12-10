@@ -13,7 +13,6 @@ import LandingPage from './pages/LandingPage.jsx';
 import Logo from './components/Logo.jsx';
 import './components/SiteHeader.css';
 import { serverNow } from './utils/serverClock.js';
-import { MARKET_REFRESHED_EVENT } from './utils/events.js';
 import { setIconBadge, turnOffPhoneAlerts } from './utils/pushAlerts.js';
 import { safeImageUrl } from './utils/safeImageUrl.js';
 import NotificationBell, { MessagesLink } from './components/NotificationBell.jsx';
@@ -61,31 +60,6 @@ function readNgoPasses() {
     localStorage.setItem('salbarkain_ngo_active_claims', JSON.stringify(active));
     return active;
   } catch { return []; }
-}
-
-function MealsSavedCounter({ className = '' }) {
-  const [impact, setImpact] = useState({ mealsSaved: 0, foodDivertedKg: 0, co2PreventedKg: 0 });
-  useEffect(() => {
-    let alive = true;
-    const refresh = async () => {
-      try {
-        const res = await api.get('/stats/impact');
-        const payload = res.data?.data || res.data || {};
-        const toMetric = value => { const number = Number(value); return Number.isFinite(number) ? number : 0; };
-        const meals = toMetric(payload.mealsSaved ?? payload.totalMeals ?? 0);
-        const kg = toMetric(payload.foodDivertedKg ?? payload.foodKg ?? (meals * 0.5).toFixed(1));
-        const co2 = toMetric(payload.co2PreventedKg ?? payload.co2eKg ?? (meals * 1.25).toFixed(1));
-        if (alive) setImpact({ mealsSaved: meals, foodDivertedKg: kg, co2PreventedKg: co2 });
-      } catch {
-        if (alive) setImpact({ mealsSaved: 0, foodDivertedKg: 0, co2PreventedKg: 0 });
-      }
-    };
-    refresh(); const timer = window.setInterval(refresh, 60_000);
-    window.addEventListener(MARKET_REFRESHED_EVENT, refresh);
-    return () => { alive = false; window.clearInterval(timer); window.removeEventListener(MARKET_REFRESHED_EVENT, refresh); };
-  }, []);
-  const format = value => new Intl.NumberFormat('en-PH', { maximumFractionDigits: 1 }).format(value);
-  return <div className={`impact-counter ${className}`} role="status" title={`Total food rescued across Iloilo (${format(impact.co2PreventedKg)} kg CO₂e prevented)`} aria-label={`Total food rescued across Iloilo: ${format(impact.mealsSaved)} rescued, ${format(impact.foodDivertedKg)} kilograms`}><span className="impact-pill-dot" aria-hidden="true" /><span className="impact-pill-text"><span className="impact-pill-meals">{format(impact.mealsSaved)} Rescued · </span>{format(impact.foodDivertedKg)} kg<span className="impact-pill-saved"> saved</span></span></div>;
 }
 
 function QrCodeIcon() {
@@ -334,14 +308,14 @@ function AppShell() {
       <div className="nav-inner">
         <Link className="brand" to="/" aria-label="SalbarKain home"><Logo title="SalbarKain" /></Link>
         <nav className="header-nav" aria-label="Main navigation">
-          <Link className={view === 'market' ? 'nav-link is-current' : 'nav-link'} to="/">{session ? 'Explore' : 'Home'}</Link>
+          <Link className={view === 'market' && location.pathname !== '/stores' ? 'nav-link is-current' : 'nav-link'} to="/">{session ? 'Explore' : 'Home'}</Link>
+          <Link className={location.pathname === '/stores' ? 'nav-link is-current' : 'nav-link'} to="/stores">Stores</Link>
           {session && <Link className={view === 'map' ? 'nav-link is-current' : 'nav-link'} to="/map">Map</Link>}
           <Link className={view === 'how' ? 'nav-link is-current' : 'nav-link'} to="/how-it-works">How it works</Link>
           <Link className={view === 'about' ? 'nav-link is-current' : 'nav-link'} to="/about">About</Link>
         </nav>
         <div className="header-actions">
-          <MealsSavedCounter />
-          {activeNavPass && <button type="button" className="active-pass-nav" onClick={openSavedPass} aria-label={navPassUnpaid ? 'Finish payment for your reservation' : `Reopen active pickup pass ${activeNavPass.qrToken}`} title={navPassUnpaid ? 'Pay and upload your receipt to get your pickup code' : 'Reopen your active pickup QR pass'}><QrCodeIcon /><span>{activeNavPassLabel}</span></button>}
+          {activeNavPass && session?.role !== 'user' && <button type="button" className="active-pass-nav" onClick={openSavedPass} aria-label={navPassUnpaid ? 'Finish payment for your reservation' : `Reopen active pickup pass ${activeNavPass.qrToken}`} title={navPassUnpaid ? 'Pay and upload your receipt to get your pickup code' : 'Reopen your active pickup QR pass'}><QrCodeIcon /><span>{activeNavPassLabel}</span></button>}
           {messagingOn && <><MessagesLink unread={inbox.unreadMessages} current={view === 'messages'} /><NotificationBell role={session?.role} unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} /></>}
           {session && <button className="text-button" onClick={() => setImpactOpen(true)}>My impact</button>}
           {session?.role === 'user' ? <>
@@ -349,7 +323,6 @@ function AppShell() {
               {safeImageUrl(session.avatarUrl) ? <img className="header-profile-avatar" src={safeImageUrl(session.avatarUrl)} alt="" /> : <span className="header-profile-avatar" aria-hidden="true">{(session.name || 'R').trim().charAt(0).toUpperCase()}</span>}
               <span className="header-profile-name">{(session.name || 'My profile').split(' ')[0]}</span>
             </Link>
-            <button className="text-button" onClick={requestLogout}>Sign out</button>
           </> : session ? <>
             <Link className="header-role-link" to={session.role === 'admin' ? '/admin' : '/workspace'}>
               <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'Admin' : session.role === 'merchant' ? 'Merchant' : session.role === 'user' ? 'Buyer' : 'Verified NGO'}</span>
@@ -359,8 +332,7 @@ function AppShell() {
           </> : <><button className="text-button" onClick={() => openAuth('login')}>Sign in</button><button className="primary-button compact" onClick={() => openAuth('register', 'user')}>Create account</button></>}
         </div>
         <div className="mobile-count">
-          <MealsSavedCounter className={showActivePass ? 'mobile-impact-hidden-when-pass' : ''} />
-          {activeNavPass && <button type="button" className="active-pass-nav active-pass-nav-mobile" onClick={openSavedPass} aria-label={`${activeNavPassLabel}. Reopen pickup pass`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span className="active-pass-label-long">{activeNavPassLabel}</span><span className="active-pass-label-short">{navPassUnpaid ? 'Finish payment' : `Active QR · ${activeNavPass.qrToken}`}</span></button>}
+          {activeNavPass && session?.role !== 'user' && <button type="button" className="active-pass-nav active-pass-nav-mobile" onClick={openSavedPass} aria-label={`${activeNavPassLabel}. Reopen pickup pass`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span className="active-pass-label-long">{activeNavPassLabel}</span><span className="active-pass-label-short">{navPassUnpaid ? 'Finish payment' : `Active QR · ${activeNavPass.qrToken}`}</span></button>}
           {messagingOn && <NotificationBell compact role={session?.role} unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} />}
           <button type="button" className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} onClick={() => setMobileMenuOpen(open => !open)}>
             <span className="mobile-menu-label" aria-hidden="true">{mobileMenuOpen ? 'Close' : 'Menu'}</span>
@@ -368,6 +340,7 @@ function AppShell() {
           </button>
           {mobileMenuOpen && <nav className="mobile-menu" id="mobile-navigation" aria-label="Mobile navigation">
             <Link to="/" onClick={() => setMobileMenuOpen(false)}>{session ? 'Explore' : 'Home'}</Link>
+            <Link to="/stores" onClick={() => setMobileMenuOpen(false)}>Stores</Link>
             <Link to="/how-it-works" onClick={() => setMobileMenuOpen(false)}>How it works</Link>
             <Link to="/about" onClick={() => setMobileMenuOpen(false)}>About</Link>
             {session ? <>
@@ -375,7 +348,7 @@ function AppShell() {
               {messagingOn && <Link to="/messages" onClick={() => setMobileMenuOpen(false)}>Messages{inbox.unreadMessages > 0 ? ` (${inbox.unreadMessages} unread)` : ''}</Link>}
               {session.role !== 'admin' && <Link to={session.role === 'merchant' ? '/workspace?tab=reports' : '/my-reports'} onClick={() => setMobileMenuOpen(false)}>My reports</Link>}
               <button type="button" onClick={() => { setMobileMenuOpen(false); setImpactOpen(true); }}>My impact</button>
-              <button type="button" onClick={requestLogout}>Sign out</button>
+              {session.role !== 'user' && <button type="button" onClick={requestLogout}>Sign out</button>}
             </> : <>
               <button type="button" onClick={() => openAuth('login')}>Sign in</button>
               <button className="primary-button" type="button" onClick={() => openAuth('register', 'user')}>Create account</button>
@@ -385,14 +358,14 @@ function AppShell() {
       </div>
     </header>
     <div className="app-main flex-1 pb-20">
-      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin dashboard…</p></main>}><AdminQueue session={session} onNotice={setNotice} onSessionUpdate={handleSessionProfileUpdate} onSessionEnded={endAdminSession} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">{session ? 'You are signed in with a buyer or partner account. Sign out, then choose “Sign in as admin”.' : 'Opening the admin sign-in…'}</p>{session && <button className="primary-button" onClick={requestLogout}>Sign out</button>}</section></main> : view === 'dashboard' && session && !['user', 'admin'].includes(session.role) ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'myReports' ? session && ['user', 'ngo'].includes(session.role) ? <Suspense fallback={<main className="my-reports-page"><p className="loading-line">Opening your reports…</p></main>}><MyReportsPage /></Suspense> : <main className="my-reports-page"><p className="loading-line">{session ? 'Stores find their reports in the workspace.' : 'Sign in to see your reports.'}</p></main> : view === 'messages' ? <Suspense fallback={<main className="messages-shell"><p className="loading-line">Opening messages…</p></main>}><MessagesPage session={session} onSignIn={() => openAuth('login')} onBrowse={() => navigate(session?.role === 'ngo' ? '/workspace' : '/')} /></Suspense> : view === 'map' && session ? <Suspense fallback={<main className="market-shell rs"><p className="loading-line">Opening the map…</p></main>}><MapPage session={session} /></Suspense> : view === 'how' || view === 'about' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Loading…</p></main>}>{view === 'how' ? <HowItWorksPage /> : <AboutPage />}</Suspense> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
+      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin dashboard…</p></main>}><AdminQueue session={session} onNotice={setNotice} onSessionUpdate={handleSessionProfileUpdate} onSessionEnded={endAdminSession} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">{session ? 'You are signed in with a buyer or partner account. Sign out, then choose “Sign in as admin”.' : 'Opening the admin sign-in…'}</p>{session && <button className="primary-button" onClick={requestLogout}>Sign out</button>}</section></main> : view === 'dashboard' && session && !['user', 'admin'].includes(session.role) ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSignOut={requestLogout} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'myReports' ? session && ['user', 'ngo'].includes(session.role) ? <Suspense fallback={<main className="my-reports-page"><p className="loading-line">Opening your reports…</p></main>}><MyReportsPage /></Suspense> : <main className="my-reports-page"><p className="loading-line">{session ? 'Stores find their reports in the workspace.' : 'Sign in to see your reports.'}</p></main> : view === 'messages' ? <Suspense fallback={<main className="messages-shell"><p className="loading-line">Opening messages…</p></main>}><MessagesPage session={session} onSignIn={() => openAuth('login')} onBrowse={() => navigate(session?.role === 'ngo' ? '/workspace' : '/')} /></Suspense> : view === 'map' && session ? <Suspense fallback={<main className="market-shell rs"><p className="loading-line">Opening the map…</p></main>}><MapPage session={session} /></Suspense> : view === 'how' || view === 'about' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Loading…</p></main>}>{view === 'how' ? <HowItWorksPage /> : <AboutPage />}</Suspense> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} section={location.pathname === '/stores' ? 'stores' : 'food'} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
     </div>
     <RescueToast />
     {session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view) && <ResidentTabBar unreadMessages={inbox.unreadMessages} />}
     {session?.role === 'ngo' && view === 'messages' && <PartnerTabBar label="NGO workspace" tabs={NGO_TABS} current="messages" badges={{ messages: inbox.unreadMessages }} />}
     <Footer showAdminLink={!session} />
     {loginOpen && <Suspense fallback={null}><AuthPage key={`${authIntent.mode}-${authIntent.role}`} initialMode={authIntent.mode} initialRole={authIntent.role} onClose={() => setLoginOpen(false)} onLogin={handleLogin} /></Suspense>}
-    <ConfirmModal isOpen={logoutConfirmOpen} title="Sign out of SalbarKain?" message="You will need to sign back in to manage batches or verify pickups." confirmLabel="Sign out" cancelLabel="Stay signed in" onConfirm={logout} onCancel={() => setLogoutConfirmOpen(false)} />
+    <ConfirmModal isOpen={logoutConfirmOpen} icon="signout" title="Sign out?" message={session?.role === 'user' ? 'Your reservations and pickup passes stay saved. Sign back in any time to see them.' : 'You will need to sign back in to manage batches or verify pickups.'} confirmLabel="Sign out" cancelLabel="Cancel" onConfirm={logout} onCancel={() => setLogoutConfirmOpen(false)} />
     {impactOpen && <Suspense fallback={null}><MyImpactModal session={session} onClose={() => setImpactOpen(false)} /></Suspense>}
     {claimBatch && <ClaimDrawer batch={claimBatch} account={session?.role === 'user' ? session : null} verifiedNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} onClose={() => setClaimBatch(null)} onSubmit={submitClaim} />}
     {pickupPass && <QrPassModal pass={pickupPass} canMessage={session?.role === 'user' || session?.role === 'ngo'} onPassChange={savePass} onStatusChange={handlePickupStatusChange} onClose={(result) => { setPickupPass(null); if (result?.cancelled) { localStorage.removeItem(PICKUP_PASS_KEY); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(null); setMarketRefresh(value => value + 1); setNotice('Pickup cancelled. The portions are back in the marketplace.'); } else if (result?.status) { localStorage.removeItem(PICKUP_PASS_KEY); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(null); } }} />}

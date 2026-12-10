@@ -11,9 +11,16 @@ function money(value) {
   return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 }).format(asNumber(value));
 }
 
-function Stat({ value, label }) {
-  return <div><strong>{value}</strong><span>{label}</span></div>;
+function Stat({ value, label, icon = null }) {
+  return <div>{icon && <i className="rs-stat-icon" aria-hidden="true">{icon}</i>}<strong>{value}</strong><span>{label}</span></div>;
 }
+
+const svg = path => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{path}</svg>;
+const LeafIcon = () => svg(<><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z" /><path d="M5 19l7-7" /></>);
+const BagIcon = () => svg(<><path d="M6 8h12l-1 12H7L6 8z" /><path d="M9 8a3 3 0 0 1 6 0" /></>);
+const PackIcon = () => svg(<><path d="M4 8l8-4 8 4-8 4-8-4z" /><path d="M4 8v8l8 4 8-4V8" /><path d="M12 12v8" /></>);
+const PesoIcon = () => svg(<><path d="M8 20V4h5a4 4 0 0 1 0 8H8" /><path d="M5 8h14M5 11h14" /></>);
+const CloudIcon = () => svg(<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 11a3.5 3.5 0 0 0 1 7z" />);
 
 export default function MyImpactModal({ session, onClose }) {
   const [impact, setImpact] = useState(null);
@@ -116,10 +123,19 @@ export default function MyImpactModal({ session, onClose }) {
           <Stat value={asNumber(impact.co2PreventedKg).toFixed(1) + ' kg'} label="CO₂e prevented" />
         </div>}
       </> : <>
-        <p className="eyebrow">Your SalbarKain impact</p><h2 id="impact-title" className="mt-2 text-2xl font-semibold">Citizen Rescue Profile</h2>
+        <p className="eyebrow">Your impact</p><h2 id="impact-title" className="mt-2 text-2xl font-semibold">Food you've rescued</h2>
         {busy ? <p className="panel-subtitle mt-4">Loading your personal rescue totals…</p> : error ? <div className="impact-load-error" role="alert"><p>{error}</p><button type="button" className="secondary-button" onClick={retry}>Retry</button></div> : guestImpact && <>
-          <div className="tier-card"><span>Food Saver tier</span><strong>{guestImpact.tier}</strong></div>
-          <div className="impact-stat-grid"><Stat value={asNumber(guestImpact.rescues)} label="Pickups" /><Stat value={asNumber(guestImpact.mealPacks)} label="Meal packs" /><Stat value={money(guestImpact.moneySaved)} label="Estimated saved" /><Stat value={asNumber(guestImpact.co2eKg).toFixed(1) + ' kg'} label="CO₂e diverted" /></div>
+          <div className="tier-card rs-tier-card">
+            <span className="rs-tier-badge" aria-hidden="true"><LeafIcon /></span>
+            <div><span>Your level</span><strong>{guestImpact.tier}</strong></div>
+          </div>
+          {asNumber(guestImpact.rescues) === 0 && <p className="rs-impact-hint">Pick up your first reservation and your numbers start counting here.</p>}
+          <div className="impact-stat-grid rs-impact-grid">
+            <Stat icon={<BagIcon />} value={asNumber(guestImpact.rescues)} label="Pickups" />
+            <Stat icon={<PackIcon />} value={asNumber(guestImpact.mealPacks)} label="Meal packs" />
+            <Stat icon={<PesoIcon />} value={money(guestImpact.moneySaved)} label="Saved" />
+            <Stat icon={<CloudIcon />} value={asNumber(guestImpact.co2eKg).toFixed(1) + ' kg'} label="CO₂e avoided" />
+          </div>
           {guestImpact.roleBadge && <p className="hero-badge">{guestImpact.roleBadge}</p>}
         </>}
       </>}
