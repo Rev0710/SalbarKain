@@ -22,13 +22,15 @@ function makeLimiter({ limit, code, message, keyGenerator, skipSuccessfulRequest
   });
 }
 
-// Sign-in limits count failed attempts per network and email together, so one
-// person mistyping a password does not lock out everyone on the same Wi-Fi.
-// Successful sign-ins are not counted.
+// Sign-in limits: 5 failed attempts per email (on the same network) within 15
+// minutes, then that email waits 15 minutes. Counting network and email together
+// means one person mistyping a password does not lock out everyone on the same
+// Wi-Fi. Successful sign-ins are not counted, and signing in on more devices is fine.
+const AUTH_ATTEMPTS = Number(process.env.AUTH_RATE_LIMIT) || 5;
 const authLimiter = makeLimiter({
-  limit: Number(process.env.AUTH_RATE_LIMIT) || 10,
+  limit: AUTH_ATTEMPTS,
   code: 'AUTH_RATE_LIMITED',
-  message: 'Too many failed sign-in attempts for this email. Try again in 15 minutes.',
+  message: `Too many failed sign-in attempts (${AUTH_ATTEMPTS}) for this email. Try again in 15 minutes.`,
   skipSuccessfulRequests: true,
   keyGenerator: (req) => `${ipKeyGenerator(req.ip || '')}|${emailOf(req)}`,
 });

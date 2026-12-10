@@ -70,6 +70,10 @@ function validateRegisterBody(body) {
     if (!['bakery', 'eatery', 'grocery', 'other'].includes(body.category)) {
       throw httpError(400, 'INVALID_CATEGORY', 'Choose a valid merchant category.');
     }
+    // Stores agree to the partner guidelines (food safety and the report limits) before applying.
+    if (body.acceptedGuidelines !== true && body.acceptedGuidelines !== 'true') {
+      throw httpError(400, 'GUIDELINES_REQUIRED', 'Read and agree to the SalbarKain partner guidelines to apply.');
+    }
   } else if (typeof body.organizationName !== 'string' || !body.organizationName.trim() || body.organizationName.trim().length > 160) {
     throw httpError(400, 'INVALID_ORGANIZATION', 'NGO registration requires an organization name.');
   }
@@ -86,6 +90,7 @@ function validateRegisterBody(body) {
     phone: typeof body.phone === 'string' ? body.phone.trim() : undefined,
     storeName: role === 'merchant' ? body.storeName.trim() : undefined,
     category: role === 'merchant' ? body.category : undefined,
+    guidelinesAcceptedAt: role === 'merchant' ? new Date() : undefined,
     organizationName: role === 'ngo' ? body.organizationName.trim() : undefined,
   };
 }
@@ -170,6 +175,15 @@ function uploadToCloudinary(buffer, options) {
   }).end(buffer));
 }
 
+// After a failed sign-in, say how many tries are left before the 15-minute wait
+// (5 failed tries per email). The count comes from the sign-in limiter.
+function attemptsNote(req) {
+  const left = req.rateLimit?.remaining;
+  if (!Number.isFinite(left)) return '';
+  if (left <= 0) return ' That was the last try. Wait 15 minutes before signing in again.';
+  return ` ${left} ${left === 1 ? 'try' : 'tries'} left before a 15-minute wait.`;
+}
+
 async function login(req, res) {
   const body = req.body;
   if (!body || typeof body.email !== 'string' || typeof body.password !== 'string') {
@@ -181,7 +195,7 @@ async function login(req, res) {
   const valid = user && await bcrypt.compare(body.password, user.passwordHash);
   if (!valid) {
     await recordAuthEvent(req, 'login_failure', { email: body.email });
-    throw httpError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+    throw httpError(401, 'INVALID_CREDENTIALS', `Email or password is incorrect.${attemptsNote(req)}`);
   }
 
   // Admins have their own sign-in page that also asks for the admin code.
@@ -225,7 +239,7 @@ async function adminLogin(req, res) {
   const codeOk = adminCodeMatches(body.adminCode);
   if (!user || !passwordOk || !codeOk) {
     await recordAuthEvent(req, 'admin_login_failure', { email: body.email, userId: user?._id });
-    throw httpError(401, 'INVALID_ADMIN_CREDENTIALS', 'Email, password or admin code is incorrect.');
+    throw httpError(401, 'INVALID_ADMIN_CREDENTIALS', `Email, password or admin code is incorrect.${attemptsNote(req)}`);
   }
   if (user.verificationStatus !== 'verified') {
     await recordAuthEvent(req, 'admin_login_failure', { email: user.email, userId: user._id });

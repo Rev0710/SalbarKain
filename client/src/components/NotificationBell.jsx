@@ -13,6 +13,9 @@ const TYPE_ICON = {
   order_cancelled: 'M6 6l8 8 M14 6l-8 8',
   order_expired: 'M10 5v5l3 2 M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z',
   new_listing: 'M4 9h12l-1.2 7.5H5.2Z M7 9a3 3 0 0 1 6 0 M10 3v2',
+  report_update: 'M5 17V3.5 M5 4h9l-2 3 2 3H5',
+  admin_message: 'M3.5 5h13v8.5H8l-3.5 3v-3h-1Z M7 9h6',
+  account_standing: 'M10 2.5 16 5v4.5c0 3.8-2.6 6.5-6 8-3.4-1.5-6-4.2-6-8V5Z M10 7v3.5 M10 13v.5',
 };
 
 // The bell in the header: notifications, plus a shortcut into Messages.

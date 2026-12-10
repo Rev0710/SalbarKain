@@ -49,6 +49,14 @@ const userSchema = new Schema({
   // 'deleted': an admin removed the account; personal details are erased and sign-in is blocked.
   verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected', 'suspended', 'deleted'], default: 'pending', index: true },
   zeroWasteCertified: { type: Boolean, default: false, index: true },
+  // Store standing. Reports count only after an admin confirms them: 1-2 are
+  // warnings, 3 pauses the store for 7 days, each later one adds another 7 days,
+  // and 9 closes the account (see utils/partnerSanctions.js).
+  confirmedReports: { type: Number, min: 0, default: 0 },
+  suspendedUntil: { type: Date, default: null },
+  suspendedByReports: { type: Boolean, default: false, index: true },
+  // When a store agreed to the partner guidelines at sign-up.
+  guidelinesAcceptedAt: { type: Date, default: null },
   averageRating: { type: Number, min: 0, max: 5, default: 0 },
   totalReviews: { type: Number, min: 0, default: 0 },
   activeNgoClaimCount: { type: Number, min: 0, default: 0 },

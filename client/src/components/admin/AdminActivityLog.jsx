@@ -10,10 +10,14 @@ const ACTIONS = {
   batch_recalled: 'recalled listing', merchant_suspended_from_report: 'suspended store after a report:',
   admin_invited: 'added admin', admin_invite_renewed: 'sent a new setup link to', admin_access_changed: 'changed admin access for',
   lgu_officer_invited: 'invited officer', lgu_invite_renewed: 'renewed officer invite for', lgu_officer_status_changed: 'changed officer access for',
+  report_confirmed: 'confirmed a report about', report_dismissed: 'marked not valid a report about', report_resolved: 'answered an app problem from',
+  merchant_messaged: 'messaged store', partner_auto_suspended: 'paused automatically:', partner_auto_closed: 'closed automatically:',
 };
+const OUTCOME_WORDS = { warning: 'warning sent', suspended: 'store paused for 7 days', closed: 'account closed' };
 const FILTERS = [
   ['', 'All activity'], ['partner_approved', 'Approvals'], ['partner_suspended', 'Partner suspensions'], ['batch_recalled', 'Recalls'],
   ['admin_invited', 'New admins'], ['admin_access_changed', 'Admin access changes'],
+  ['report_confirmed', 'Confirmed reports'], ['merchant_messaged', 'Messages to stores'],
 ];
 const PAGE = 50;
 const STATUS_WORDS = { verified: 'active', pending: 'invited', suspended: 'removed' };
@@ -22,6 +26,7 @@ function detailLine(entry) {
   const d = entry.details || {};
   if (entry.action === 'admin_access_changed' && d.from && d.to) return `${STATUS_WORDS[d.from] || d.from} → ${STATUS_WORDS[d.to] || d.to}`;
   if (entry.action === 'admin_invited' || entry.action === 'admin_invite_renewed') return d.emailSent ? 'Link emailed' : 'Link shared by hand';
+  if (entry.action === 'report_confirmed' && d.confirmedReports) return `Confirmed report ${d.confirmedReports} of 9 · ${OUTCOME_WORDS[d.outcome] || ''}`;
   return '';
 }
 
@@ -71,7 +76,7 @@ export default function AdminActivityLog({ session = {}, refreshKey = 0 }) {
     </div>
     {loading ? <p className="loading-line">Loading activity…</p>
       : error ? <p className="form-error" role="alert">{error}</p>
-      : entries.length === 0 ? <p className="ad-empty">Nothing recorded yet{action || mine ? ' for this filter' : ''}. Decisions you make in the command center will appear here.</p>
+      : entries.length === 0 ? <p className="ad-empty">Nothing recorded yet{action || mine ? ' for this filter' : ''}. Decisions you make in the admin dashboard will appear here.</p>
       : <ol className="ad-activity-list">{entries.map(entry => <li key={entry.id}>
         <time dateTime={entry.createdAt}>{when(entry.createdAt)}</time>
         <p><strong>{entry.actorName || 'An admin'}</strong> {ACTIONS[entry.action] || entry.action.replaceAll('_', ' ')} <strong>{entry.targetLabel || 'an item'}</strong>{entry.targetMunicipality ? ` (${entry.targetMunicipality})` : ''}</p>

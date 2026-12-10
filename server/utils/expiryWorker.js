@@ -3,6 +3,7 @@ const Claim = require('../models/Claim');
 const { expireClaimAndRestore } = require('./claimExpiry');
 const { invalidateBatchCache } = require('./cache');
 const { announcePriorityEnded } = require('./listingAlerts');
+const { liftExpiredSuspensions } = require('./partnerSanctions');
 
 function startExpiryWorker() {
   let running = false;
@@ -28,6 +29,8 @@ function startExpiryWorker() {
       if (expiredBatches.modifiedCount > 0) invalidateBatchCache();
       // Listings whose 15-minute NGO window ended are announced to buyers.
       await announcePriorityEnded(now);
+      // Stores whose 7-day pause from confirmed reports has ended go live again.
+      await liftExpiredSuspensions(now);
     } catch (error) {
       console.error('Expiry sweep failed:', error.message);
     } finally {

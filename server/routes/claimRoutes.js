@@ -4,11 +4,13 @@ const asyncHandler = require('../middleware/asyncHandler');
 const { claimLimiter } = require('../middleware/rateLimiters');
 const { imageUpload } = require('../middleware/upload');
 const { authenticate, authorizeRoles, optionalAuth, requireVerified } = require('../middleware/auth');
-const { createClaim, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim } = require('../controllers/claimController');
+const { createClaim, listMyActiveClaims, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim } = require('../controllers/claimController');
 const { myImpact } = require('../controllers/impactController');
 
 const router = express.Router();
 router.get('/my-impact', rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false }), optionalAuth, asyncHandler(myImpact));
+// Open pickup passes for the signed-in buyer or NGO, on whichever device they use.
+router.get('/mine', authenticate, authorizeRoles('user', 'ngo'), rateLimit({ windowMs: 60 * 1000, limit: 30, keyGenerator: (req) => `account:${req.user.id}`, standardHeaders: 'draft-8', legacyHeaders: false }), asyncHandler(listMyActiveClaims));
 router.get('/merchant-active', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(listMerchantActiveClaims));
 // Online payments: receipts the store checks, and its record for refund requests.
 router.get('/merchant-payments', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(listMerchantPayments));

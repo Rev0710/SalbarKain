@@ -1,7 +1,9 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
-const NOTIFICATION_TYPES = ['message', 'order_new', 'payment_proof', 'payment_confirmed', 'payment_rejected', 'order_cancelled', 'order_expired', 'new_listing'];
+// report_update: the outcome of a report someone sent. admin_message: a note from
+// the admin team to a store. account_standing: a warning, pause or reactivation.
+const NOTIFICATION_TYPES = ['message', 'order_new', 'payment_proof', 'payment_confirmed', 'payment_rejected', 'order_cancelled', 'order_expired', 'new_listing', 'report_update', 'admin_message', 'account_standing'];
 
 const notificationSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },

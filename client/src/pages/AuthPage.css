@@ -187,6 +187,19 @@ select.auth-input { appearance: none; padding-right: 40px; background: #fff url(
 .auth-file-input::file-selector-button { margin-right: 12px; padding: 8px 14px; border: 0; border-radius: 999px; color: #fff; background: var(--au-ink); font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; }
 .auth-file-input:focus { outline: 2px solid var(--au-forest); outline-offset: 2px; }
 .auth-review-note { margin: 0; padding: 11px 14px; border-radius: 12px; color: var(--au-muted); background: rgb(220 197 155 / 22%); font-size: .82rem; line-height: 1.5; }
+/* Partner guidelines (stores read and agree before applying). */
+.auth-guideline-list { display: grid; gap: 8px; margin: 0; padding-left: 1.2em; list-style: disc; color: var(--au-ink); font-size: .9rem; line-height: 1.5; }
+.auth-guideline-list li { display: list-item; list-style: disc; }
+.auth-guideline-list li::marker { color: var(--au-forest); }
+.auth-report-rules { display: grid; gap: 10px; border-radius: 14px; padding: 14px; background: rgb(242 168 59 / 14%); }
+.auth-report-rules h3 { margin: 0; color: var(--au-forest); font-size: 1rem; }
+.auth-report-rules ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.auth-report-rules li { display: grid; gap: 2px; font-size: .88rem; line-height: 1.45; }
+.auth-report-rules li strong { color: var(--au-ink); }
+.auth-report-rules li span, .auth-report-rules p { color: var(--au-muted); }
+.auth-report-rules p { margin: 0; font-size: .84rem; line-height: 1.5; }
+.auth-agree { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; color: var(--au-ink); font-size: .92rem; font-weight: 600; line-height: 1.45; cursor: pointer; }
+.auth-agree input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--au-forest); }
 
 /* Password reset: code countdown and slow-server note */
 .auth-code-timer { margin: 0; color: var(--au-muted); font-size: .86rem; line-height: 1.45; }

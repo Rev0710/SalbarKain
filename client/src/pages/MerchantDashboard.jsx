@@ -6,6 +6,8 @@ import MerchantScanner from '../components/MerchantScanner.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
+import ReportProblemDialog from '../components/merchant/ReportProblemDialog.jsx';
+import StandingPanel from '../components/merchant/StandingPanel.jsx';
 import EditListingDialog from '../components/merchant/EditListingDialog.jsx';
 import StoreAnalyticsPanel from '../components/merchant/StoreAnalyticsPanel.jsx';
 import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
@@ -225,7 +227,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [profileError, setProfileError] = useState('');
   // The section comes from the address (/workspace?tab=…) so the bottom bar,
   // the back button and links from the marketplace all land in the right place.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab') || '';
   const tab = workspaceTab(MERCHANT_TABS, requestedTab);
   const [insightsView, setInsightsView] = useState(() => (['reviews', 'history'].includes(requestedTab) ? requestedTab : 'weekly'));
@@ -238,7 +240,17 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const [handoffHistory, setHandoffHistory] = useState([]);
   const [historyError, setHistoryError] = useState('');
   const [historyLoading, setHistoryLoading] = useState(false);
-  const isVerified = session.verificationStatus === 'verified' || session.verified === true;
+  // Standing from the server (confirmed reports, pauses, team messages). Its
+  // status is fresher than the session's: a pause can start or end while signed in.
+  const [standing, setStanding] = useState(null); const [standingLoading, setStandingLoading] = useState(true); const [standingError, setStandingError] = useState('');
+  const reloadStanding = useCallback(() => api.get('/reports/mine')
+    .then(({ data }) => { setStanding(data?.data || null); setStandingError(''); })
+    .catch(err => setStandingError(err.response?.data?.message || 'Your account standing could not load.'))
+    .finally(() => setStandingLoading(false)), []);
+  useEffect(() => { void reloadStanding(); }, [reloadStanding]);
+  const [problemOpen, setProblemOpen] = useState(false);
+  const accountStatus = standing?.standing?.status || session.verificationStatus || (session.verified ? 'verified' : 'pending');
+  const isVerified = accountStatus === 'verified' || (!standing && session.verified === true);
   const [ngos, setNgos] = useState([]);
   const [ngosLoading, setNgosLoading] = useState(false);
   const [ngosError, setNgosError] = useState('');
@@ -349,6 +361,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
       tab === 'insights' && insightsView === 'reviews' ? reloadReviews({ quiet: true }) : null,
       tab === 'insights' && insightsView === 'history' ? reloadHandoffHistory({ quiet: true }) : null,
       tab === 'store' ? reloadProfile() : null,
+      reloadStanding(),
     ]);
   });
   useEffect(() => {
@@ -423,7 +436,12 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
   const storeName = profile?.storeName || session.storeName || 'Your store';
   const storePlace = [profile?.barangay, profile?.municipality].map(value => (typeof value === 'string' ? value.trim() : '')).filter(value => value && !/^unspecified$/i.test(value) && value !== 'Iloilo Province').join(', ');
   const logoUrl = safeImageUrl(logoPreview || profile?.storefrontPhotoUrl);
-  const verificationBanner = !isVerified && <div className="alert-banner verification-banner"><strong>Verification {session.verificationStatus === 'rejected' ? 'needs attention' : 'pending'}.</strong> Your listing and pickup tools unlock after the review team approves your account.</div>;
+  const pausedUntil = standing?.standing?.pausedByReports && standing?.standing?.suspendedUntil ? new Date(standing.standing.suspendedUntil).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const verificationBanner = !isVerified && <div className={`alert-banner verification-banner ${accountStatus === 'suspended' ? 'is-paused' : ''}`} role={accountStatus === 'suspended' ? 'status' : undefined}>{accountStatus === 'suspended'
+    ? pausedUntil
+      ? <><strong>Your store is paused until {pausedUntil}.</strong> {standing.standing.confirmedReports} reports were confirmed by the admin team, so your listings are off the marketplace. Posting opens again on its own when the pause ends. <button type="button" className="text-button" onClick={() => setSearchParams({ tab: 'store' })}>See account standing</button></>
+      : <><strong>Your store is suspended by the admin team.</strong> Check your notifications for the reason, or use Report a problem to reach the team.</>
+    : <><strong>Verification {accountStatus === 'rejected' ? 'needs attention' : 'pending'}.</strong> {accountStatus === 'rejected' ? 'The review team couldn’t approve your documents. Upload a clearer permit below.' : 'You sent your permit when you applied. Your listing and pickup tools unlock after the review team approves your account.'}</>}</div>;
 
   return <main className="dashboard-shell merchant-dashboard pw">
     <PullIndicator {...pull} label="Updating your workspace" />
@@ -433,10 +451,10 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
         <div className="pw-head-copy">
           <p className="pw-kicker">Merchant workspace</p>
           <h1>{storeName}</h1>
-          <p className="pw-head-meta"><span className={`pw-status ${isVerified ? 'is-ok' : 'is-waiting'}`}>{isVerified ? 'Verified store' : session.verificationStatus === 'rejected' ? 'Needs attention' : 'Verification pending'}</span>{storePlace && <span>{storePlace}</span>}</p>
+          <p className="pw-head-meta"><span className={`pw-status ${isVerified ? 'is-ok' : accountStatus === 'suspended' ? 'is-paused' : 'is-waiting'}`}>{isVerified ? 'Verified store' : accountStatus === 'suspended' ? (pausedUntil ? `Paused until ${pausedUntil}` : 'Suspended') : accountStatus === 'rejected' ? 'Needs attention' : 'Verification pending'}</span>{storePlace && <span>{storePlace}</span>}</p>
         </div>
       </div>
-      <button type="button" className="secondary-button pw-head-action" onClick={onBrowse}>View marketplace</button>
+      <div className="pw-head-actions"><button type="button" className="secondary-button pw-head-action" onClick={() => setProblemOpen(true)}>Report a problem</button><button type="button" className="secondary-button pw-head-action" onClick={onBrowse}>View marketplace</button></div>
     </header>
 
     <WorkspaceTabs label="Merchant workspace" tabs={MERCHANT_TABS} current={tab} badges={badges} />
@@ -455,6 +473,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     </section> : tab === 'store' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Store" hidden />
       {profileError && <div className="alert-banner" role="alert">{profileError} <button type="button" className="text-button" onClick={() => void reloadProfile()}>Try again</button></div>}
+      <StandingPanel data={standing} loading={standingLoading} error={standingError} onRetry={() => { setStandingLoading(true); void reloadStanding(); }} />
       <StoreProfilePanel profile={profile} onSaved={setProfile} onSessionUpdate={onSessionUpdate} completedRescues={completedRescues} onLogoPreviewChange={setLogoPreview} />
     </section> : tab === 'listings' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Listings" intro="Post tonight’s surplus and manage what’s live on the marketplace."><span className="pw-chip">{activeBatches.length} live</span></SectionHead>
@@ -489,7 +508,8 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     </section> : <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Counter" intro="Scan pickup passes and see who is on the way. The list updates on its own."><span className="pw-chip"><span className="pw-live-dot" aria-hidden="true" />{queue.length} waiting</span></SectionHead>
       {verificationBanner}
-      {!isVerified && <VerificationUploadPanel intro="A clear permit or verification photo lets the Iloilo review team approve your store." />}
+      {/* Documents are sent when applying; a new upload is only needed if the team rejected them. */}
+      {accountStatus === 'rejected' && <VerificationUploadPanel intro="Upload a clearer permit or verification photo so the review team can approve your store." />}
       <section className="merchant-kpis" aria-label="Store performance">
         <article className="merchant-kpi"><span>Meals rescued</span><strong>{completedRescues}</strong><small>{(completedRescues * 0.5).toFixed(1)} kg food diverted</small></article>
         <article className="merchant-kpi"><span>Revenue recovered</span><strong>{formatMoney(revenueRecovered)}</strong><small>From completed discounted pickups</small></article>
@@ -513,6 +533,7 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     </section>}
 
     <PartnerTabBar label="Merchant workspace" tabs={MERCHANT_TABS} current={tab} badges={badges} />
+    <ReportProblemDialog open={problemOpen} page={MERCHANT_TABS.find(item => item.key === tab)?.label || ''} onClose={() => setProblemOpen(false)} onSent={() => void reloadStanding()} />
     <ConfirmModal isOpen={Boolean(removeTarget)} title={`Remove ${removeTarget?.itemName || 'this batch'}?`} message="It disappears from the marketplace and the maps right away. Anyone holding a pickup pass for it will see that pass cancelled, so only remove food you will not hand over." confirmLabel="Remove batch" variant="danger" isLoading={removeBusy} onConfirm={() => void confirmRemoval()} onCancel={() => { if (!removeBusy) setRemoveTarget(null); }}>
       {removeTarget && Number(removeTarget.quantity) > Number(removeTarget.remainingQty) && <p className="merchant-remove-note">{Number(removeTarget.quantity) - Number(removeTarget.remainingQty)} of {removeTarget.quantity} portions are already reserved or picked up. Pickups that already happened stay in your records.</p>}
       {removeError && <p className="merchant-remove-error" role="alert">{removeError}</p>}

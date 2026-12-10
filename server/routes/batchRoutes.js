@@ -15,6 +15,6 @@ router.post('/:id/donate', authenticate, authorizeRoles('merchant'), requireVeri
 router.patch('/:id', authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(updateBatch));
 router.delete('/:id', authenticate, authorizeRoles('merchant'), asyncHandler(removeBatch));
 router.post('/:id/decline-donation', authenticate, authorizeRoles('ngo'), requireVerified, asyncHandler(declineDonation));
-router.patch('/:id/report', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false }), imageUpload.single('photoProof'), asyncHandler(reportBatch));
+router.patch('/:id/report', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false }), optionalAuth, imageUpload.single('photoProof'), asyncHandler(reportBatch));
 
 module.exports = router;

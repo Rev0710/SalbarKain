@@ -20,6 +20,8 @@ function peso(value) {
 function notificationLink(row) {
   if (row.claimId) return `/messages?order=${row.claimId}`;
   if (row.type === 'new_listing') return row.batchId ? `/?batch=${row.batchId}` : '/';
+  // Messages from the admin team and changes to a store's standing open its Store section.
+  if (row.type === 'admin_message' || row.type === 'account_standing') return '/workspace?tab=store';
   return '/';
 }
 

@@ -4,6 +4,7 @@ const Batch = require('../models/Batch');
 const { STORAGE_TYPES, CONSUME_WITHIN, ALLERGENS, DEFAULT_MAX_PER_BUYER } = require('../models/Batch');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
+const { recordListingReport, RECEIVED_MESSAGE } = require('./reportController');
 const { batchCache, BATCH_CACHE_PREFIX, invalidateBatchCache } = require('../utils/cache');
 const { hashIdentifier } = require('../utils/authAudit');
 const ReportReporter = require('../models/ReportReporter');
@@ -442,7 +443,9 @@ async function reportBatch(req, res) {
   // food from this batch (a completed, store-verified pickup). Pending, cancelled
   // or expired reservations, and typed-in phone numbers, do not qualify: those
   // let anyone manufacture strikes against a rival listing.
-  const verifiedClaimer = await Claim.exists({ batchId: req.params.id, status: 'completed', deviceToken });
+  // Picked up from this batch on this device, or with this buyer or NGO account on any device.
+  const accountId = ['user', 'ngo'].includes(req.user?.role) && mongoose.isValidObjectId(req.user.id) ? req.user.id : null;
+  const verifiedClaimer = await Claim.exists({ batchId: req.params.id, status: 'completed', $or: [{ deviceToken }, ...(accountId ? [{ claimantUserId: accountId }] : [])] });
   await ReportReporter.updateOne({ deviceTokenHash: reporterHash }, { $setOnInsert: { deviceTokenHash: reporterHash, reportTimes: [], falseFlags: 0, shadowMuted: false } }, { upsert: true });
   const recentReportTimes = {
     $filter: {
@@ -486,7 +489,9 @@ async function reportBatch(req, res) {
     batch.foodSafetyFlagged = true;
   }
   invalidateBatchCache();
-  res.status(200).json({ success: true, data: { reportCount: batch.reportCount, spoilageReportCount: batch.spoilageReportCount, verifiedSpoilageFlags: batch.verifiedSpoilageFlags, reason, verifiedClaimer: Boolean(verifiedClaimer), hidden: batch.status === 'flagged' } });
+  // Every report also goes to the admin team's Reports queue.
+  await recordListingReport({ batch, reason, note, photoUrl, verifiedClaimer, user: req.user });
+  res.status(200).json({ success: true, message: RECEIVED_MESSAGE, data: { reportCount: batch.reportCount, spoilageReportCount: batch.spoilageReportCount, verifiedSpoilageFlags: batch.verifiedSpoilageFlags, reason, verifiedClaimer: Boolean(verifiedClaimer), hidden: batch.status === 'flagged' } });
 }
 
 // A store gives the remaining packs of a live batch to one verified NGO. The

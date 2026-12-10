@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../utils/api.js';
+import { REPORT_NOTE, REPORT_STEPS, STORE_GUIDELINES } from '../utils/partnerGuidelines.js';
 import { isWithinIloilo } from '../utils/iloiloMap.js';
 import LocationPicker from '../components/LocationPicker.jsx';
 import GoogleSignInButton from '../components/GoogleSignInButton.jsx';
@@ -58,6 +59,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
   const [municipality, setMunicipality] = useState(''); const [mismatchConfirmed, setMismatchConfirmed] = useState(false); const [storeName, setStoreName] = useState('');
   const [category, setCategory] = useState('bakery'); const [organizationName, setOrganizationName] = useState('');
   const [lat, setLat] = useState(''); const [lng, setLng] = useState(''); const [located, setLocated] = useState(null);
+  const [acceptedGuidelines, setAcceptedGuidelines] = useState(false);
   const [verificationDoc, setVerificationDoc] = useState(null); const [storefrontPhoto, setStorefrontPhoto] = useState(null);
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
 
@@ -142,8 +144,10 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
       if (!municipality) { setError('Choose your municipality or city.'); setBusy(false); return; }
       if (locationMismatch && !mismatchConfirmed) { setError(`Your barangay or address mentions ${locationMismatch}, but you chose ${municipality}. Pick the correct municipality, or confirm it below.`); setBusy(false); return; }
       if (!verificationDoc) { setError('Upload a permit or organization verification document to apply.'); setBusy(false); return; }
+      if (role === 'merchant' && !acceptedGuidelines) { setError('Read and agree to the partner guidelines to apply.'); setBusy(false); return; }
       body = new FormData();
       Object.entries({ role, name, email, password, phone, address, barangay, municipality, location: JSON.stringify({ type: 'Point', coordinates: [Number(lng), Number(lat)] }), ...(role === 'merchant' ? { storeName, category } : { organizationName }) }).forEach(([key, value]) => body.append(key, value));
+      if (role === 'merchant') body.append('acceptedGuidelines', 'true');
       body.append('verificationDoc', verificationDoc);
       if (storefrontPhoto) body.append('storefrontPhoto', storefrontPhoto);
     }
@@ -238,7 +242,12 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
           <section className="auth-form-group"><div className="auth-form-group-heading"><div><h2>Verification documents</h2><p>Submit a permit so the Iloilo admin team can review your application.</p></div></div>
             <label className="auth-field"><span className="auth-field-label">Permit / verification document</span><span className="auth-help">Mayor’s Permit, Barangay Business Clearance, or Sanitary Permit · PDF or photo, up to 8 MB.</span><input className="auth-file-input" type="file" accept="application/pdf,image/*" required onChange={event => setVerificationDoc(event.target.files?.[0] || null)} /></label>
             <label className="auth-field"><span className="auth-field-label">Storefront photo <span className="auth-optional">Optional</span></span><input className="auth-file-input" type="file" accept="image/*" onChange={event => setStorefrontPhoto(event.target.files?.[0] || null)} /></label><p className="auth-review-note">Your account will remain pending until your documents are reviewed.</p>
-          </section></>}
+          </section>
+          {role === 'merchant' && <section className="auth-form-group auth-guidelines" aria-labelledby="auth-guidelines-title"><div className="auth-form-group-heading"><div><h2 id="auth-guidelines-title">Partner guidelines</h2><p>Please read these before you apply.</p></div></div>
+            <ul className="auth-guideline-list">{STORE_GUIDELINES.map(line => <li key={line}>{line}</li>)}</ul>
+            <div className="auth-report-rules"><h3>Report limits</h3><ol>{REPORT_STEPS.map(step => <li key={step.when}><strong>{step.when}</strong><span>{step.what}</span></li>)}</ol><p>{REPORT_NOTE}</p></div>
+            <label className="auth-agree"><input type="checkbox" required checked={acceptedGuidelines} onChange={event => setAcceptedGuidelines(event.target.checked)} /><span>I’ve read the partner guidelines and the report limits, and I agree to follow them.</span></label>
+          </section>}</>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="auth-submit" type="submit" disabled={busy}>{busy ? (role === 'user' ? 'Creating account…' : 'Submitting application…') : role === 'user' ? 'Create buyer account' : 'Submit verification application'}<span aria-hidden="true">→</span></button>
           {role === 'user' && <GoogleSignInButton text="signup_with" onCredential={signInWithGoogle} disabled={busy} />}

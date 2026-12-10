@@ -2,13 +2,21 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const asyncHandler = require('../middleware/asyncHandler');
 const { authenticate, authorizeRoles } = require('../middleware/auth');
-const { overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation, deletePartnerAccount } = require('../controllers/adminController');
+const { getSetup, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation, deletePartnerAccount } = require('../controllers/adminController');
 
 const router = express.Router();
 const { listTeam, inviteAdmin, renewInvite, setAdminAccess, renameSelf } = require('../controllers/adminTeamController');
+const { listReports, decideReport, messageMerchant, merchantRatings, merchantReviews } = require('../controllers/reportController');
 const inviteLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, keyGenerator: (req) => `admin:${req.user.id}`, standardHeaders: 'draft-8', legacyHeaders: false, message: { success: false, code: 'ADMIN_INVITE_RATE_LIMITED', message: 'Too many admin invitations. Try again in an hour.' } });
 router.use(authenticate, authorizeRoles('admin'));
+router.get('/setup', asyncHandler(getSetup));
 router.get('/overview', asyncHandler(overview));
+// Reports from buyers, NGOs and stores; store ratings.
+router.get('/reports', asyncHandler(listReports));
+router.post('/reports/:id/decision', asyncHandler(decideReport));
+router.post('/reports/:id/message', asyncHandler(messageMerchant));
+router.get('/merchant-ratings', asyncHandler(merchantRatings));
+router.get('/merchant-ratings/:merchantId/reviews', asyncHandler(merchantReviews));
 router.get('/verifications', asyncHandler(listVerifications));
 router.get('/verifications/:userId/document', asyncHandler(getVerificationDocument));
 router.patch('/verifications/:userId', asyncHandler(reviewVerification));

@@ -17,7 +17,7 @@ if (!testUri) {
 
   process.env.MONGODB_URI = testUri;
   process.env.TRUST_PROXY = '1';
-  process.env.AUTH_RATE_LIMIT = '10';
+  process.env.AUTH_RATE_LIMIT = '5';
   process.env.CLAIM_RATE_LIMIT = '5';
   // Most scenarios reserve as guests; the account rule itself is tested below.
   process.env.ALLOW_GUEST_RESERVATIONS = 'true';
@@ -45,6 +45,7 @@ if (!testUri) {
   const Conversation = require('../models/Conversation');
   const Message = require('../models/Message');
   const Notification = require('../models/Notification');
+  const Report = require('../models/Report');
   const crypto = require('node:crypto');
   const { signAccessToken } = require('../utils/jwt');
   const { hashIdentifier } = require('../utils/authAudit');
@@ -201,14 +202,14 @@ if (!testUri) {
       });
 
       await t.test('failed sign-ins persist logs and the auth limiter returns 429', async () => {
-        for (let attempt = 0; attempt < 10; attempt += 1) {
+        for (let attempt = 0; attempt < 5; attempt += 1) {
           const response = await requestJson('/api/auth/login', { method: 'POST', ip: '198.51.100.4', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'missing-user@test.invalid', password: 'wrong-password-value' }) });
           assert.equal(response.status, 401);
         }
         const limited = await requestJson('/api/auth/login', { method: 'POST', ip: '198.51.100.4', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'missing-user@test.invalid', password: 'wrong-password-value' }) });
         assert.equal(limited.status, 429);
         assert.equal(limited.body.code, 'AUTH_RATE_LIMITED');
-        assert.ok(await AuthLog.countDocuments({ ipHash: hashIdentifier('198.51.100.4'), event: 'login_failure' }) >= 10);
+        assert.ok(await AuthLog.countDocuments({ ipHash: hashIdentifier('198.51.100.4'), event: 'login_failure' }) >= 5);
         assert.ok(await AuthLog.findOne({ ipHash: hashIdentifier('198.51.100.4'), event: 'rate_limited' }));
       });
 
@@ -266,6 +267,34 @@ if (!testUri) {
           const created = await requestJson('/api/claims', { method: 'POST', ip: wifi, headers: { authorization: `Bearer ${signAccessToken(resident)}`, 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: `Wifi Resident ${index}`, phone: `0920${String(4000000 + index).padStart(7, '0')}`, deviceToken: `wifi-device-${Date.now()}-${index}`, safetyAcknowledged: true }) });
           assert.equal(created.status, 201, `resident ${index + 1} on the shared network can reserve`);
         }
+      });
+
+      await t.test('one account works on several devices: both stay signed in and see the same pickup pass', async () => {
+        const merchant = await createMerchant('multi-device');
+        const batch = await createBatch(merchant.user, 'multi device', 10);
+        const email = `multi-device-${Date.now()}@test.invalid`;
+        const resident = await User.create({ role: 'user', name: 'Two Phones', email, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(resident._id);
+        const signIn = (ip) => requestJson('/api/auth/login', { method: 'POST', ip, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: testPassword }) });
+        const phone = await signIn('203.0.113.90');
+        const laptop = await signIn('198.51.100.91');
+        assert.equal(phone.status, 200); assert.equal(laptop.status, 200);
+        const auth = (login) => ({ authorization: `Bearer ${login.body.data.token}` });
+        const created = await requestJson('/api/claims', { method: 'POST', ip: '203.0.113.90', headers: { ...auth(phone), 'content-type': 'application/json' }, body: JSON.stringify({ batchId: batch._id.toString(), qty: 1, buyerName: 'Two Phones', phone: '09201234567', deviceToken: `phone-device-${Date.now()}`, safetyAcknowledged: true }) });
+        assert.equal(created.status, 201);
+        const onLaptop = await requestJson('/api/claims/mine', { headers: auth(laptop) });
+        assert.equal(onLaptop.status, 200);
+        assert.equal(onLaptop.body.data.passes.length, 1, 'the pass made on the phone shows on the laptop');
+        assert.equal(onLaptop.body.data.passes[0].qrToken, created.body.data.claim.qrToken);
+        assert.equal(onLaptop.body.data.passes[0].batch.merchantId.paymentSettings, undefined, 'store payment settings are not sent');
+        const stillOnPhone = await requestJson('/api/claims/mine', { headers: auth(phone) });
+        assert.equal(stillOnPhone.status, 200, 'signing in on the laptop does not sign the phone out');
+        const cancel = await requestJson(`/api/claims/${encodeURIComponent(created.body.data.claim.qrToken)}/cancel`, { method: 'PATCH', ip: '198.51.100.91', headers: { ...auth(laptop), 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: `laptop-device-${Date.now()}` }) });
+        assert.equal(cancel.status, 200, 'the laptop can manage the pass made on the phone');
+        const stranger = await requestJson(`/api/claims/${encodeURIComponent(created.body.data.claim.qrToken)}/cancel`, { method: 'PATCH', ip: '198.51.100.92', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: `stranger-device-${Date.now()}` }) });
+        assert.notEqual(stranger.status, 200, 'someone else cannot manage it');
+        const merchantMine = await requestJson('/api/claims/mine', { headers: { authorization: `Bearer ${merchant.token}` } });
+        assert.equal(merchantMine.status, 403);
       });
 
       await t.test('claim limiter blocks repeated requests and oversized images get a structured 413', async () => {
@@ -929,6 +958,67 @@ if (!testUri) {
         assert.equal(marked.status, 200);
         assert.equal(await Notification.countDocuments({ userId: resident._id, readAt: null }), 0);
       });
+
+      await t.test('reports reach the admin team, stores agree to the guidelines, and confirmed reports pause a store at 3 and close it at 9', async () => {
+        const noGuidelines = await requestJson('/api/auth/register', { method: 'POST', ip: '203.0.113.150', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role: 'merchant', name: 'Rules Test', email: `rules-${Date.now()}@test.invalid`, password: 'Integration-Password-1', address: 'Somewhere in Iloilo', barangay: 'Igtuble', municipality: 'Tubungan', location: { type: 'Point', coordinates: [122.43, 10.78] }, storeName: 'Rules Test Store', category: 'bakery' }) });
+        assert.equal(noGuidelines.status, 400);
+        assert.equal(noGuidelines.body.code, 'GUIDELINES_REQUIRED');
+
+        const admin = await User.create({ role: 'admin', name: 'Integration Reports Admin', email: `reports-admin-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, address: 'Admin office, Iloilo', location: { type: 'Point', coordinates: [122.56, 10.72] }, assignedMunicipality: 'ALL', verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(admin._id);
+        const adminAuth = { authorization: `Bearer ${signAccessToken(admin)}`, 'content-type': 'application/json' };
+        const merchant = await createMerchant('strikes');
+        const merchantAuth = { authorization: `Bearer ${merchant.token}`, 'content-type': 'application/json' };
+        const batch = await createBatch(merchant.user, 'strike listing', 5);
+
+        // A buyer's report reaches the admin queue and the buyer is told it will be reviewed.
+        const sent = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', ip: '203.0.113.151', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: `reports-device-${Date.now()}`, reason: 'general', note: 'Store was closed at 7pm' }) });
+        assert.equal(sent.status, 200);
+        assert.equal(sent.body.message, 'We will review your report as soon as possible. Sorry for the inconvenience.');
+        const queue = await requestJson('/api/admin/reports?status=open', { ip: '203.0.113.152', headers: adminAuth });
+        const listed = queue.body.data.reports.find((report) => report.batchId === String(batch._id));
+        assert.ok(listed, 'the report is in the admin queue');
+        assert.equal(listed.storeName, merchant.user.storeName);
+
+        // A store reports an app problem and reads the team's answer.
+        const problem = await requestJson('/api/reports/system', { method: 'POST', ip: '203.0.113.153', headers: merchantAuth, body: JSON.stringify({ reason: 'scanner', note: 'The QR scanner shows a black screen on my phone.' }) });
+        assert.equal(problem.status, 201);
+        const resolved = await requestJson(`/api/admin/reports/${problem.body.data.report.id}/decision`, { method: 'POST', ip: '203.0.113.152', headers: adminAuth, body: JSON.stringify({ decision: 'resolve', reply: 'Allow camera access in your browser settings, then reload.' }) });
+        assert.equal(resolved.status, 200);
+        const mine = await requestJson('/api/reports/mine', { ip: '203.0.113.153', headers: merchantAuth });
+        assert.equal(mine.body.data.reports[0].reply, 'Allow camera access in your browser settings, then reload.');
+        assert.equal(mine.body.data.standing.confirmedReports, 0);
+
+        // "Not valid" never counts.
+        const dismissed = await requestJson(`/api/admin/reports/${listed.id}/decision`, { method: 'POST', ip: '203.0.113.152', headers: adminAuth, body: JSON.stringify({ decision: 'dismiss' }) });
+        assert.equal(dismissed.status, 200);
+        const twice = await requestJson(`/api/admin/reports/${listed.id}/decision`, { method: 'POST', ip: '203.0.113.152', headers: adminAuth, body: JSON.stringify({ decision: 'confirm' }) });
+        assert.equal(twice.status, 409, 'a report is decided once');
+
+        const confirm = async (n) => {
+          const report = await Report.create({ kind: 'listing', reason: 'spoilage', merchantId: merchant.user._id, storeName: merchant.user.storeName, batchId: batch._id, itemName: batch.itemName, reporterRole: 'guest' });
+          const response = await requestJson(`/api/admin/reports/${report._id}/decision`, { method: 'POST', ip: '203.0.113.152', headers: adminAuth, body: JSON.stringify({ decision: 'confirm' }) });
+          assert.equal(response.status, 200, `confirm #${n}`);
+          return response.body.data.standing;
+        };
+        assert.equal((await confirm(1)).outcome, 'warning');
+        assert.equal((await confirm(2)).outcome, 'warning');
+        const third = await confirm(3);
+        assert.equal(third.outcome, 'suspended');
+        const paused = await User.findById(merchant.user._id).lean();
+        assert.equal(paused.verificationStatus, 'suspended');
+        assert.ok(Math.abs(new Date(paused.suspendedUntil).getTime() - Date.now() - 7 * 86400000) < 60000, 'paused for 7 days');
+        assert.equal((await Batch.findById(batch._id).lean()).status, 'withdrawn', 'the store’s food leaves the marketplace');
+        const fourth = await confirm(4);
+        assert.ok(new Date(fourth.suspendedUntil).getTime() - new Date(paused.suspendedUntil).getTime() >= 7 * 86400000 - 1000, 'another 7 days after the current pause');
+        for (let n = 5; n <= 8; n += 1) await confirm(n);
+        assert.equal((await confirm(9)).outcome, 'closed');
+        const closed = await User.findById(merchant.user._id).lean();
+        assert.equal(closed.verificationStatus, 'deleted');
+        assert.equal(closed.storeName, 'Deleted store');
+        assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_auto_closed', targetId: merchant.user._id }));
+        assert.ok(await AdminAuditLog.findOne({ actorId: admin._id, action: 'partner_auto_suspended', targetId: merchant.user._id }));
+      });
     } finally {
       await AdminAuditLog.deleteMany({ actorId: { $in: createdUserIds } });
       const chatIds = (await Conversation.find({ merchantId: { $in: createdUserIds } }).select('_id').lean()).map((row) => row._id);
@@ -936,6 +1026,7 @@ if (!testUri) {
       await Conversation.deleteMany({ _id: { $in: chatIds } });
       await Notification.deleteMany({ userId: { $in: createdUserIds } });
       await Notification.deleteMany({ merchantId: { $in: createdUserIds } });
+      await Report.deleteMany({ merchantId: { $in: createdUserIds } });
       await Claim.deleteMany({ merchantId: { $in: createdUserIds } });
       await ImpactEntry.deleteMany({ merchantId: { $in: createdUserIds } });
       await Batch.deleteMany({ _id: { $in: createdBatchIds } });
