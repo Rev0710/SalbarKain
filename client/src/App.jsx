@@ -143,7 +143,7 @@ function AppShell() {
         const { data } = await api.get(`/claims/${encodeURIComponent(token)}/status`);
         if (!active) return;
         const status = data?.data?.status;
-        if (['completed', 'expired', 'recalled'].includes(status)) {
+        if (['completed', 'expired', 'recalled', 'cancelled'].includes(status)) {
           handlePickupStatusChange({ status });
         } else if (status === 'pending') {
           setSavedPass(current => {
@@ -160,6 +160,33 @@ function AppShell() {
     window.addEventListener('online', verifyCachedPass);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('online', verifyCachedPass); };
   }, [savedPass?.qrToken, savedPass?.pickupDeadline]);
+  // A signed-in buyer sees the same pickup pass on every phone or computer they
+  // sign in on: the pass is kept with the account, not only on this device.
+  const buyerAccountId = session?.role === 'user' ? session.id : null;
+  useEffect(() => {
+    if (!buyerAccountId) return undefined;
+    let active = true;
+    const syncAccountPass = async () => {
+      if (!navigator.onLine) return;
+      try {
+        const { data } = await api.get('/claims/mine');
+        const serverPass = data?.data?.passes?.[0];
+        if (!active || !serverPass?.qrToken) return;
+        setSavedPass(current => {
+          if (current?.qrToken && current.qrToken !== serverPass.qrToken) return current;
+          const next = { ...(current || {}), ...serverPass, accountId: buyerAccountId };
+          localStorage.setItem(PICKUP_PASS_KEY, JSON.stringify(next));
+          return next;
+        });
+      } catch { /* Offline or the server is waking: keep what this device has. */ }
+    };
+    void syncAccountPass();
+    const onVisible = () => { if (document.visibilityState === 'visible') void syncAccountPass(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', syncAccountPass);
+    const timer = window.setInterval(syncAccountPass, 60_000);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', syncAccountPass); };
+  }, [buyerAccountId]);
   useEffect(() => {
     if (session?.role !== 'ngo' || !ngoPasses.length) return undefined;
     let active = true;
@@ -228,13 +255,20 @@ function AppShell() {
     delete api.defaults.headers.common.Authorization;
     localStorage.removeItem('salbarkain:auth');
     setSession(null);
-    setNotice(message || 'Sign in again to open the command center.');
+    setNotice(message || 'Sign in again to open the admin dashboard.');
     navigate('/admin/login', { replace: true });
   }, [navigate]);
   function requestLogout() { setMobileMenuOpen(false); setLogoutConfirmOpen(true); }
   function logout() {
     // This device stops getting the signed-out account's alerts and badge.
     void turnOffPhoneAlerts(session?.token).catch(() => {}); setIconBadge(0);
+    // The account's pickup passes leave this device too; they come back when the
+    // person signs in again here or on any other device.
+    if (session?.id) {
+      if (readPickupPass()?.accountId === session.id) { localStorage.removeItem(PICKUP_PASS_KEY); localStorage.removeItem(LEGACY_PICKUP_PASS_KEY); setSavedPass(null); setPickupPass(null); }
+      const keptNgoPasses = readNgoPasses().filter(pass => pass.accountId !== session.id);
+      localStorage.setItem('salbarkain_ngo_active_claims', JSON.stringify(keptNgoPasses)); setNgoPasses(keptNgoPasses);
+    }
     delete api.defaults.headers.common.Authorization; localStorage.removeItem('salbarkain:auth'); setSession(null); setMobileMenuOpen(false); setLogoutConfirmOpen(false); navigate('/'); }
   function handlePickupStatusChange(result) {
     if (!['completed', 'expired', 'cancelled', 'recalled'].includes(result?.status)) return;
@@ -260,7 +294,7 @@ function AppShell() {
       const claim = data.data.claim;
       const coordinates = claimBatch.merchantId?.location?.coordinates || null;
       const claimQuantity = Number(claim.quantity || claim.qty || requestedQty);
-      const pass = { paymentMethod: claim.paymentMethod || 'store', paymentStatus: claim.paymentStatus || 'not_required', payment: claim.payment || null, canPayAtStore: claim.canPayAtStore !== false, id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claimQuantity, quantity: claimQuantity, priceAtClaim: claim.priceAtClaim, totalPrice: Number(claim.totalPrice ?? (Number(claim.priceAtClaim || 0) * claimQuantity)), pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: claimBatch.itemName, storeName: claimBatch.merchantId?.storeName || 'Local food partner', storeAddress: claimBatch.merchantId?.address || '', storeContactNumber: claimBatch.merchantId?.contactNumber || '', pickupInstructions: claimBatch.merchantId?.pickupInstructions || '', storeLogoUrl: claimBatch.merchantId?.storefrontPhotoUrl || '', coordinates, batch: claimBatch };
+      const pass = { paymentMethod: claim.paymentMethod || 'store', paymentStatus: claim.paymentStatus || 'not_required', payment: claim.payment || null, canPayAtStore: claim.canPayAtStore !== false, id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claimQuantity, quantity: claimQuantity, priceAtClaim: claim.priceAtClaim, totalPrice: Number(claim.totalPrice ?? (Number(claim.priceAtClaim || 0) * claimQuantity)), pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: claimBatch.itemName, storeName: claimBatch.merchantId?.storeName || 'Local food partner', storeAddress: claimBatch.merchantId?.address || '', storeContactNumber: claimBatch.merchantId?.contactNumber || '', pickupInstructions: claimBatch.merchantId?.pickupInstructions || '', storeLogoUrl: claimBatch.merchantId?.storefrontPhotoUrl || '', coordinates, batch: claimBatch, ...(session?.role === 'user' && session.id ? { accountId: session.id } : {}) };
       savePass(pass); setClaimBatch(null); setPickupPass(pass); setMarketRefresh(value => value + 1);
     } catch (error) {
       if (['BATCH_UNAVAILABLE', 'PICKUP_PASS_EXPIRED', 'BATCH_EXPIRED'].includes(error.response?.data?.code)) {
@@ -316,7 +350,7 @@ function AppShell() {
           </> : session ? <>
             <Link className="header-role-link" to={session.role === 'admin' ? '/admin' : '/workspace'}>
               <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'Admin' : session.role === 'merchant' ? 'Merchant' : session.role === 'user' ? 'Buyer' : 'Verified NGO'}</span>
-              <span className="header-role-destination">{session.role === 'admin' ? 'Command center' : 'Workspace'}</span>
+              {session.role !== 'admin' && <span className="header-role-destination">Workspace</span>}
             </Link>
             <button className="text-button" onClick={requestLogout}>Sign out</button>
           </> : <><button className="text-button" onClick={() => openAuth('login')}>Sign in</button><button className="primary-button compact" onClick={() => openAuth('register', 'user')}>Create account</button></>}
@@ -334,7 +368,7 @@ function AppShell() {
             <Link to="/how-it-works" onClick={() => setMobileMenuOpen(false)}>How it works</Link>
             <Link to="/about" onClick={() => setMobileMenuOpen(false)}>About</Link>
             {session ? <>
-              <Link to={session.role === 'admin' ? '/admin' : session.role === 'user' ? '/profile' : '/workspace'} onClick={() => setMobileMenuOpen(false)}>{session.role === 'admin' ? 'Admin command center' : session.role === 'merchant' ? 'Merchant workspace' : session.role === 'user' ? `My profile (${(session.name || 'Buyer').split(' ')[0]})` : 'NGO workspace'}</Link>
+              <Link to={session.role === 'admin' ? '/admin' : session.role === 'user' ? '/profile' : '/workspace'} onClick={() => setMobileMenuOpen(false)}>{session.role === 'admin' ? 'Admin dashboard' : session.role === 'merchant' ? 'Merchant workspace' : session.role === 'user' ? `My profile (${(session.name || 'Buyer').split(' ')[0]})` : 'NGO workspace'}</Link>
               {messagingOn && <Link to="/messages" onClick={() => setMobileMenuOpen(false)}>Messages{inbox.unreadMessages > 0 ? ` (${inbox.unreadMessages} unread)` : ''}</Link>}
               <button type="button" onClick={() => { setMobileMenuOpen(false); setImpactOpen(true); }}>My impact</button>
               <button type="button" onClick={requestLogout}>Sign out</button>
@@ -347,7 +381,7 @@ function AppShell() {
       </div>
     </header>
     <div className="app-main flex-1 pb-20">
-      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin command center…</p></main>}><AdminQueue session={session} onNotice={setNotice} onSessionUpdate={handleSessionProfileUpdate} onSessionEnded={endAdminSession} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">{session ? 'You are signed in with a buyer or partner account. Sign out, then choose “Sign in as admin”.' : 'Opening the admin sign-in…'}</p>{session && <button className="primary-button" onClick={requestLogout}>Sign out</button>}</section></main> : view === 'dashboard' && session && !['user', 'admin'].includes(session.role) ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'messages' ? <Suspense fallback={<main className="messages-shell"><p className="loading-line">Opening messages…</p></main>}><MessagesPage session={session} onSignIn={() => openAuth('login')} onBrowse={() => navigate(session?.role === 'ngo' ? '/workspace' : '/')} /></Suspense> : view === 'map' && session ? <Suspense fallback={<main className="market-shell rs"><p className="loading-line">Opening the map…</p></main>}><MapPage session={session} /></Suspense> : view === 'how' || view === 'about' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Loading…</p></main>}>{view === 'how' ? <HowItWorksPage /> : <AboutPage />}</Suspense> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
+      {view === 'admin' ? session?.role === 'admin' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening the admin dashboard…</p></main>}><AdminQueue session={session} onNotice={setNotice} onSessionUpdate={handleSessionProfileUpdate} onSessionEnded={endAdminSession} /></Suspense> : <main className="dashboard-shell"><section className="panel"><h1>Admin access required</h1><p className="panel-subtitle">{session ? 'You are signed in with a buyer or partner account. Sign out, then choose “Sign in as admin”.' : 'Opening the admin sign-in…'}</p>{session && <button className="primary-button" onClick={requestLogout}>Sign out</button>}</section></main> : view === 'dashboard' && session && !['user', 'admin'].includes(session.role) ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your partner workspace…</p></main>}><PartnerDashboardPage session={session} onBrowse={() => navigate('/')} onNotice={setNotice} onSavePass={savePass} onPassStatusChange={handlePickupStatusChange} onSessionUpdate={handleSessionProfileUpdate} onPassesChange={saveNgoPasses} /></Suspense> : view === 'profile' && session?.role === 'user' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Opening your profile…</p></main>}><ProfilePage session={session} onSessionUpdate={handleSessionProfileUpdate} /></Suspense> : view === 'messages' ? <Suspense fallback={<main className="messages-shell"><p className="loading-line">Opening messages…</p></main>}><MessagesPage session={session} onSignIn={() => openAuth('login')} onBrowse={() => navigate(session?.role === 'ngo' ? '/workspace' : '/')} /></Suspense> : view === 'map' && session ? <Suspense fallback={<main className="market-shell rs"><p className="loading-line">Opening the map…</p></main>}><MapPage session={session} /></Suspense> : view === 'how' || view === 'about' ? <Suspense fallback={<main className="dashboard-shell"><p className="loading-line">Loading…</p></main>}>{view === 'how' ? <HowItWorksPage /> : <AboutPage />}</Suspense> : !session ? <LandingPage onSignIn={() => openAuth('login')} onRegister={role => openAuth('register', role)} /> : <MarketplacePage session={session} activeClaim={showActivePass ? savedPass : null} onShowPickupPass={openSavedPass} onClaim={setClaimBatch} onPartnerSignIn={() => setLoginOpen(true)} onNotice={setNotice} refreshTrigger={marketRefresh} />}
     </div>
     <RescueToast />
     {session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view) && <ResidentTabBar unreadMessages={inbox.unreadMessages} />}

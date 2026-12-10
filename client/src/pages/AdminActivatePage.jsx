@@ -63,7 +63,7 @@ export default function AdminActivatePage({ onLogin = () => {} }) {
       <SecretField id="ad-activate-code" label="Admin code" autoComplete="off" placeholder="Enter admin code" help="Ask your team lead. Codes are case-sensitive." value={adminCode} onChange={event => setAdminCode(event.target.value)} />
       {error && <p className="ad-error" role="alert">{error}</p>}
       {slow && <p className="ad-wait" role="status">Waking up the server. This can take up to a minute after a quiet spell.</p>}
-      <button className="ad-submit" type="submit" disabled={busy}>{busy ? 'Setting up…' : 'Set password and open the command center'}</button>
+      <button className="ad-submit" type="submit" disabled={busy}>{busy ? 'Setting up…' : 'Set password and open the dashboard'}</button>
     </form>
   </AdminAuthLayout>;
 }

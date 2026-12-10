@@ -1,32 +1,34 @@
-import { Component, useCallback, useEffect, useMemo, useState } from 'react';
-import { CircleMarker, MapContainer, Marker, Popup, useMap } from 'react-leaflet';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../utils/api.js';
-import { ILOILO_CENTER, ILOILO_MAP_OPTIONS, isWithinIloilo } from '../utils/iloiloMap.js';
-import ReliableTileLayer from '../components/ReliableTileLayer.jsx';
-import OfflineIloiloLayer from '../components/OfflineIloiloLayer.jsx';
-import { leafletPinOptions } from '../utils/mapPin.js';
-import DirectionsLink from '../components/DirectionsLink.jsx';
 import AccountSecurityCard from '../components/AccountSecurityCard.jsx';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
-import { InlinePlate, Plate } from '../components/EditorialKit.jsx';
+import { Plate } from '../components/EditorialKit.jsx';
 import AdminChecklist, { markLogSeen } from '../components/admin/AdminChecklist.jsx';
 import AdminTeamPanel from '../components/admin/AdminTeamPanel.jsx';
 import AdminActivityLog from '../components/admin/AdminActivityLog.jsx';
+import AdminReportsPanel from '../components/admin/AdminReportsPanel.jsx';
+import MerchantRatingsPanel from '../components/admin/MerchantRatingsPanel.jsx';
 import PullIndicator from '../components/PullIndicator.jsx';
 import usePullToRefresh from '../utils/usePullToRefresh.js';
 import '@fontsource/instrument-serif/400.css';
 import './LandingPage.css';
 import './AdminTheme.css';
 
+// The admin dashboard opens on "Needs review": partners who applied and open
+// reports. Each section has an English heading with a Hiligaynon line under it.
 const TABS = [
-  ['overview', 'Overview'], ['verifications', 'Partner verification'], ['flagged', 'Trust & safety'],
-  ['ledger', 'Impact ledger'], ['leaderboard', 'Partner recognition'], ['team', 'Admin team'], ['activity', 'Activity log'],
+  { key: 'needs', label: 'Needs review', hil: 'Ang mga nagahulat sa imo desisyon' },
+  { key: 'merchants', label: 'Merchant applications', hil: 'Mga tindahan nga nag-aplay' },
+  { key: 'ngos', label: 'NGO applications', hil: 'Mga organisasyon nga nag-aplay' },
+  { key: 'reports', label: 'Reports', hil: 'Mga report halin sa mga manugbakal kag tindahan' },
+  { key: 'ratings', label: 'Merchant ratings', hil: 'Grado kag komento sang mga manugbakal sa kada tindahan' },
+  { key: 'accounts', label: 'Accounts', hil: 'Mga account sang partner: aktibo, suspendido, ukon ginsikway' },
+  { key: 'team', label: 'Admin team', hil: 'Isa ka account sa kada admin' },
+  { key: 'activity', label: 'Activity log', hil: 'Rekord sang tanan nga ginhimo sang mga admin' },
 ];
-const emptyLeaderboard = () => ({ merchants: [], ngos: [] });
+
 const asArray = (value) => Array.isArray(value) ? value : [];
 const asObject = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const asText = (value, fallback = '—') => typeof value === 'string' && value.trim() ? value : fallback;
@@ -37,138 +39,46 @@ function responseData(response) { return asObject(asObject(response?.data).data)
 function isAuthError(error) { return [401, 403].includes(error?.response?.status); }
 function isWakeError(error) { return !error?.response || [502, 503, 504].includes(error.response.status); }
 
-function UtensilsIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" className="h-7 w-7 text-slate-400"><path strokeLinecap="round" strokeLinejoin="round" d="M7 3v6m3-6v6M5 3v4a3 3 0 0 0 6 0V3M8 10v11M17 3v18m0-18c-2 2.2-3 5.4-3 8h3" /></svg>;
-}
-
-function FlaggedListingCard({ batch, busy, onReview }) {
-  const [imgError, setImgError] = useState(false);
-  const [evidence, setEvidence] = useState(null);
-  const [proofImageError, setProofImageError] = useState(false);
-  const rawPhoto = safeImageUrl(batch?.photoUrl);
-  const photoUrl = typeof rawPhoto === 'string' && /^(https?:\/\/|data:image\/)/i.test(rawPhoto) ? rawPhoto : '';
-
-  useEffect(() => {
-    if (!evidence) return undefined;
-    const closeOnEscape = event => { if (event.key === 'Escape') setEvidence(null); };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [evidence]);
-
-  return <>
-    <article className="admin-flagged-row">
-      <div className="admin-flagged-main">
-        <div className="admin-flagged-photo">
-          {photoUrl && !imgError
-            ? <img src={photoUrl} alt={asText(batch?.itemName, 'Surplus food listing')} onError={() => setImgError(true)} className="admin-flagged-photo-image" />
-            : <span role="img" aria-label={asText(batch?.itemName, 'Food listing photo unavailable')}><UtensilsIcon /></span>}
-        </div>
-        <div className="admin-flagged-content">
-          <h3>{asText(batch?.itemName, 'Surplus listing')}</h3>
-          <p>{asText(batch?.merchantId?.storeName, 'Local food partner')} · {locationText(batch?.merchantId?.barangay, 'General Area')}, {locationText(batch?.merchantId?.municipality, 'Iloilo City')}</p>
-          <p>{batch?.foodSafetyFlagged ? `${formatNumber(batch?.verifiedSpoilageFlags || 0)} verified spoilage strikes` : `${formatNumber(batch?.verifiedTotalFlags || 0)} verified reports`} · {formatNumber(batch?.reportCount)} total reports · {formatNumber(batch?.remainingQty)} portions remaining</p>
-          {(batch?.reportLogs || []).map((log, reportIndex) => {
-            const proofUrl = safeImageUrl(log?.photoUrl);
-            return <p className="admin-report-note" key={`${batch._id}-report-${reportIndex}`}>
-              <strong>{log.isVerifiedClaimer ? 'Verified claimer' : 'Visitor'} · {log.reasonType || 'general'}:</strong> {log.note || 'No note provided'}
-              {proofUrl && <button type="button" className="ml-2 inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-amber-100/60" onClick={() => { setProofImageError(false); setEvidence({ ...log, photoUrl: proofUrl }); }}>View photo proof</button>}
-            </p>;
-          })}
-          <small>Reported {batch?.updatedAt && Number.isFinite(new Date(batch.updatedAt).getTime()) ? new Date(batch.updatedAt).toLocaleString() : 'date unavailable'}</small>
-          <span className={`admin-status-badge ${batch?.foodSafetyFlagged ? 'pending' : ''}`}>{batch?.foodSafetyFlagged ? 'Food safety review' : batch?.status === 'flagged' ? 'Hidden from marketplace' : 'Reports under review'}</span>
-        </div>
-      </div>
-      <div className="admin-flag-actions">
-        <button type="button" className="primary-button compact" disabled={busy} onClick={() => onReview(batch?._id, 'recall')}>Issue emergency recall</button>
-        <button type="button" className="secondary-button compact" disabled={busy} onClick={() => onReview(batch?._id, 'dismiss')}>Dismiss &amp; restore</button>
-        <button type="button" className="secondary-button compact admin-suspend-button" disabled={busy} onClick={() => onReview(batch?._id, 'suspend')}>Suspend merchant</button>
-      </div>
-    </article>
-    {evidence && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/70 p-4 backdrop-blur-xs" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setEvidence(null); }}>
-      <section className="w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="report-evidence-title">
-        <header className="flex items-start justify-between gap-4 border-b border-slate-200 p-4 sm:p-5"><div><p className="eyebrow">Report evidence</p><h2 id="report-evidence-title" className="text-xl font-semibold text-[#0F172A]">{evidence.reasonType === 'spoilage' ? 'Spoilage report' : 'General report'}</h2></div><button type="button" className="close-button" aria-label="Close photo proof" onClick={() => setEvidence(null)}>×</button></header>
-        <div className="grid gap-4 p-4 sm:p-5 md:grid-cols-[minmax(0,1.5fr)_minmax(220px,1fr)]">
-          <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100">{proofImageError ? <p className="p-6 text-center text-sm text-slate-600">This evidence image could not be displayed.</p> : <img src={evidence.photoUrl} alt="Buyer-submitted report evidence" className="max-h-[65vh] w-full object-contain" onError={() => setProofImageError(true)} />}</div>
-          <div className="space-y-4"><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Report type</p><p className="font-medium text-[#0F172A]">{evidence.reasonType === 'spoilage' ? 'Spoiled / expired / unsafe food' : 'Misleading listing / store closed'}</p></div><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reporter</p><p className="font-medium text-[#0F172A]">{evidence.isVerifiedClaimer ? 'Verified claimer' : 'Visitor'}</p></div><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reporter note</p><p className="whitespace-pre-wrap break-words text-sm text-slate-700">{evidence.note || 'No note provided.'}</p></div><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Submitted</p><p className="text-sm text-slate-700">{evidence.reportedAt && Number.isFinite(new Date(evidence.reportedAt).getTime()) ? new Date(evidence.reportedAt).toLocaleString() : 'Timestamp unavailable'}</p></div></div>
-        </div>
-        <footer className="flex justify-end border-t border-slate-200 p-4"><button type="button" className="secondary-button" onClick={() => setEvidence(null)}>Close evidence</button></footer>
-      </section>
-    </div>}
-  </>;
-}
-
-function MapPins({ features }) {
-  return asArray(features).map((feature, index) => {
-    const coordinates = asArray(feature?.geometry?.coordinates);
-    const lng = Number(coordinates[0]); const lat = Number(coordinates[1]);
-    if (!isWithinIloilo(lat, lng)) return null;
-    const info = asObject(feature?.properties);
-    const icon = L.divIcon(leafletPinOptions());
-    return <Marker key={`${asText(info.storeName, 'partner')}-${index}`} position={[lat, lng]} icon={icon} title={asText(info.storeName, 'Food partner')} alt={`${asText(info.storeName, 'Food partner')} map pin`}><Popup><p className="map-popup-title">{asText(info.storeName, 'Food partner')}</p><p className="map-popup-place">{[asText(info.barangay, ''), asText(info.municipality, '')].filter(Boolean).join(', ')}</p><DirectionsLink lat={lat} lng={lng} storeName={asText(info.storeName, 'Food partner')} /></Popup></Marker>;
-  });
-}
-
-function HotspotCircles({ features }) {
-  return asArray(features).map((feature, index) => {
-    const coordinates = asArray(feature?.geometry?.coordinates);
-    const lng = Number(coordinates[0]); const lat = Number(coordinates[1]);
-    if (!isWithinIloilo(lat, lng)) return null;
-    const weight = Math.max(1, Number(feature?.properties?.weight) || 1);
-    return <CircleMarker key={`hotspot-${index}`} center={[lat, lng]} radius={Math.min(15, 5 + Math.sqrt(weight))} pathOptions={{ color: '#D97706', weight: 1.5, fillColor: '#D97706', fillOpacity: 0.22 }} interactive={false} />;
-  });
-}
-
-function RefreshOverviewMap() {
-  const map = useMap();
-  useEffect(() => {
-    let frame;
-    const refresh = () => {
-      window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(() => map.invalidateSize({ pan: false }));
-    };
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refresh);
-    observer?.observe(map.getContainer());
-    window.addEventListener('resize', refresh);
-    refresh();
-    return () => { window.cancelAnimationFrame(frame); observer?.disconnect(); window.removeEventListener('resize', refresh); };
-  }, [map]);
-  return null;
-}
-
-function FocusMapArea({ area }) {
-  const map = useMap();
-  useEffect(() => {
-    if (Array.isArray(area?.coordinates) && area.coordinates.length === 2 && area.coordinates.every(Number.isFinite)) {
-      map.flyTo(area.coordinates, 14, { duration: 0.45 });
-    }
-    // Stop a fly animation still running when the map closes (leaving the page mid-zoom).
-    return () => { try { map.stop(); } catch { /* map already removed */ } };
-  }, [area, map]);
-  return null;
-}
 
 function formatNumber(value, digits = 0) {
   const numeric = Number(value);
   return new Intl.NumberFormat('en-PH', { maximumFractionDigits: digits }).format(Number.isFinite(numeric) ? numeric : 0);
 }
 
-class AdminMapBoundary extends Component {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(error) { console.error('Admin heatmap failed:', error?.message || 'Unknown map error'); }
-  render() {
-    if (this.state.failed) return this.props.fallback || <div className="empty-state admin-map-empty" role="status"><h3>Iloilo map is unavailable</h3><p>The Barangay Grid is still available for this overview.</p></div>;
-    return this.props.children;
-  }
-}
-
 function AdminSkeleton() {
-  return <div className="admin-skeleton" aria-label="Loading admin command center" aria-busy="true"><div className="admin-skeleton-kpis">{[1, 2, 3, 4].map(item => <div key={item} className="admin-skeleton-block" />)}</div><div className="admin-skeleton-block admin-skeleton-content" /><div className="admin-skeleton-block admin-skeleton-content" /></div>;
+  return <div className="admin-skeleton" aria-label="Loading the admin dashboard" aria-busy="true"><div className="admin-skeleton-block admin-skeleton-content" /><div className="admin-skeleton-block admin-skeleton-content" /></div>;
 }
 
 function statusLabel(value) {
   const status = value === 'verified' ? 'verified' : ['rejected', 'suspended'].includes(value) ? value : 'pending';
   return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+const accountStatusOf = user => user?.verificationStatus || (user?.verified ? 'verified' : 'pending');
+const pausedUntilText = user => (user?.suspendedUntil ? new Date(user.suspendedUntil).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+
+// One partner (store or NGO) with the actions that fit its status.
+function PartnerCard({ user, busy, onInspect, onDecision, onDelete }) {
+  const accountStatus = accountStatusOf(user);
+  const name = user?.storeName || user?.organizationName || user?.name || 'Partner account';
+  const image = safeImageUrl(user?.storefrontPhotoUrl);
+  const reports = Number(user?.confirmedReports) || 0;
+  return <article className="admin-account-card">
+    <div className="admin-account-card-head"><div className="admin-account-avatar">{image ? <img src={image} alt="" onError={event => { event.currentTarget.hidden = true; }} /> : <span>{String(name).trim().charAt(0).toUpperCase() || 'P'}</span>}</div><div className="admin-account-card-title"><strong>{name}</strong><div><span className="admin-role-tag">{user?.role === 'ngo' ? 'NGO / shelter' : 'Merchant'}</span><span className={`admin-status-badge ${accountStatus}`}>{statusLabel(accountStatus)}</span></div></div></div>
+    <div className="admin-account-card-meta"><span>{locationText(user?.barangay, 'General Area')}, {locationText(user?.municipality, 'Iloilo City')}</span><span>{user?.createdAt && Number.isFinite(new Date(user.createdAt).getTime()) ? `Applied ${new Date(user.createdAt).toLocaleDateString()}` : 'Application date unavailable'}</span>{accountStatus !== 'pending' && <strong>{formatNumber(user?.totalRescuesCompleted)} completed rescues</strong>}{user?.role === 'merchant' && reports > 0 && <span className="admin-account-reports">{reports} of 9 confirmed reports{user?.suspendedUntil ? ` · paused until ${pausedUntilText(user)}` : ''}</span>}</div>
+    {['rejected', 'suspended'].includes(accountStatus) && <p className="admin-account-reason"><span>{accountStatus === 'suspended' ? 'Suspension reason' : 'Rejection reason'}</span>{user?.rejectionReason || 'No reason was recorded.'}</p>}
+    {['rejected', 'suspended'].includes(accountStatus) && !user?.hasVerificationDocument && <p className="admin-account-note">No permit on file, so it can’t be restored until the partner uploads one.</p>}
+    <div className="admin-account-card-actions">
+      <button type="button" className="secondary-button compact" onClick={() => onInspect(user)}>{accountStatus === 'pending' ? 'Review permit' : 'View permit'}</button>
+      {accountStatus === 'pending' && <><button type="button" className="primary-button compact" disabled={busy || !user?.hasVerificationDocument} onClick={() => onDecision('approve', user)}>{busy ? 'Saving…' : 'Approve & verify'}</button><button type="button" className="secondary-button compact admin-suspend-button" disabled={busy} onClick={() => onInspect(user)}>Reject</button></>}
+      {accountStatus === 'verified' && <button type="button" className="secondary-button compact admin-suspend-button" disabled={busy} onClick={() => onDecision('suspend', user)}>{busy ? 'Saving…' : 'Suspend account'}</button>}
+      {['rejected', 'suspended'].includes(accountStatus) && <><button type="button" className="primary-button compact" disabled={busy || !user?.hasVerificationDocument} onClick={() => onDecision('approve', user)}>{busy ? 'Saving…' : 'Restore access'}</button><button type="button" className="secondary-button compact admin-delete-button" disabled={busy} onClick={() => onDelete(user)}>Delete account</button></>}
+    </div>
+  </article>;
+}
+
+function SectionHead({ id, title, hil, note, count }) {
+  return <div className="ad-panel-head"><div><h2 id={id}>{title}</h2><p className="ad-hil" lang="hil">{hil}</p>{note && <p className="panel-subtitle">{note}</p>}</div>{count != null && <span className="admin-count">{count}</span>}</div>;
 }
 
 // Admin-only fix for a partner whose barangay or municipality was entered wrongly
@@ -219,27 +129,14 @@ function VerificationDialog({ user, documentUrl, rejectionReason, setRejectionRe
   </div>;
 }
 
-function PartnerProgressSection({ title, partners, target, nameKey, busy, onCertification, onPreview }) {
-  return <section className="panel admin-partner-progress-section"><div className="admin-ledger-heading"><div><h2>{title}</h2><p className="panel-subtitle">Verified partners ranked by completed rescue packs.</p></div><span className="admin-count">{partners.length} partners</span></div>{partners.length ? <div className="admin-partner-progress-list">{partners.map(partner => { const rescues = Math.max(0, Number(partner?.rescues) || 0); const progress = Math.min(100, rescues / target * 100); const eligible = rescues >= target; const name = partner?.[nameKey] || 'Verified partner'; return <article className="admin-partner-progress-row" key={partner?.id || name}><div className="admin-partner-progress-head"><div><strong>{asText(name, 'Verified partner')}</strong><small>{locationText(partner?.barangay, 'General Area')}, {locationText(partner?.municipality, 'Iloilo City')}</small></div><b>{formatNumber(rescues)} / {formatNumber(target)} packs</b></div><div className="admin-grid-bar-track" role="progressbar" aria-label={`${name} progress to zero-waste certificate`} aria-valuemin="0" aria-valuemax={target} aria-valuenow={Math.min(target, rescues)}><span style={{ width: `${progress}%` }} /></div><div className="admin-partner-progress-foot"><span>{formatNumber(Math.round(progress))}% · {formatNumber(Number((rescues * 0.5).toFixed(2)), 2)} kg food diverted</span>{eligible ? <span className="admin-status-badge verified">{partner?.zeroWasteCertified ? 'Certified Zero-Waste Partner' : 'Certificate eligible'}</span> : <span className="admin-progress-remaining">{formatNumber(target - rescues)} packs to certificate</span>}</div><div className="admin-account-card-actions">{eligible && <><button type="button" className="secondary-button compact" onClick={() => onPreview(partner, target)}>Preview Certificate</button><button type="button" className={partner?.zeroWasteCertified ? 'secondary-button compact' : 'primary-button compact'} disabled={busy === partner?.id} onClick={() => onCertification(partner, !partner?.zeroWasteCertified)}>{partner?.zeroWasteCertified ? 'Revoke certificate' : 'Issue certificate badge'}</button></>}</div></article>; })}</div> : <div className="empty-state"><p>Verified partners will appear here as they post and rescue surplus food.</p></div>}</section>;
-}
-
 export default function AdminQueue({ session = {}, onNotice = () => {}, onSessionUpdate, onSessionEnded = () => {} }) {
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState('needs');
   useEffect(() => { if (tab === 'activity' && session.id) markLogSeen(session.id); }, [tab, session.id]);
-  const [overviewMapView, setOverviewMapView] = useState('map');
-  const [focusedArea, setFocusedArea] = useState(null);
-  const [overview, setOverview] = useState({});
   const [verifications, setVerifications] = useState([]);
-  const [flaggedBatches, setFlaggedBatches] = useState([]);
-  const [activeBatches, setActiveBatches] = useState([]);
-  const [activeBatchesAvailable, setActiveBatchesAvailable] = useState(false);
-  const [menroStats, setMenroStats] = useState([]);
-  const [leaderboard, setLeaderboard] = useState(emptyLeaderboard);
-  const [verificationCounts, setVerificationCounts] = useState({ pending: 0, verified: 0, rejected: 0, all: 0 });
-  const [statusFilter, setStatusFilter] = useState('pending');
+  const [setup, setSetup] = useState({});
+  const [openReports, setOpenReports] = useState(0);
+  const [statusFilter, setStatusFilter] = useState('verified');
   const [accountSearch, setAccountSearch] = useState(''); const [roleFilter, setRoleFilter] = useState('all');
-  const [flaggedFilter, setFlaggedFilter] = useState('all');
-  const [ledgerMunicipality, setLedgerMunicipality] = useState('all'); const [certificatePartner, setCertificatePartner] = useState(null);
   const [selected, setSelected] = useState(null); const [documentUrl, setDocumentUrl] = useState(''); const [rejectionReason, setRejectionReason] = useState('');
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [waking, setWaking] = useState(false);
   const [confirmation, setConfirmation] = useState(null); const [confirmationBusy, setConfirmationBusy] = useState(false); const [confirmReason, setConfirmReason] = useState('');
@@ -250,32 +147,21 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
     setError(''); setWaking(false);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const [overviewResponse, verificationsResponse, flaggedResponse, leaderboardResponse, batchResponse] = await Promise.all([
-          api.get('/admin/overview'), api.get('/admin/verifications?status=all'), api.get('/admin/flagged'), api.get('/admin/leaderboard'),
-          api.get('/batches', { params: { limit: 100 } }).catch(() => null),
+        const [verificationsResponse, setupResponse, reportsResponse] = await Promise.all([
+          api.get('/admin/verifications?status=all'),
+          api.get('/admin/setup').catch(() => null),
+          api.get('/admin/reports', { params: { status: 'open' } }).catch(() => null),
         ]);
-        const overviewData = responseData(overviewResponse);
-        const verificationData = responseData(verificationsResponse);
-        const flaggedData = responseData(flaggedResponse);
-        const leaderboardData = responseData(leaderboardResponse);
-        const batchData = responseData(batchResponse);
-        const ledger = asArray(overviewData.ledger);
-        const features = asArray(overviewData.heatmap?.features).filter(feature => feature?.geometry?.type === 'Point');
-        setOverview({ ...overviewData, ledger, heatmap: { ...asObject(overviewData.heatmap), features } });
-        setMenroStats(ledger);
-        setVerifications(asArray(verificationData.applicants));
-        setVerificationCounts({ pending: Number(verificationData.counts?.pending) || 0, verified: Number(verificationData.counts?.verified) || 0, rejected: Number(verificationData.counts?.rejected) || 0, all: Number(verificationData.counts?.all) || 0 });
-        setFlaggedBatches(asArray(flaggedData.batches));
-        setActiveBatches(asArray(batchData.batches));
-        setActiveBatchesAvailable(Boolean(batchResponse));
-        setLeaderboard({ merchants: asArray(leaderboardData.merchants), ngos: asArray(leaderboardData.ngos) });
+        setVerifications(asArray(responseData(verificationsResponse).applicants));
+        setSetup(asObject(responseData(setupResponse).setup));
+        setOpenReports(Number(asObject(responseData(reportsResponse).counts).open) || 0);
         setLoading(false); setWaking(false); return true;
       } catch (loadError) {
         if (isAuthError(loadError)) { setLoading(false); onSessionEnded(loadError?.response?.data?.message); return false; }
         if (isWakeError(loadError) && attempt === 0) { setWaking(true); await delay(1700); continue; }
         setError(isWakeError(loadError)
           ? 'The server is still waking up. Please retry in a moment.'
-          : loadError?.response?.data?.message || 'Admin command center could not load.');
+          : loadError?.response?.data?.message || 'The admin dashboard could not load.');
         setLoading(false); setWaking(false); return false;
       }
     }
@@ -284,7 +170,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
 
   useEffect(() => { load(); }, [load]);
   // Pull down (or keep scrolling up at the top) to refresh, like the buyer side.
-  // The team and activity tabs reload their own lists when refreshKey changes.
+  // The reports, ratings, team and activity tabs reload their own lists when refreshKey changes.
   const [refreshKey, setRefreshKey] = useState(0);
   const pull = usePullToRefresh(async () => { setRefreshKey(key => key + 1); await load({ quiet: true }); });
   // Coming back to the tab after a while also brings the numbers up to date,
@@ -347,25 +233,6 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
     finally { setBusy(''); }
   }
 
-  async function reviewFlag(batchId, action) {
-    if (!batchId) return;
-    if (['suspend', 'recall'].includes(action)) {
-      const batch = flaggedBatches.find(item => String(item?._id) === String(batchId));
-      const merchantName = batch?.merchantId?.storeName || 'The listing merchant';
-      setConfirmation({ title: action === 'recall' ? 'Issue Emergency Safety Recall?' : 'Suspend Merchant?', message: action === 'recall' ? `Hide “${batch?.itemName || 'this listing'}” and cancel its active pickup passes?` : `Suspend ${merchantName} and withdraw its active listings?`, confirmLabel: action === 'recall' ? 'Recall & cancel passes' : 'Suspend merchant', variant: 'danger', run: () => saveFlagReview(batchId, action) });
-      return;
-    }
-    return saveFlagReview(batchId, action);
-  }
-
-  async function saveFlagReview(batchId, action) {
-    if (!batchId) return;
-    setBusy(batchId);
-    try { await api.patch(`/admin/flagged/${encodeURIComponent(batchId)}`, { action }); await load({ quiet: true }); onNotice(action === 'restore' ? 'Listing restored.' : action === 'dismiss' ? 'Reports dismissed, reporter strikes recorded, and listing restored.' : action === 'recall' ? 'Safety recall issued and pending pickup passes cancelled.' : 'Merchant suspended and active listings withdrawn.'); }
-    catch (actionError) { onNotice(actionError.response?.data?.message || 'The flagged listing action could not be saved.'); }
-    finally { setBusy(''); }
-  }
-
   async function confirmAdminAction() {
     if (!confirmation?.run || confirmationBusy) return;
     setConfirmationBusy(true);
@@ -373,131 +240,77 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
     finally { setConfirmationBusy(false); setConfirmation(null); setConfirmReason(''); }
   }
 
-  async function setCertification(row, certified) {
-    if (!row?.id) return;
-    setBusy(row.id);
-    try { await api.patch(`/admin/leaderboard/${encodeURIComponent(row.id)}/certification`, { certified }); await load({ quiet: true }); onNotice(certified ? 'Zero-waste recognition issued.' : 'Zero-waste recognition revoked.'); }
-    catch (actionError) { onNotice(actionError.response?.data?.message || 'Recognition status could not be changed.'); }
-    finally { setBusy(''); }
-  }
 
-  async function exportLedger(municipality = ledgerMunicipality) {
-    try {
-      const { data } = await api.get('/admin/export-menro', { responseType: 'blob', params: municipality === 'all' ? {} : { municipality } });
-      const url = URL.createObjectURL(data); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `salbarkain-impact-${municipality === 'all' ? 'all-areas' : municipality.toLowerCase().replace(/\s+/g, '-')}.csv`; anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (exportError) { onNotice(exportError.response?.data?.message || 'The impact report could not be downloaded.'); }
-  }
-
-  const jurisdiction = asText(overview.jurisdiction?.label, session.assignedMunicipality === 'ALL' || !session.assignedMunicipality ? 'All partner areas' : `Municipality of ${session.assignedMunicipality}`);
-  const kpis = asObject(overview.kpis); const features = asArray(overview.heatmap?.features);
-  const pendingCount = Number(kpis.pendingReviewsCount ?? verifications.filter(user => (user?.verificationStatus || (user?.verified ? 'verified' : 'pending')) === 'pending').length) || 0;
-  const safetyReviewCount = flaggedBatches.filter(batch => batch?.foodSafetyFlagged).length;
-  const scopedActiveBatches = activeBatches.filter(batch => session.assignedMunicipality === 'ALL' || !session.assignedMunicipality || String(batch?.merchantId?.municipality || '').trim().toLowerCase() === String(session.assignedMunicipality).trim().toLowerCase());
-  const barangayRows = useMemo(() => {
-    const rows = new Map();
-    for (const item of asArray(menroStats)) {
-      const barangay = locationText(item?.barangay, 'General Area');
-      const municipality = locationText(item?.municipality, 'Iloilo City');
-      const key = `${municipality.toLowerCase()}|${barangay.toLowerCase()}`;
-      rows.set(key, { key, barangay, municipality, mealsSaved: Number(item?.mealsSaved) || 0, foodDivertedKg: Number(item?.foodDivertedKg) || 0, activeStores: 0, coordinates: null });
-    }
-    for (const feature of features) {
-      const props = asObject(feature?.properties);
-      const coordinates = asArray(feature?.geometry?.coordinates);
-      const lng = Number(coordinates[0]); const lat = Number(coordinates[1]);
-      const barangay = locationText(props.barangay, 'General Area');
-      const municipality = locationText(props.municipality, 'Iloilo City');
-      const key = `${municipality.toLowerCase()}|${barangay.toLowerCase()}`;
-      if (!rows.has(key)) rows.set(key, { key, barangay, municipality, mealsSaved: 0, foodDivertedKg: 0, activeStores: 0, coordinates: null });
-      if (!rows.get(key).coordinates && isWithinIloilo(lat, lng)) rows.get(key).coordinates = [lat, lng];
-    }
-    for (const batch of scopedActiveBatches) {
-      const barangay = locationText(batch?.merchantId?.barangay, 'General Area');
-      const municipality = locationText(batch?.merchantId?.municipality, 'Iloilo City');
-      const key = `${municipality.toLowerCase()}|${barangay.toLowerCase()}`;
-      if (!rows.has(key)) rows.set(key, { key, barangay, municipality, mealsSaved: 0, foodDivertedKg: 0, activeStores: 0, coordinates: null });
-      const coordinates = asArray(batch?.merchantId?.location?.coordinates);
-      if (!rows.get(key).coordinates && coordinates.length === 2 && isWithinIloilo(Number(coordinates[1]), Number(coordinates[0]))) rows.get(key).coordinates = [Number(coordinates[1]), Number(coordinates[0])];
-      const activeMerchantIds = rows.get(key).activeMerchantIds || new Set();
-      activeMerchantIds.add(String(batch?.merchantId?._id || batch?.merchantId?.id || batch?.merchantId?.storeName || ''));
-      rows.get(key).activeMerchantIds = activeMerchantIds;
-    }
-    return [...rows.values()].map(row => ({ ...row, activeStores: row.activeMerchantIds?.size || 0 })).sort((a, b) => b.foodDivertedKg - a.foodDivertedKg || b.activeStores - a.activeStores).slice(0, 6);
-  }, [menroStats, features, scopedActiveBatches]);
-  const maxBarangayKg = Math.max(1, ...barangayRows.map(row => row.foodDivertedKg));
+  const jurisdiction = session.assignedMunicipality === 'ALL' || !session.assignedMunicipality ? 'All partner areas' : `Municipality of ${session.assignedMunicipality}`;
+  const pendingMerchants = useMemo(() => verifications.filter(user => user?.role !== 'ngo' && accountStatusOf(user) === 'pending'), [verifications]);
+  const pendingNgos = useMemo(() => verifications.filter(user => user?.role === 'ngo' && accountStatusOf(user) === 'pending'), [verifications]);
+  const accountCounts = useMemo(() => verifications.reduce((total, user) => {
+    const status = accountStatusOf(user);
+    if (status === 'verified') total.verified += 1; else if (['rejected', 'suspended'].includes(status)) total.rejected += 1;
+    if (status !== 'pending') total.all += 1;
+    return total;
+  }, { verified: 0, rejected: 0, all: 0 }), [verifications]);
   const filteredAccounts = useMemo(() => verifications.filter(user => {
     const status = user?.verificationStatus || (user?.verified ? 'verified' : 'pending');
-    const matchesStatus = statusFilter === 'rejected-suspended' ? status === 'rejected' || status === 'suspended' : statusFilter === 'all' || status === statusFilter;
+    const matchesStatus = statusFilter === 'rejected-suspended' ? status === 'rejected' || status === 'suspended' : statusFilter === 'all' ? status !== 'pending' : status === statusFilter;
     const matchesRole = roleFilter === 'all' || user?.role === (roleFilter === 'merchants' ? 'merchant' : 'ngo');
     const haystack = [user?.storeName, user?.organizationName, user?.name, user?.municipality, user?.barangay, user?.address].filter(Boolean).join(' ').toLowerCase();
     return matchesStatus && matchesRole && (!accountSearch.trim() || haystack.includes(accountSearch.trim().toLowerCase()));
   }), [verifications, statusFilter, roleFilter, accountSearch]);
-  const visibleLedger = useMemo(() => ledgerMunicipality === 'all' ? menroStats : menroStats.filter(row => row?.municipality === ledgerMunicipality), [menroStats, ledgerMunicipality]);
-  const ledgerTotals = useMemo(() => visibleLedger.reduce((total, row) => ({ meals: total.meals + (Number(row?.mealsSaved) || 0), foodKg: total.foodKg + (Number(row?.foodDivertedKg) || 0), co2Kg: total.co2Kg + (Number(row?.co2PreventedKg) || 0) }), { meals: 0, foodKg: 0, co2Kg: 0 }), [visibleLedger]);
-  const filteredFlaggedBatches = useMemo(() => flaggedBatches.filter(batch => flaggedFilter === 'all' || (flaggedFilter === 'safety' ? batch?.foodSafetyFlagged : !batch?.foodSafetyFlagged)), [flaggedBatches, flaggedFilter]);
+
+  const counts = { needs: pendingMerchants.length + pendingNgos.length + openReports, merchants: pendingMerchants.length, ngos: pendingNgos.length, reports: openReports };
+  const cardProps = user => ({ user, busy: busy === user?.id, onInspect: inspect => { setSelected(inspect); setRejectionReason(''); }, onDecision: reviewApplicant, onDelete: requestDeletePartner });
+  const applicationList = (rows, role) => rows.length
+    ? <div className="admin-account-cards ad-application-cards">{rows.map((user, index) => <PartnerCard key={user?.id || `${role}-${index}`} {...cardProps(user)} />)}</div>
+    : <p className="ad-empty">{role === 'ngo' ? 'No NGO applications are waiting.' : 'No store applications are waiting.'}</p>;
+  const current = TABS.find(item => item.key === tab) || TABS[0];
 
   return <main className="dashboard-shell admin-command-center ad-dashboard">
-    <PullIndicator {...pull} label="Updating the command center" />
+    <PullIndicator {...pull} label="Updating the admin dashboard" />
     <header className="ad-hero">
       <div className="ad-hero-copy">
-        <h1 className="ad-display">Admin c<InlinePlate kind="rescued" letter />mmand center</h1>
-        <p>Verify partners, review food-safety reports and follow rescues barangay by barangay.</p>
-        <div className="ad-hero-meta"><span className="ad-jurisdiction">{jurisdiction}</span><span>Signed in as {asText(session.name, 'SalbarKain admin')}</span></div>
+        <h1 className="ad-display">SalbarKain</h1>
+        <p className="ad-hero-hil" lang="hil">Diri makita mo ang mga nag-aplay kag ang mga report nga nagahulat sa imo desisyon.</p>
+        <div className="ad-hero-meta"><span className="ad-jurisdiction">{jurisdiction}</span><span>Signed in as {asText(session.name, 'Admin')}</span></div>
       </div>
       <div className="ad-hero-art" aria-hidden="true"><Plate kind="shield" swoosh="amber" at="bl" eager sizes="(max-width: 760px) 120px, 300px" /><Plate kind="pandesal" swoosh="coral" at="tr" eager sizes="140px" /></div>
     </header>
-    <div className="admin-tabs" role="tablist" aria-label="Admin command center sections">{TABS.map(([key, label]) => { const count = key === 'verifications' ? pendingCount : key === 'flagged' ? flaggedBatches.length : 0; return <button key={key} type="button" role="tab" aria-selected={tab === key} className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => { if (key === 'verifications') setStatusFilter('pending'); setTab(key); }}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} items need review`}>{formatNumber(count)}</span>}</button>; })}</div>
+    <div className="admin-tabs" role="tablist" aria-label="Admin dashboard sections">{TABS.map(({ key, label }) => { const count = counts[key] || 0; return <button key={key} type="button" role="tab" id={`ad-tab-${key}`} aria-selected={tab === key} aria-controls="ad-tab-panel" className={`filter-pill ${tab === key ? 'active' : ''}`} onClick={() => setTab(key)}><span>{label}</span>{count > 0 && <span className="admin-tab-count" aria-label={`${count} waiting`}>{formatNumber(count)}</span>}</button>; })}</div>
     {waking && <div className="alert-banner admin-wake-banner" role="status"><span>Waking up the server—retrying…</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry now</button></div>}
     {error && <div className="alert-banner admin-error-banner" role="alert"><span>{error}</span><button className="secondary-button compact" onClick={() => load()} disabled={loading}>Retry</button></div>}
+    <div id="ad-tab-panel" role="tabpanel" aria-labelledby={`ad-tab-${current.key}`} className="ad-tab-panel">
     {loading ? <AdminSkeleton /> : <>
-      {tab === 'overview' && <>
-        <AdminChecklist session={session} setup={asObject(overview.setup)} pendingCount={pendingCount} flaggedCount={flaggedBatches.length} onGo={setTab} />
-        <section className="admin-kpi-grid">
-          <article className="panel admin-kpi"><span>Total meals rescued</span><strong>{formatNumber(kpis.mealsSaved)} packs</strong><small className="admin-kpi-note admin-kpi-positive">+100% landfill diverted</small></article>
-          <article className="panel admin-kpi"><span>Food waste diverted</span><strong>{formatNumber(kpis.foodDivertedKg, 1)} kg</strong><small className="admin-kpi-note">RA 9003 organic diversion tally</small></article>
-          <article className="panel admin-kpi"><span>CO₂e prevented</span><strong>{formatNumber(kpis.co2PreventedKg, 1)} kg</strong><small className="admin-kpi-note">UNEP 1.25 kg CO₂e / pack factor</small></article>
-          <button type="button" className={`panel admin-kpi admin-kpi-action ${pendingCount > 0 ? 'is-pending' : ''}`} disabled={pendingCount === 0} onClick={() => { setStatusFilter('pending'); setTab('verifications'); }}><span>Pending KYB approvals</span><strong>{formatNumber(pendingCount)}</strong><small className="admin-kpi-note">{pendingCount > 0 ? 'Review now →' : 'No applications waiting'}</small></button>
+      {tab === 'needs' && <>
+        <section className="panel ad-needs" aria-labelledby="ad-needs-title">
+          <SectionHead id="ad-needs-title" title="Needs review" hil={current.hil} note={counts.needs ? 'Partners who applied and reports that haven’t been reviewed yet.' : 'Everything is reviewed. New applications and reports will show up here.'} count={`${formatNumber(counts.needs)} waiting`} />
+          <div className="ad-needs-grid">
+            <section className="ad-needs-block" aria-labelledby="ad-needs-merchants"><div className="ad-needs-head"><h3 id="ad-needs-merchants">Merchant applications <span>{pendingMerchants.length}</span></h3>{pendingMerchants.length > 3 && <button type="button" className="text-button" onClick={() => setTab('merchants')}>See all</button>}</div>{applicationList([...pendingMerchants].reverse().slice(0, 3), 'merchant')}</section>
+            <section className="ad-needs-block" aria-labelledby="ad-needs-ngos"><div className="ad-needs-head"><h3 id="ad-needs-ngos">NGO applications <span>{pendingNgos.length}</span></h3>{pendingNgos.length > 3 && <button type="button" className="text-button" onClick={() => setTab('ngos')}>See all</button>}</div>{applicationList([...pendingNgos].reverse().slice(0, 3), 'ngo')}</section>
+            <div className="ad-needs-block ad-needs-reports"><AdminReportsPanel compact limit={4} refreshKey={refreshKey} onChanged={() => load({ quiet: true })} onNotice={onNotice} onSeeAll={() => setTab('reports')} /></div>
+          </div>
         </section>
-
-        <section className="admin-intelligence-grid">
-          <article className="panel admin-intelligence-map">
-            <div className="admin-intelligence-heading"><div><p className="eyebrow">Municipal intelligence</p><h2>Iloilo food rescue & surplus map</h2><p className="panel-subtitle">Verified partner locations and rescue activity.</p></div><div className="admin-map-toggle" role="group" aria-label="Overview map display"><button type="button" className={overviewMapView === 'map' ? 'active' : ''} aria-pressed={overviewMapView === 'map'} onClick={() => setOverviewMapView('map')}>Heatmap & pins</button><button type="button" className={overviewMapView === 'grid' ? 'active' : ''} aria-pressed={overviewMapView === 'grid'} onClick={() => setOverviewMapView('grid')}>Barangay grid</button></div></div>
-            {overviewMapView === 'map' ? <AdminMapBoundary fallback={<div className="admin-barangay-grid" role="status"><p className="admin-grid-note">Live map is unavailable right now. Iloilo rescue data remains available below.</p>{barangayRows.length ? barangayRows.map(row => <article key={row.key}><div><strong>{row.barangay}</strong><span>{row.municipality}</span></div><b>{formatNumber(row.foodDivertedKg, 1)} kg</b></article>) : <p className="admin-grid-note">No barangay activity has been recorded yet. The overview and export remain available.</p>}</div>}><div className="admin-command-map-wrap"><MapContainer center={focusedArea?.coordinates || ILOILO_CENTER} zoom={focusedArea?.coordinates ? 14 : 12} {...ILOILO_MAP_OPTIONS} scrollWheelZoom={false} className="admin-command-map"><OfflineIloiloLayer /><ReliableTileLayer /><RefreshOverviewMap /><FocusMapArea area={focusedArea} /><HotspotCircles features={features} /><MapPins features={features} /></MapContainer>{!features.length && <div className="admin-map-empty-note">No partner coordinates yet · showing the Iloilo offline guide</div>}</div></AdminMapBoundary> : <div className="admin-barangay-grid">{barangayRows.length ? barangayRows.map(row => <button type="button" className="admin-grid-cell" key={row.key} onClick={() => { setFocusedArea(row); setOverviewMapView('map'); }}><div><strong>{row.barangay}</strong><span>{row.municipality}</span></div><b>{formatNumber(row.foodDivertedKg, 1)} kg</b><div className="admin-grid-bar-track"><span style={{ width: `${Math.max(row.foodDivertedKg ? 7 : 0, row.foodDivertedKg / maxBarangayKg * 100)}%` }} /></div><small>{formatNumber(row.mealsSaved)} packs rescued · {activeBatchesAvailable ? formatNumber(row.activeStores) : '—'} active stores</small><span className="admin-grid-open">View on map →</span></button>) : <div className="admin-grid-empty"><h3>No barangay activity yet</h3><p>Rescue totals and verified storefronts will appear here as partners use the network.</p></div>}</div>}
-            <div className="admin-map-legend"><span><i className="admin-legend-pin" /> Verified partner</span><span><i className="admin-legend-hotspot" /> Rescue hotspot</span><span>{formatNumber(features.length)} partner locations</span></div>
-          </article>
-
-          <aside className="admin-intelligence-side">
-            <section className="panel admin-breakdown-card"><div className="admin-section-heading"><div><p className="eyebrow">Area performance</p><h2>Barangay impact breakdown</h2></div><span className="admin-count">Top {barangayRows.length}</span></div>{barangayRows.length ? <ol className="admin-breakdown-list">{barangayRows.map((row, index) => <li key={row.key}><div className="admin-breakdown-top"><span className="admin-breakdown-rank">{index + 1}</span><div><strong>{row.barangay}</strong><small>{row.municipality}</small></div><b>{formatNumber(row.foodDivertedKg, 1)} kg</b></div><div className="admin-grid-bar-track"><span style={{ width: `${Math.max(row.foodDivertedKg ? 7 : 0, row.foodDivertedKg / maxBarangayKg * 100)}%` }} /></div><small className="admin-breakdown-meta">{activeBatchesAvailable ? formatNumber(row.activeStores) : '—'} active stores · {formatNumber(row.mealsSaved)} packs rescued</small></li>)}</ol> : <div className="admin-grid-empty"><p>No barangay rescue records yet. The list fills as pickups are verified.</p></div>}</section>
-
-            <section className="panel admin-action-card"><div><p className="eyebrow">For action</p><h2>Priority alerts</h2></div><ul className="admin-action-list"><li><span className={`admin-action-dot ${pendingCount ? 'urgent' : ''}`} /><div><strong>{pendingCount ? `${formatNumber(pendingCount)} merchant / NGO KYB ${pendingCount === 1 ? 'permit awaits' : 'permits await'} review` : 'No KYB permits awaiting review'}</strong><small>{pendingCount ? 'Account verification is needed before approved partners can post.' : 'Verification queue is clear.'}</small></div>{pendingCount > 0 && <button type="button" onClick={() => { setStatusFilter('pending'); setTab('verifications'); }}>Review</button>}</li><li><span className={`admin-action-dot ${safetyReviewCount ? 'urgent' : ''}`} /><div><strong>{safetyReviewCount ? `${formatNumber(safetyReviewCount)} ${safetyReviewCount === 1 ? 'listing needs' : 'listings need'} food-safety review` : '0 active food-safety alerts'}</strong><small>{safetyReviewCount ? 'Open Trust & Safety to inspect reported listings.' : 'No active food-safety reports require action.'}</small></div>{safetyReviewCount > 0 && <button type="button" onClick={() => setTab('flagged')}>Review</button>}</li></ul><div className="admin-export-action"><div><strong>Impact report</strong><small>Download current barangay totals as a CSV file.</small></div><button type="button" className="primary-button compact" onClick={exportLedger}>Export CSV</button></div></section>
-          </aside>
-        </section>
+        <AdminChecklist session={session} setup={setup} pendingCount={pendingMerchants.length + pendingNgos.length} flaggedCount={openReports} onGo={setTab} />
       </>}
 
-      {tab === 'verifications' && <section className="panel"><div className="admin-ledger-heading"><div><h2>Partner documents & account status</h2><p className="panel-subtitle">Inspect permits, verify partners, and manage access.</p></div><span className="admin-count">{formatNumber(verificationCounts.all)} accounts</span></div>
-        <div className="admin-status-filters" role="group" aria-label="Filter accounts by status">{[['pending', `Pending review (${formatNumber(verificationCounts.pending)})`], ['verified', `Verified (${formatNumber(verificationCounts.verified)})`], ['rejected-suspended', `Rejected / suspended (${formatNumber(verificationCounts.rejected)})`], ['all', `All accounts (${formatNumber(verificationCounts.all)})`]].map(([key, label]) => <button key={key} type="button" className={`filter-pill ${statusFilter === key ? 'active' : ''}`} aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}>{label}</button>)}</div>
-        <div className="admin-account-tools"><label className="field-label admin-account-search">Search partners<input className="field-input" type="search" value={accountSearch} onChange={event => setAccountSearch(event.target.value)} placeholder="Search store name, NGO, or barangay..." /></label><label className="field-label">Role<select className="field-input" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">All Roles</option><option value="merchants">Merchants</option><option value="ngos">NGOs</option></select></label></div>
-        {filteredAccounts.length ? <div className={`admin-account-columns ${roleFilter === 'all' ? '' : 'is-single'}`}>{[['merchant', 'Merchants'], ['ngo', 'NGOs & shelters']].filter(([role]) => roleFilter === 'all' || role === (roleFilter === 'merchants' ? 'merchant' : 'ngo')).map(([role, heading]) => { const rows = filteredAccounts.filter(user => (user?.role === 'ngo' ? 'ngo' : 'merchant') === role); return <section key={role} className="admin-account-column" aria-labelledby={`admin-column-${role}`}><h3 id={`admin-column-${role}`}>{heading} <span>{formatNumber(rows.length)}</span></h3>{rows.length ? <div className="admin-account-cards">{rows.map((user, index) => { const accountStatus = user?.verificationStatus || (user?.verified ? 'verified' : 'pending'); const name = user?.storeName || user?.organizationName || user?.name || 'Partner account'; const image = safeImageUrl(user?.storefrontPhotoUrl); return <article className="admin-account-card" key={user?.id || `account-${index}`}><div className="admin-account-card-head"><div className="admin-account-avatar">{image ? <img src={image} alt="" onError={event => { event.currentTarget.hidden = true; }} /> : <span>{String(name).trim().charAt(0).toUpperCase() || 'P'}</span>}</div><div className="admin-account-card-title"><strong>{name}</strong><div><span className="admin-role-tag">{user?.role === 'ngo' ? 'NGO / shelter' : 'Merchant'}</span><span className={`admin-status-badge ${accountStatus}`}>{statusLabel(accountStatus)}</span></div></div></div><div className="admin-account-card-meta"><span>{locationText(user?.barangay, 'General Area')}, {locationText(user?.municipality, 'Iloilo City')}</span><span>{user?.createdAt && Number.isFinite(new Date(user.createdAt).getTime()) ? `Registered ${new Date(user.createdAt).toLocaleDateString()}` : 'Registration date unavailable'}</span><strong>{formatNumber(user?.totalRescuesCompleted)} completed rescues</strong></div>{['rejected', 'suspended'].includes(accountStatus) && <p className="admin-account-reason"><span>{accountStatus === 'suspended' ? 'Suspension reason' : 'Rejection reason'}</span>{user?.rejectionReason || 'No reason was recorded.'}</p>}{['rejected', 'suspended'].includes(accountStatus) && !user?.hasVerificationDocument && <p className="admin-account-note">No permit on file, so it can’t be restored until the partner uploads one.</p>}<div className="admin-account-card-actions"><button type="button" className="secondary-button compact" onClick={() => { setSelected(user); setRejectionReason(''); }}>Inspect KYB Permit</button>{accountStatus === 'pending' && <><button type="button" className="primary-button compact" disabled={busy === user?.id || !user?.hasVerificationDocument} onClick={() => reviewApplicant('approve', user)}>{busy === user?.id ? 'Saving…' : 'Approve & Verify'}</button><button type="button" className="secondary-button compact admin-suspend-button" disabled={busy === user?.id} onClick={() => { setSelected(user); setRejectionReason(''); }}>Reject</button></>}{accountStatus === 'verified' && <button type="button" className="secondary-button compact admin-suspend-button" disabled={busy === user?.id} onClick={() => reviewApplicant('suspend', user)}>{busy === user?.id ? 'Saving…' : 'Suspend Account'}</button>}{['rejected', 'suspended'].includes(accountStatus) && <><button type="button" className="primary-button compact" disabled={busy === user?.id || !user?.hasVerificationDocument} onClick={() => reviewApplicant('approve', user)}>{busy === user?.id ? 'Saving…' : 'Re-Verify / Restore'}</button><button type="button" className="secondary-button compact admin-delete-button" disabled={busy === user?.id} onClick={() => requestDeletePartner(user)}>Delete account</button></>}</div></article>; })}</div> : <p className="admin-account-column-empty">No {role === 'ngo' ? 'NGOs or shelters' : 'merchants'} in this filter.</p>}</section>; })}</div> : <div className="empty-state"><h2>No matching partner accounts</h2><p>Adjust the status, search text, or role filter to see other applications.</p></div>}</section>}
+      {tab === 'merchants' && <section className="panel" aria-labelledby="ad-merchants-title"><SectionHead id="ad-merchants-title" title="Merchant applications" hil={current.hil} note="Check each store’s permit before approving. Stores agreed to the partner guidelines when they applied." count={`${formatNumber(pendingMerchants.length)} waiting`} />{applicationList(pendingMerchants, 'merchant')}</section>}
+      {tab === 'ngos' && <section className="panel" aria-labelledby="ad-ngos-title"><SectionHead id="ad-ngos-title" title="NGO applications" hil={current.hil} note="Check each organization’s registration before approving. Verified NGOs see free donations and priority food." count={`${formatNumber(pendingNgos.length)} waiting`} />{applicationList(pendingNgos, 'ngo')}</section>}
+      {tab === 'reports' && <AdminReportsPanel refreshKey={refreshKey} onChanged={() => load({ quiet: true })} onNotice={onNotice} />}
+      {tab === 'ratings' && <MerchantRatingsPanel refreshKey={refreshKey} />}
 
-      {tab === 'flagged' && <section className="panel">
-        <div className="admin-ledger-heading"><div><h2>Trust, safety &amp; flagged listings</h2><p className="panel-subtitle">Review community reports and food-safety concerns before restoring a listing.</p></div><span className="admin-count">{formatNumber(flaggedBatches.length)} open reviews</span></div>
-        <div className="admin-status-filters" role="group" aria-label="Filter flagged listings">{[['all', 'All reports'], ['community', 'Community reports'], ['safety', 'Food safety']].map(([key, label]) => <button key={key} type="button" className={'filter-pill ' + (flaggedFilter === key ? 'active' : '')} aria-pressed={flaggedFilter === key} onClick={() => setFlaggedFilter(key)}>{label}{key === 'safety' && safetyReviewCount > 0 ? ' (' + safetyReviewCount + ')' : ''}</button>)}</div>
-        {filteredFlaggedBatches.length ? <div className="inventory-list">{filteredFlaggedBatches.map((batch, index) => <FlaggedListingCard key={batch?._id || ('flagged-' + index)} batch={batch} busy={busy === batch?._id} onReview={reviewFlag} />)}</div> : <div className="empty-state"><h2>{flaggedBatches.length ? 'No reports in this filter' : 'No flagged listings'}</h2><p>{flaggedBatches.length ? 'Choose another report type to review.' : 'Nothing hidden needs action.'}</p></div>}
+      {tab === 'accounts' && <section className="panel" aria-labelledby="ad-accounts-title"><SectionHead id="ad-accounts-title" title="Accounts" hil={current.hil} note="Approved, suspended and rejected partners. New applications are on their own tabs." count={`${formatNumber(accountCounts.all)} accounts`} />
+        <div className="admin-status-filters" role="group" aria-label="Filter accounts by status">{[['verified', `Active (${formatNumber(accountCounts.verified)})`], ['rejected-suspended', `Suspended / rejected (${formatNumber(accountCounts.rejected)})`], ['all', `All (${formatNumber(accountCounts.all)})`]].map(([key, label]) => <button key={key} type="button" className={`filter-pill ${statusFilter === key ? 'active' : ''}`} aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}>{label}</button>)}</div>
+        <div className="admin-account-tools"><label className="field-label admin-account-search">Search partners<input className="field-input" type="search" value={accountSearch} onChange={event => setAccountSearch(event.target.value)} placeholder="Store, NGO or barangay" /></label><label className="field-label">Role<select className="field-input" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">All roles</option><option value="merchants">Merchants</option><option value="ngos">NGOs</option></select></label></div>
+        {filteredAccounts.length ? <div className={`admin-account-columns ${roleFilter === 'all' ? '' : 'is-single'}`}>{[['merchant', 'Merchants'], ['ngo', 'NGOs & shelters']].filter(([role]) => roleFilter === 'all' || role === (roleFilter === 'merchants' ? 'merchant' : 'ngo')).map(([role, heading]) => { const rows = filteredAccounts.filter(user => (user?.role === 'ngo' ? 'ngo' : 'merchant') === role); return <section key={role} className="admin-account-column" aria-labelledby={`admin-column-${role}`}><h3 id={`admin-column-${role}`}>{heading} <span>{formatNumber(rows.length)}</span></h3>{rows.length ? <div className="admin-account-cards">{rows.map((user, index) => <PartnerCard key={user?.id || `account-${index}`} {...cardProps(user)} />)}</div> : <p className="admin-account-column-empty">No {role === 'ngo' ? 'NGOs or shelters' : 'merchants'} in this filter.</p>}</section>; })}</div> : <div className="empty-state"><h2>No matching partner accounts</h2><p>Change the status, search or role to see other accounts.</p></div>}
       </section>}
-      {tab === 'ledger' && <section className="panel"><div className="admin-ledger-heading"><div><h2>Barangay impact ledger</h2><p className="panel-subtitle">Completed rescues grouped by municipality and barangay.</p></div><div className="admin-ledger-actions"><label className="field-label">Municipality filter<select className="field-input" value={ledgerMunicipality} onChange={event => setLedgerMunicipality(event.target.value)}><option value="all">All municipalities</option>{[...new Set(menroStats.map(row => row?.municipality).filter(Boolean))].sort().map(municipality => <option key={municipality} value={municipality}>{municipality}</option>)}</select></label><button type="button" className="primary-button" onClick={() => exportLedger()}>Download CSV</button></div></div>{visibleLedger.length ? <div className="admin-table-wrap"><table className="admin-impact-table"><thead><tr><th>Municipality</th><th>Barangay</th><th>Completed rescues</th><th>Food diverted (kg)</th><th>CO₂e prevented (kg)</th></tr></thead><tbody>{visibleLedger.map((row, index) => <tr key={`${asText(row?.municipality, 'municipality')}-${asText(row?.barangay, 'barangay')}-${index}`}><td>{asText(row?.municipality)}</td><td>{asText(row?.barangay)}</td><td>{formatNumber(row?.mealsSaved)}</td><td>{formatNumber(row?.foodDivertedKg, 2)}</td><td>{formatNumber(row?.co2PreventedKg, 2)}</td></tr>)}</tbody><tfoot><tr><th colSpan="2">Total{ledgerMunicipality !== 'all' ? ` · ${ledgerMunicipality}` : ''}</th><th>{formatNumber(ledgerTotals.meals)} Rescues</th><th>{formatNumber(ledgerTotals.foodKg, 2)} kg</th><th>{formatNumber(ledgerTotals.co2Kg, 2)} kg CO₂e</th></tr></tfoot></table></div> : <div className="empty-state"><h2>No completed rescues yet</h2><p>Rescue totals will appear here after pickup passes are verified.</p></div>}</section>}
-
-
-      {tab === 'leaderboard' && <div className="admin-partner-progress-grid"><PartnerProgressSection title="Top Merchants — Road to 50 Rescues" partners={asArray(leaderboard.merchants)} target={50} nameKey="storeName" busy={busy} onCertification={setCertification} onPreview={(partner, target) => setCertificatePartner({ partner, target })} /><PartnerProgressSection title="Top Verified NGOs — Road to 100 Rescues" partners={asArray(leaderboard.ngos)} target={100} nameKey="name" busy={busy} onCertification={setCertification} onPreview={(partner, target) => setCertificatePartner({ partner, target })} /></div>}
       {tab === 'team' && <AdminTeamPanel onNotice={onNotice} refreshKey={refreshKey} session={session} onSessionUpdate={onSessionUpdate} />}
       {tab === 'activity' && <AdminActivityLog session={session} refreshKey={refreshKey} />}
     </>}
-    <VerificationDialog user={selected} documentUrl={documentUrl} rejectionReason={rejectionReason} setRejectionReason={setRejectionReason} busy={Boolean(busy === selected?.id)} onClose={() => { setSelected(null); setDocumentUrl(''); }} onDecision={reviewApplicant} onLocationCorrected={applicant => { if (applicant) setSelected(current => ({ ...current, ...applicant })); onNotice('Partner location corrected.'); void load(); }} />
-    {certificatePartner && <div className="overlay admin-modal-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && setCertificatePartner(null)}><section className="dialog admin-certificate-preview" role="dialog" aria-modal="true" aria-labelledby="certificate-preview-title"><button className="close-button" type="button" aria-label="Close certificate preview" onClick={() => setCertificatePartner(null)}>×</button><p className="eyebrow">SalbarKain · Iloilo zero-waste network</p><h2 id="certificate-preview-title">Certificate preview</h2><div className="admin-certificate-sheet"><span>VERIFIED COMMUNITY PARTNER</span><h3>Certified Zero-Waste Partner</h3><p>This recognizes</p><strong>{certificatePartner.partner?.storeName || certificatePartner.partner?.name || 'Verified partner'}</strong><p>for rescuing {formatNumber(certificatePartner.partner?.rescues)} food packs and diverting {formatNumber((Number(certificatePartner.partner?.rescues) || 0) * 0.5, 2)} kg of food from waste.</p><small>{locationText(certificatePartner.partner?.barangay, 'General Area')}, {locationText(certificatePartner.partner?.municipality, 'Iloilo City')} · Threshold {certificatePartner.target} packs</small></div><button type="button" className="secondary-button" onClick={() => setCertificatePartner(null)}>Close preview</button></section></div>}
+    </div>
+    <VerificationDialog user={selected} documentUrl={documentUrl} rejectionReason={rejectionReason} setRejectionReason={setRejectionReason} busy={Boolean(busy === selected?.id)} onClose={() => { setSelected(null); setDocumentUrl(''); }} onDecision={reviewApplicant} onLocationCorrected={applicant => { if (applicant) setSelected(current => ({ ...current, ...applicant })); onNotice('Partner location corrected.'); void load({ quiet: true }); }} />
     <ConfirmModal isOpen={Boolean(confirmation)} title={confirmation?.title || ''} message={confirmation?.message || ''} confirmLabel={confirmation?.confirmLabel} variant={confirmation?.variant || 'danger'} isLoading={confirmationBusy} confirmDisabled={Boolean(confirmation?.reasonLabel) && confirmReason.trim().length < 3} onConfirm={confirmAdminAction} onCancel={() => { if (!confirmationBusy) { setConfirmation(null); setConfirmReason(''); } }}>
       {confirmation?.reasonLabel && <label className="field-label confirm-modal-reason">{confirmation.reasonLabel}<textarea className="field-input" rows={3} maxLength={300} required value={confirmReason} onChange={event => setConfirmReason(event.target.value)} placeholder={confirmation.reasonPlaceholder} /><small>{confirmReason.trim().length < 3 ? 'At least 3 characters. Kept in the admin audit log.' : `${confirmReason.trim().length}/300 · Kept in the admin audit log.`}</small></label>}
     </ConfirmModal>
     <AccountSecurityCard email={session?.email} onSessionUpdate={onSessionUpdate} />
-    <footer className="ad-closing"><p>Every approval, suspension and certificate here is recorded in the admin audit log.</p><div className="ad-closing-plates" aria-hidden="true"><Plate kind="family" swoosh="forest" at="bl" sizes="96px" /><Plate kind="kitchen" swoosh="amber" at="tr" sizes="96px" /><Plate kind="ensaymada" swoosh="coral" at="br" sizes="96px" /></div></footer>
+    <footer className="ad-closing"><p>Every approval, suspension, report decision and message here is recorded in the activity log, under the name of the admin who made it.</p><div className="ad-closing-plates" aria-hidden="true"><Plate kind="family" swoosh="forest" at="bl" sizes="96px" /><Plate kind="kitchen" swoosh="amber" at="tr" sizes="96px" /><Plate kind="ensaymada" swoosh="coral" at="br" sizes="96px" /></div></footer>
   </main>;
 }

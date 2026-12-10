@@ -148,6 +148,30 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
   }, []);
 
   useEffect(() => { void reload(); void refreshStats(); }, [reload, refreshStats]);
+  // The organization's open pickup passes, kept with its account, so they show on
+  // every phone or computer the team signs in on.
+  const accountId = session?.id;
+  const syncAccountPasses = useCallback(async () => {
+    if (!accountId || !navigator.onLine) return;
+    try {
+      const { data } = await api.get('/claims/mine');
+      const fromAccount = (Array.isArray(data?.data?.passes) ? data.data.passes : []).map(pass => ({ ...pass, accountId }));
+      if (!fromAccount.length) return;
+      setPasses(current => {
+        const byToken = new Map(current.map(pass => [pass.qrToken, pass]));
+        for (const pass of fromAccount) byToken.set(pass.qrToken, { ...(byToken.get(pass.qrToken) || {}), ...pass });
+        const merged = [...byToken.values()].filter(pass => pass.status === 'pending' && new Date(pass.pickupDeadline).getTime() > serverNow()).slice(-3);
+        const same = merged.length === current.length && merged.every((pass, index) => pass.qrToken === current[index]?.qrToken && pass.status === current[index]?.status);
+        return same ? current : merged;
+      });
+    } catch { /* Offline or the server is waking: keep the passes on this device. */ }
+  }, [accountId]);
+  useEffect(() => {
+    void syncAccountPasses();
+    const onVisible = () => { if (document.visibilityState === 'visible') void syncAccountPasses(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [syncAccountPasses]);
   // Pick up donations that merchants post or remove without a manual refresh.
   useEffect(() => {
     const check = () => { if (document.visibilityState === 'visible' && navigator.onLine) void reload({ silent: true }); };
@@ -168,7 +192,7 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
   }, [tab]);
   // Pull down at the top (or keep scrolling up) to refresh, like the buyer side.
   const [refreshKey, setRefreshKey] = useState(0);
-  const pull = usePullToRefresh(async () => { setRefreshKey(key => key + 1); await Promise.all([reload({ silent: true }), refreshStats()]); });
+  const pull = usePullToRefresh(async () => { setRefreshKey(key => key + 1); await Promise.all([reload({ silent: true }), refreshStats(), syncAccountPasses()]); });
   useEffect(() => {
     localStorage.setItem(PASS_KEY, JSON.stringify(passes));
     onPassesChange?.(passes);
@@ -329,7 +353,7 @@ function NgoClaimDialog({ batch, initialQuantity, session, onClose, onComplete, 
     try {
       const { data } = await api.post('/claims', { batchId: batch._id, quantity: Math.max(1, Math.min(maximum, Number(qty) || 1)), buyerName: name, phone, deviceToken: getDeviceToken(), safetyAcknowledged: acknowledged });
       const claim = data.data.claim;
-      const saved = { id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claim.quantity || claim.qty, quantity: claim.quantity || claim.qty, priceAtClaim: claim.priceAtClaim, totalPrice: claim.totalPrice, pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: batch.itemName, storeName: batch.merchantId?.storeName, storeAddress: batch.merchantId?.address, coordinates: batch.merchantId?.location?.coordinates, batch };
+      const saved = { id: claim.id, qrToken: claim.qrToken, batchId: claim.batchId, qty: claim.quantity || claim.qty, quantity: claim.quantity || claim.qty, priceAtClaim: claim.priceAtClaim, totalPrice: claim.totalPrice, pickupDeadline: claim.pickupDeadline, status: claim.status, itemName: batch.itemName, storeName: batch.merchantId?.storeName, storeAddress: batch.merchantId?.address, coordinates: batch.merchantId?.location?.coordinates, batch, ...(session?.id ? { accountId: session.id } : {}) };
       onSavePass?.(saved); setPass(saved);
     } catch (err) {
       setError(err.response?.data?.message || 'The relief batch could not be reserved.');

@@ -98,6 +98,15 @@ async function generateUniquePickupCode() {
   throw httpError(503, 'PICKUP_CODE_UNAVAILABLE', 'A pickup code could not be generated. Please try again.');
 }
 
+// The reservation belongs to the device that made it and, when signed in, to the
+// buyer or NGO account, so the same account can manage it from any device.
+function ownerFilter(req, deviceToken) {
+  if (['user', 'ngo'].includes(req.user?.role)) {
+    return { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] };
+  }
+  return { deviceToken };
+}
+
 async function createClaim(req, res) {
   const quantityField = req.body?.quantity ?? req.body?.qty;
   const requestedQty = Math.max(1, Number.parseInt(quantityField, 10) || 1);
@@ -313,7 +322,7 @@ async function cancelClaim(req, res) {
   let cancelledClaimId = null;
   try {
     await session.withTransaction(async () => {
-      const owner = req.user?.role === 'user' ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] } : { deviceToken };
+      const owner = ownerFilter(req, deviceToken);
       // After paying online, cancelling needs an explicit "no refund" confirmation.
       const acknowledgedNoRefund = req.body?.acknowledgeNoRefund === true;
       const claim = await Claim.findOneAndUpdate(
@@ -369,9 +378,7 @@ async function findAwaitingPayment(req) {
   if (typeof deviceToken !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(deviceToken)) {
     throw httpError(400, 'INVALID_DEVICE_TOKEN', 'This device could not verify the pickup pass.');
   }
-  const owner = req.user?.role === 'user'
-    ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] }
-    : { deviceToken };
+  const owner = ownerFilter(req, deviceToken);
   const claim = await Claim.findOne({ qrToken, ...owner }).select('status paymentMethod paymentStatus pickupDeadline fullPickupDeadline merchantId').lean();
   if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found on this device.');
   const now = new Date();
@@ -535,7 +542,7 @@ async function reviewClaim(req, res) {
   let summary;
   try {
     await session.withTransaction(async () => {
-      const owner = req.user?.role === 'user' ? { $or: [{ deviceToken }, { claimantUserId: new mongoose.Types.ObjectId(req.user.id) }] } : { deviceToken };
+      const owner = ownerFilter(req, deviceToken);
       const claim = await Claim.findOne({ qrToken, ...owner }).session(session).select('+qrToken status rating merchantId').lean();
       if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'This pickup was not reserved on this device.');
       if (claim.status !== 'completed') throw httpError(403, 'PICKUP_NOT_VERIFIED', 'Only a pickup verified by the store can be reviewed.');
@@ -720,6 +727,57 @@ async function merchantImpact(req, res) {
   });
 }
 
+// Open pickup passes for the signed-in account, so a buyer or NGO that signs in
+// on another phone or computer sees the same passes there. Only the account that
+// made the reservation gets its pickup code.
+const PASS_STORE_FIELDS = 'storeName address contactNumber pickupInstructions storefrontPhotoUrl barangay municipality location paymentSettings';
+const PASS_BATCH_FIELDS = 'itemName isMagicBayong photoUrl storageType consumeWithin safeUntil allergens keyIngredients';
+async function listMyActiveClaims(req, res) {
+  const now = new Date();
+  const isNgo = req.user.role === 'ngo';
+  const mine = { claimantUserId: new mongoose.Types.ObjectId(req.user.id), status: 'pending', isNgoClaim: isNgo };
+  const overdue = await Claim.find({ ...mine, pickupDeadline: { $lte: now } }).select('_id').lean();
+  for (const claim of overdue) await expireClaimAndRestore(claim._id, now);
+  const claims = await Claim.find({ ...mine, pickupDeadline: { $gt: now } })
+    .select('+qrToken batchId merchantId qty quantity priceAtClaim totalPrice paymentMethod paymentStatus paymentReviewNote pickupDeadline status createdAt')
+    .populate({ path: 'batchId', select: PASS_BATCH_FIELDS })
+    .populate({ path: 'merchantId', select: PASS_STORE_FIELDS })
+    .sort({ createdAt: -1 })
+    .limit(isNgo ? 10 : 3)
+    .lean();
+  const passes = claims.map((claim) => {
+    const store = claim.merchantId || {};
+    const batch = claim.batchId || {};
+    const quantity = claim.quantity || claim.qty;
+    const unpaid = claim.paymentMethod === 'online' && ['awaiting_proof', 'proof_rejected'].includes(claim.paymentStatus);
+    const { paymentSettings: _paymentSettings, ...publicStore } = store;
+    return {
+      id: claim._id.toString(),
+      qrToken: claim.qrToken,
+      batchId: batch._id ? batch._id.toString() : String(claim.batchId || ''),
+      qty: quantity,
+      quantity,
+      priceAtClaim: claim.priceAtClaim,
+      totalPrice: claim.totalPrice,
+      pickupDeadline: claim.pickupDeadline,
+      status: claim.status,
+      paymentMethod: claim.paymentMethod || 'store',
+      paymentStatus: claim.paymentStatus || 'not_required',
+      paymentReviewNote: claim.paymentStatus === 'proof_rejected' ? claim.paymentReviewNote || '' : '',
+      ...(unpaid ? { payment: onlinePaymentDetails(store), canPayAtStore: paymentOptions(store).payAtStore } : { payment: null, canPayAtStore: true }),
+      itemName: batch.itemName || 'Surplus batch',
+      storeName: store.storeName || 'Local food partner',
+      storeAddress: store.address || '',
+      storeContactNumber: store.contactNumber || '',
+      pickupInstructions: store.pickupInstructions || '',
+      storeLogoUrl: store.storefrontPhotoUrl || '',
+      coordinates: store.location?.coordinates || null,
+      batch: { ...batch, _id: batch._id ? batch._id.toString() : undefined, merchantId: { ...publicStore, _id: store._id ? store._id.toString() : undefined } },
+    };
+  });
+  res.set('Cache-Control', 'private, no-store').json({ success: true, data: { passes } });
+}
+
 async function getClaimStatus(req, res) {
   const qrToken = normalizeQrToken(req.params.qrToken);
   if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
@@ -808,4 +866,4 @@ async function listRecentRescues(_req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { rescues } });
 }
 
-module.exports = { createClaim, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };
+module.exports = { createClaim, listMyActiveClaims, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };

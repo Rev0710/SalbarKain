@@ -1,5 +1,3 @@
-const bcrypt = require('bcryptjs');
-const crypto = require('crypto');
 const mongoose = require('mongoose');
 const cloudinary = require('../config/cloudinary');
 const User = require('../models/User');
@@ -11,6 +9,7 @@ const httpError = require('../utils/httpError');
 const { invalidateBatchCache } = require('../utils/cache');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const { recordAdminAction } = require('../utils/adminAudit');
+const { pauseMerchantListings, erasePartner } = require('../utils/partnerSanctions');
 const { isIloiloLocality, isWithinIloiloBounds } = require('../utils/iloiloPlaces');
 
 const ILOILO_CENTER = [10.7450, 122.5500];
@@ -78,6 +77,8 @@ function adminSafeUser(user) {
     rejectionReason: user.rejectionReason, createdAt: user.createdAt,
     zeroWasteCertified: user.zeroWasteCertified === true,
     hasVerificationDocument: Boolean(user.verificationDocPublicId || user.verificationDocDataUrl),
+    confirmedReports: Number(user.confirmedReports) || 0,
+    suspendedUntil: user.suspendedByReports ? user.suspendedUntil || null : null,
   };
 }
 
@@ -123,6 +124,11 @@ async function setupStatus(req) {
     phoneAlertsConfigured: Boolean(process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim()),
     activeAdmins, pendingAdmins, myActions,
   };
+}
+
+// GET /api/admin/setup — the first-time checklist on the Needs review tab.
+async function getSetup(req, res) {
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { setup: await setupStatus(req) } });
 }
 
 async function overview(req, res) {
@@ -241,14 +247,12 @@ async function reviewVerification(req, res) {
   } };
   if (decision === 'approve') update.$unset = { rejectionReason: 1, verificationNote: 1 };
   else { update.$set.rejectionReason = rejectionReason; update.$set.verificationNote = rejectionReason; }
+  // A decision by an admin replaces any automatic pause from reports (a manual
+  // suspension has no end date; approving lifts it now).
+  update.$set.suspendedUntil = null; update.$set.suspendedByReports = false;
   const user = await User.findOneAndUpdate(filter, update, { new: true, runValidators: true }).select('+rejectionReason');
   if (!user) throw httpError(404, 'APPLICANT_NOT_FOUND', 'Partner application was not found.');
-  if (decision === 'suspend' && user.role === 'merchant') {
-    await Batch.updateMany({ merchantId: user._id, status: 'active' }, { $set: { status: 'withdrawn' } });
-    const pendingNgoClaims = await Claim.aggregate([{ $match: { merchantId: user._id, status: 'pending', isNgoClaim: true, claimantUserId: { $exists: true } } }, { $group: { _id: '$claimantUserId', count: { $sum: 1 } } }]);
-    await Claim.updateMany({ merchantId: user._id, status: 'pending' }, { $set: { status: 'recalled' } });
-    await Promise.all(pendingNgoClaims.map((row) => User.updateOne({ _id: row._id, role: 'ngo' }, { $inc: { activeNgoClaimCount: -row.count } })));
-  }
+  if (decision === 'suspend' && user.role === 'merchant') await pauseMerchantListings(user._id);
   invalidateBatchCache();
   await recordAdminAction(req, {
     action: { approve: 'partner_approved', reject: 'partner_rejected', suspend: 'partner_suspended' }[decision],
@@ -491,43 +495,8 @@ async function deletePartnerAccount(req, res) {
     throw httpError(409, 'PICKUPS_IN_PROGRESS', `This account still has ${openClaims} pickup${openClaims === 1 ? '' : 's'} in progress. Wait until ${openClaims === 1 ? 'it finishes or expires' : 'they finish or expire'}, then delete.`);
   }
 
-  const label = user.storeName || user.organizationName || user.name;
   const role = user.role;
-  const docId = user.verificationDocPublicId;
-  const photoId = user.storefrontPhotoPublicId;
-
-  // Nothing of theirs stays listed or held for them.
-  if (role === 'merchant') await Batch.updateMany({ merchantId: user._id, status: 'active' }, { $set: { status: 'withdrawn' } });
-  if (role === 'ngo') await Batch.updateMany({ reservedForNgoId: user._id }, { $set: { reservedForNgoId: null, reservedUntil: null } });
-
-  const now = new Date();
-  user.name = role === 'ngo' ? 'Deleted organization' : 'Deleted store';
-  if (role === 'merchant') user.storeName = 'Deleted store';
-  if (role === 'ngo') user.organizationName = 'Deleted organization';
-  user.email = `deleted-${user._id}@deleted.salbarkain.invalid`;
-  user.passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
-  user.passwordChangedAt = now;
-  user.phone = undefined;
-  user.contactNumber = '';
-  user.address = 'Removed';
-  user.pickupInstructions = '';
-  user.storefrontPhotoUrl = undefined;
-  user.storefrontPhotoPublicId = undefined;
-  user.verificationDocPublicId = undefined;
-  user.verificationDocFormat = undefined;
-  user.verificationDocDataUrl = '';
-  user.verificationDocMimeType = '';
-  user.verified = false;
-  user.verificationStatus = 'deleted';
-  user.zeroWasteCertified = false;
-  user.rejectionReason = reason;
-  user.verificationNote = reason;
-  user.verificationReviewedAt = now;
-  await user.save();
-
-  if (docId) await cloudinary.uploader.destroy(docId, { resource_type: 'raw', type: 'private' }).catch(() => {});
-  if (photoId) await cloudinary.uploader.destroy(photoId).catch(() => {});
-  invalidateBatchCache();
+  const label = await erasePartner(user, reason);
   await recordAdminAction(req, {
     action: 'partner_deleted', targetType: 'user', target: user._id, targetLabel: label,
     targetMunicipality: user.municipality, reason, details: { role },
@@ -535,4 +504,4 @@ async function deletePartnerAccount(req, res) {
   res.json({ success: true, message: `${label} was deleted.`, data: { id: user._id.toString() } });
 }
 
-module.exports = { deletePartnerAccount, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };
+module.exports = { deletePartnerAccount, getSetup, overview, listVerifications, getVerificationDocument, reviewVerification, listFlaggedBatches, reviewFlaggedBatch, exportMenro, leaderboard, setPartnerCertification, listAdminAuditLog, correctPartnerLocation };

@@ -233,7 +233,9 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
       body.append('reason', type); body.append('note', note || '');
       if (photoProof) body.append('photoProof', photoProof, photoProof.name || 'report-proof.jpg');
       const { data } = await api.patch(`/batches/${batch._id}/report`, body, { headers: { 'Content-Type': 'multipart/form-data' } });
-      onNotice(data.data.hidden ? 'This listing has been hidden and sent for review.' : type === 'spoilage' ? 'Food safety report recorded.' : 'Thanks. Your report was recorded.');
+      // Every report goes to the admin team; the reporter hears that straight away.
+      const received = data.message || 'We will review your report as soon as possible. Sorry for the inconvenience.';
+      onNotice(data.data.hidden ? `${received} The listing is hidden while we check it.` : received);
       if (data.data.hidden) setBatches(current => current.filter(item => item._id !== batch._id));
       setReportBatch(null);
     } catch (err) { onNotice(err.response?.data?.message || 'This listing could not be reported right now.'); }
