@@ -2,10 +2,11 @@
 const PushSubscription = require('../models/PushSubscription');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
-const { publicKey, validSubscription } = require('../utils/push');
+const { loadPushKeys, publicKey, validSubscription } = require('../utils/push');
 
 // GET /api/push/settings — whether alerts are available, this device's state and preferences.
 async function getSettings(req, res) {
+  if (!publicKey()) await loadPushKeys();
   const [user, devices] = await Promise.all([
     User.findById(req.user.id).select('newListingAlerts').lean(),
     PushSubscription.countDocuments({ userId: req.user.id }),
@@ -20,6 +21,7 @@ async function getSettings(req, res) {
 // POST /api/push/subscribe { subscription } — saves this device. A device that
 // was signed in to another account moves to this one.
 async function subscribe(req, res) {
+  if (!publicKey()) await loadPushKeys();
   if (!publicKey()) throw httpError(503, 'PUSH_NOT_CONFIGURED', 'Phone alerts are not set up on this server yet.');
   const subscription = validSubscription(req.body?.subscription);
   if (!subscription) throw httpError(400, 'INVALID_SUBSCRIPTION', 'This browser sent an alert subscription the server cannot use.');

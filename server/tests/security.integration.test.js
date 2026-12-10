@@ -530,6 +530,8 @@ if (!testUri) {
         const settings = await requestJson('/api/push/settings', { ip: '203.0.113.96', headers: buyerAuth });
         assert.equal(settings.status, 200);
         assert.equal(settings.body.data.newListingAlerts, true);
+        assert.ok(settings.body.data.publicKey, 'phone alerts work without keys in the environment (the server keeps its own pair)');
+        assert.equal(JSON.stringify(settings.body).includes('privateKey'), false);
         const off = await requestJson('/api/push/preferences', { method: 'PATCH', ip: '203.0.113.96', headers: buyerAuth, body: JSON.stringify({ newListingAlerts: false }) });
         assert.equal(off.status, 200);
         assert.equal((await User.findById(buyer._id).lean()).newListingAlerts, false);
@@ -1014,6 +1016,21 @@ if (!testUri) {
         const buyerAfter = await requestJson('/api/reports/mine', { ip: '203.0.113.154', headers: buyerAuth });
         assert.equal(buyerAfter.body.data.reports[0].status, 'dismissed');
         assert.equal(JSON.stringify(buyerAfter.body).includes('Private note for the team'), false, 'the team’s note stays private');
+        // A report sent from a phone before signing in shows in My reports once the person signs in there.
+        const guestDevice = `reports-guest-${Date.now()}`;
+        const guestSent = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', ip: '203.0.113.155', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceToken: guestDevice, reason: 'general', note: 'Closed early' }) });
+        assert.equal(guestSent.status, 200);
+        const laterBuyer = await User.create({ role: 'user', name: 'Signed In Later', email: `signed-in-later-${Date.now()}@test.invalid`, passwordHash: testPasswordHash, verified: true, verificationStatus: 'verified' });
+        createdUserIds.push(laterBuyer._id);
+        const laterAuth = { authorization: `Bearer ${signAccessToken(laterBuyer)}`, 'content-type': 'application/json' };
+        const beforeLink = await requestJson('/api/reports/mine', { ip: '203.0.113.155', headers: laterAuth });
+        assert.equal(beforeLink.body.data.reports.length, 0);
+        const afterLink = await requestJson(`/api/reports/mine?deviceToken=${guestDevice}`, { ip: '203.0.113.155', headers: laterAuth });
+        assert.equal(afterLink.body.data.reports.length, 1, 'the report from this phone now shows in My reports');
+        const repeat = await requestJson(`/api/batches/${batch._id}/report`, { method: 'PATCH', ip: '203.0.113.155', headers: laterAuth, body: JSON.stringify({ deviceToken: guestDevice, reason: 'general' }) });
+        assert.equal(repeat.status, 409);
+        assert.equal(await Report.countDocuments({ batchId: batch._id, reporterId: laterBuyer._id }), 1, 'reporting again does not make a second report');
+
         const adminMine = await requestJson('/api/reports/mine', { ip: '203.0.113.152', headers: adminAuth });
         assert.equal(adminMine.status, 403);
 

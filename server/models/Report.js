@@ -30,6 +30,9 @@ const reportSchema = new Schema({
   reporterId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   reporterRole: { type: String, enum: ['user', 'ngo', 'merchant', 'guest'], default: 'guest' },
   reporterName: { type: String, trim: true, maxlength: 100, default: '' },
+  // Hashed device of the reporter, so a report sent before signing in (or before an
+  // account existed) still shows in that person's My reports. Never sent to clients.
+  reporterDeviceHash: { type: String, trim: true, maxlength: 128, default: '', select: false },
   // The reporter collected food from this listing (a store-verified pickup).
   verifiedClaimer: { type: Boolean, default: false },
   page: { type: String, trim: true, maxlength: 80, default: '' },
@@ -52,6 +55,8 @@ const reportSchema = new Schema({
 reportSchema.index({ status: 1, createdAt: -1 });
 reportSchema.index({ merchantId: 1, kind: 1, createdAt: -1 });
 reportSchema.index({ reporterId: 1, createdAt: -1 });
+reportSchema.index({ reporterDeviceHash: 1, reporterId: 1 });
+reportSchema.index({ batchId: 1 });
 
 module.exports = mongoose.model('Report', reportSchema);
 module.exports.REPORT_REASONS = REPORT_REASONS;

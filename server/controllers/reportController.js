@@ -7,6 +7,7 @@ const User = require('../models/User');
 const Claim = require('../models/Claim');
 const httpError = require('../utils/httpError');
 const { notify } = require('../utils/notify');
+const { hashIdentifier } = require('../utils/authAudit');
 const { recordAdminAction } = require('../utils/adminAudit');
 const { uploadImageBuffer } = require('../utils/uploadImage');
 const { STRIKES, applyConfirmedReport, manilaDate } = require('../utils/partnerSanctions');
@@ -116,6 +117,8 @@ async function listMyReports(req, res) {
   }
   // Buyers and NGOs: the listings they reported. The team's private note and the
   // store's strike count stay with the admin team.
+  const deviceToken = typeof req.query?.deviceToken === 'string' && /^[a-zA-Z0-9-]{16,100}$/.test(req.query.deviceToken) ? req.query.deviceToken : '';
+  if (deviceToken) await linkDeviceReports(req.user, hashIdentifier(deviceToken));
   const reports = await Report.find({ reporterId: req.user.id, kind: 'listing' }).sort({ createdAt: -1 }).limit(60).lean();
   const mine = reports.map((report) => ({
     id: String(report._id), ref: reportRef(report._id), kind: 'listing', reason: report.reason, reasonLabel: LISTING_REASON_LABELS[report.reason], note: report.note,
@@ -133,9 +136,29 @@ async function markMyReportsSeen(req, res) {
   res.json({ success: true, data: { updated: result.modifiedCount || 0 } });
 }
 
+// Reports sent from this device without an account (before signing in, or
+// before reports were tied to accounts) become this buyer's or NGO's, so they
+// show in My reports. Only reports from the last 60 days that nobody owns yet.
+async function linkDeviceReports(user, deviceHash, { batchId = null } = {}) {
+  if (!deviceHash || !user?.id || !['user', 'ngo'].includes(user.role)) return 0;
+  try {
+    const account = await User.findById(user.id).select('name organizationName role').lean();
+    if (!account) return 0;
+    const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    const result = await Report.updateMany(
+      { kind: 'listing', reporterDeviceHash: deviceHash, reporterId: null, createdAt: { $gte: since }, ...(batchId ? { batchId } : {}) },
+      { $set: { reporterId: account._id, reporterRole: account.role === 'ngo' ? 'ngo' : 'user', reporterName: account.organizationName || account.name || '' } },
+    );
+    return result.modifiedCount || 0;
+  } catch (error) {
+    console.error('Linking device reports failed:', error.message);
+    return 0;
+  }
+}
+
 // Called after a buyer or NGO reports a listing (batchController.reportBatch).
 // Best-effort: the listing report itself is already saved.
-async function recordListingReport({ batch, reason, note, photoUrl, verifiedClaimer, user }) {
+async function recordListingReport({ batch, reason, note, photoUrl, verifiedClaimer, user, deviceHash = '' }) {
   try {
     const store = await User.findById(batch.merchantId).select('storeName name').lean();
     const reporter = user ? await User.findById(user.id).select('name organizationName role').lean() : null;
@@ -145,7 +168,7 @@ async function recordListingReport({ batch, reason, note, photoUrl, verifiedClai
       batchId: batch._id, itemName: batch.itemName || '',
       reporterId: reporter?._id || null, reporterRole: reporter ? (reporter.role === 'ngo' ? 'ngo' : 'user') : 'guest',
       reporterName: reporter ? (reporter.organizationName || reporter.name || '') : '',
-      verifiedClaimer: Boolean(verifiedClaimer),
+      verifiedClaimer: Boolean(verifiedClaimer), reporterDeviceHash: deviceHash || '',
     });
     if (reporter) {
       await notify(reporter._id, { type: 'report_update', title: `We received your report ${reportRef(created._id)}`, body: `About “${batch.itemName || 'a listing'}” from ${store?.storeName || store?.name || 'a store'}. We will review it as soon as possible. Sorry for the inconvenience.`, link: REPORTS_LINK[reporter.role] || '/my-reports' });
@@ -302,4 +325,4 @@ async function merchantReviews(req, res) {
   })) } });
 }
 
-module.exports = { RECEIVED_MESSAGE, reportRef, createSystemReport, listMyReports, markMyReportsSeen, recordListingReport, listReports, decideReport, messageMerchant, merchantRatings, merchantReviews, standingFor };
+module.exports = { RECEIVED_MESSAGE, reportRef, linkDeviceReports, createSystemReport, listMyReports, markMyReportsSeen, recordListingReport, listReports, decideReport, messageMerchant, merchantRatings, merchantReviews, standingFor };

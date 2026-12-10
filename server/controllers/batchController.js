@@ -4,7 +4,7 @@ const Batch = require('../models/Batch');
 const { STORAGE_TYPES, CONSUME_WITHIN, ALLERGENS, DEFAULT_MAX_PER_BUYER } = require('../models/Batch');
 const User = require('../models/User');
 const httpError = require('../utils/httpError');
-const { recordListingReport, RECEIVED_MESSAGE } = require('./reportController');
+const { recordListingReport, linkDeviceReports, RECEIVED_MESSAGE } = require('./reportController');
 const { batchCache, BATCH_CACHE_PREFIX, invalidateBatchCache } = require('../utils/cache');
 const { hashIdentifier } = require('../utils/authAudit');
 const ReportReporter = require('../models/ReportReporter');
@@ -433,7 +433,11 @@ async function reportBatch(req, res) {
   const recentReports = (reporter?.reportTimes || []).filter((time) => new Date(time) > windowStart);
   if (recentReports.length >= 2) throw httpError(429, 'REPORT_LIMIT_REACHED', 'This device can submit up to two reports every 24 hours.');
   if (!(await Batch.exists({ _id: req.params.id }))) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
-  if (await Batch.exists({ _id: req.params.id, 'reportLogs.deviceToken': reporterHash })) throw httpError(409, 'ALREADY_REPORTED', 'You already reported this listing.');
+  if (await Batch.exists({ _id: req.params.id, 'reportLogs.deviceToken': reporterHash })) {
+    // The earlier report from this device now shows in this person's My reports.
+    await linkDeviceReports(req.user, reporterHash, { batchId: req.params.id });
+    throw httpError(409, 'ALREADY_REPORTED', 'You already reported this listing.');
+  }
   let photoUrl = '';
   if (req.file) {
     try { photoUrl = await uploadImageBuffer(req.file, { folder: 'salbarkain/report-proof' }); }
@@ -477,6 +481,7 @@ async function reportBatch(req, res) {
   if (!batch) {
     const exists = await Batch.exists({ _id: req.params.id });
     if (!exists) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
+    await linkDeviceReports(req.user, reporterHash, { batchId: req.params.id });
     throw httpError(409, 'ALREADY_REPORTED_OR_HIDDEN', 'You already reported this listing, or it is no longer accepting reports.');
   }
   const shouldHide = batch.verifiedSpoilageFlags >= 2 || batch.verifiedTotalFlags >= 3;
@@ -490,7 +495,7 @@ async function reportBatch(req, res) {
   }
   invalidateBatchCache();
   // Every report also goes to the admin team's Reports queue.
-  await recordListingReport({ batch, reason, note, photoUrl, verifiedClaimer, user: req.user });
+  await recordListingReport({ batch, reason, note, photoUrl, verifiedClaimer, user: req.user, deviceHash: reporterHash });
   res.status(200).json({ success: true, message: RECEIVED_MESSAGE, data: { reportCount: batch.reportCount, spoilageReportCount: batch.spoilageReportCount, verifiedSpoilageFlags: batch.verifiedSpoilageFlags, reason, verifiedClaimer: Boolean(verifiedClaimer), hidden: batch.status === 'flagged' } });
 }
 

@@ -1,22 +1,61 @@
 // Phone alerts (Web Push). Alerts are a side effect of orders, chats and new
 // listings, so sending never throws: a failed alert must not undo the action.
 //
-// Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY on the server to turn alerts on
-// (generate them once with `npm run vapid --workspace server`). Without them the
-// app still shows in-app notifications and badges; only phone alerts are off.
+// Phone alerts need a VAPID key pair. VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY
+// in the environment win. Without them the server makes a pair once and keeps it
+// in the database (AppSetting "vapid"), so alerts work right after deploying and
+// keep working across restarts. Set PUSH_AUTO_KEYS=false to turn that off.
+// The private key never leaves the server.
 const webpush = require('web-push');
 const PushSubscription = require('../models/PushSubscription');
+const AppSetting = require('../models/AppSetting');
 
+let keys = null; // { publicKey, privateKey, source: 'env' | 'database' }
 let configuredFor = '';
-function pushConfigured() {
+let loading = null;
+
+function envKeys() {
   const publicKey = process.env.VAPID_PUBLIC_KEY?.trim();
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
-  if (!publicKey || !privateKey) return false;
-  if (configuredFor !== publicKey) {
+  return publicKey && privateKey ? { publicKey, privateKey, source: 'env' } : null;
+}
+
+// Loads (or, the first time, creates) the key pair. Safe to call many times and
+// from several servers at once: the first pair saved is the one everyone uses.
+async function loadPushKeys() {
+  const fromEnv = envKeys();
+  if (fromEnv) { keys = fromEnv; return keys; }
+  if (process.env.PUSH_AUTO_KEYS === 'false') return null;
+  if (keys) return keys;
+  loading ||= (async () => {
+    try {
+      let saved = await AppSetting.findOne({ key: 'vapid' }).lean();
+      if (!saved) {
+        const fresh = webpush.generateVAPIDKeys();
+        saved = await AppSetting.findOneAndUpdate(
+          { key: 'vapid' },
+          { $setOnInsert: { key: 'vapid', value: { publicKey: fresh.publicKey, privateKey: fresh.privateKey } } },
+          { upsert: true, new: true },
+        ).lean();
+        console.log('Phone alerts: created a key pair and saved it in the database.');
+      }
+      if (saved?.value?.publicKey && saved?.value?.privateKey) keys = { publicKey: saved.value.publicKey, privateKey: saved.value.privateKey, source: 'database' };
+    } catch (error) {
+      console.error('Phone alerts are off: the key pair could not be loaded.', error.message);
+    } finally { loading = null; }
+    return keys;
+  })();
+  return loading;
+}
+
+function pushConfigured() {
+  const current = envKeys() || keys;
+  if (!current) return false;
+  if (configuredFor !== current.publicKey) {
     const subject = process.env.VAPID_SUBJECT?.trim() || `mailto:${process.env.SMTP_FROM?.match(/[^<\s]+@[^>\s]+/)?.[0] || 'admin@salbarkain.ph'}`;
     try {
-      webpush.setVapidDetails(subject, publicKey, privateKey);
-      configuredFor = publicKey;
+      webpush.setVapidDetails(subject, current.publicKey, current.privateKey);
+      configuredFor = current.publicKey;
     } catch (error) {
       console.error('Phone alerts are off: the VAPID keys are not valid.', error.message);
       return false;
@@ -26,7 +65,7 @@ function pushConfigured() {
 }
 
 function publicKey() {
-  return pushConfigured() ? process.env.VAPID_PUBLIC_KEY.trim() : null;
+  return pushConfigured() ? (envKeys() || keys).publicKey : null;
 }
 
 // Only https endpoints from a browser push service are accepted.
@@ -72,4 +111,4 @@ async function sendPush(userIds, { title, body = '', url = '/', tag = 'salbarkai
   return { sent };
 }
 
-module.exports = { pushConfigured, publicKey, validSubscription, sendPush };
+module.exports = { loadPushKeys, pushConfigured, publicKey, validSubscription, sendPush };

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../utils/api.js';
 import { announceInboxChange } from '../utils/inbox.js';
+import { getDeviceToken } from '../utils/identity.js';
 import MyReportsLog from '../components/reports/MyReportsLog.jsx';
 
 // Buyers and NGOs: every listing they reported and what the team decided.
@@ -14,7 +15,8 @@ export default function MyReportsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: body } = await api.get('/reports/mine');
+      // The device token lets reports sent from this phone before signing in show here too.
+      const { data: body } = await api.get('/reports/mine', { params: { deviceToken: getDeviceToken() } });
       setData(body?.data || { reports: [] });
       setError('');
       if (!marked.current && body?.data?.counts?.unseen) {

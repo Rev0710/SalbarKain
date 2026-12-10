@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { announceInboxChange, chatLink, timeAgo } from '../utils/inbox.js';
 import AlertSettings from './AlertSettings.jsx';
+import { getDeviceToken } from '../utils/identity.js';
 
 const TYPE_ICON = {
   message: 'M4 5h12v8H8l-4 3Z',
@@ -38,7 +39,7 @@ export default function NotificationBell({ unreadNotifications = 0, unreadMessag
   const loadReportCounts = useCallback(async () => {
     if (!canReport) return;
     try {
-      const { data } = await api.get('/reports/mine');
+      const { data } = await api.get('/reports/mine', { params: role === 'merchant' ? {} : { deviceToken: getDeviceToken() } });
       setReportCounts(data?.data?.counts || null);
     } catch { setReportCounts(null); }
   }, [canReport]);

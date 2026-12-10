@@ -23,6 +23,8 @@ const errorHandler = require('./middleware/errorHandler');
 const securityAudit = require('./middleware/securityAudit');
 const notFound = require('./middleware/notFound');
 const { startExpiryWorker } = require('./utils/expiryWorker');
+const { loadPushKeys } = require('./utils/push');
+const { backfillListingReports } = require('./utils/reportBackfill');
 
 const app = express();
 const port = Number(process.env.PORT) || 5050;
@@ -83,6 +85,10 @@ app.use(errorHandler);
 async function start() {
   try {
     await connectDatabase();
+    // Phone alerts: use the keys from the environment, or the pair saved in the database.
+    await loadPushKeys();
+    // Older listing reports join the Reports queue and the reporters' My reports (runs in the background).
+    void backfillListingReports();
     const stopExpiryWorker = startExpiryWorker();
     const server = app.listen(port, () => {
       console.log(`SalbarKain API listening on port ${port}`);
