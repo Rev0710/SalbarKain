@@ -853,3 +853,7 @@
 .overlay.rs-overlay .rs-stat-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 10px; border-radius: 50%; background: var(--rs-amber-soft); color: var(--rs-amber); font-style: normal; }
 .overlay.rs-overlay .rs-impact-grid strong { color: var(--rs-ink); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .overlay.rs-overlay .rs-impact-grid span { color: var(--rs-muted); font-size: 13px; }
+
+/* Pickup banner sits right above the footer line: no empty band below it. */
+.rs-frame .app-main:has(.rs-active-pickup) { padding-bottom: 0; }
+.market-shell.rs:has(.rs-active-pickup) { padding-bottom: 20px; }
