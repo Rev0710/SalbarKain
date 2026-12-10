@@ -52,7 +52,7 @@ function Avatar({ user, preview = '', size = 'large' }) {
     : <span className={`profile-avatar profile-avatar-${size} profile-avatar-fallback`} aria-hidden="true">{initial}</span>;
 }
 
-export default function ProfilePage({ session, onSessionUpdate }) {
+export default function ProfilePage({ session, onSessionUpdate, onSignOut }) {
   const [user, setUser] = useState(session);
   const [loadError, setLoadError] = useState('');
   const [details, setDetails] = useState({ name: session?.name || '', phone: session?.phone || '', municipality: cleanPlace(session?.municipality), barangay: cleanPlace(session?.barangay) });
@@ -234,6 +234,16 @@ export default function ProfilePage({ session, onSessionUpdate }) {
         </form>
       </section>
     </div>
+    {onSignOut && <section className="panel profile-section profile-signout" aria-labelledby="profile-signout-title">
+      <div>
+        <h2 id="profile-signout-title">Sign out</h2>
+        <p className="panel-subtitle">Your reservations and pickup passes stay saved.</p>
+      </div>
+      <button type="button" className="profile-signout-button" onClick={onSignOut}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M14 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        Sign out
+      </button>
+    </section>}
   </main>;
 }
 

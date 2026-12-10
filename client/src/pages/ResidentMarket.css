@@ -623,3 +623,233 @@
   .rs-tabbar .rs-tab-blob { transition: opacity .2s ease; }
   .rs-tabbar .rs-tab-blob-drop, .rs-tabbar .rs-tab.is-current .rs-tab-icon { animation: none; }
 }
+
+/* Tap anywhere on a food card to reserve it (no separate Reserve button). */
+.market-shell.rs .rs-card { position: relative; }
+.market-shell.rs .rs-card-tap { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+.market-shell.rs .rs-card-tap:focus-visible { outline: 3px solid var(--rs-amber); outline-offset: 3px; }
+.market-shell.rs .rs-card .report-link { z-index: 2; }
+.market-shell.rs .rs-card.is-tappable { transition: transform .25s var(--rs-ease), box-shadow .25s var(--rs-ease); }
+.market-shell.rs .rs-card.is-tappable:hover { transform: translateY(-2px); box-shadow: var(--rs-shadow-lift); }
+.market-shell.rs .rs-card.is-tappable:active { transform: scale(.98); }
+.market-shell.rs .rs-card-closed { margin: 0; color: var(--rs-muted); font-size: 13px; font-weight: 600; }
+.market-shell.rs .rs-card.is-closed { opacity: .7; }
+
+/* ---------- Food card (v2) ----------
+   Photo bleeds to the card edges; small chips float on it; one clean type
+   family; store and place on their own lines; price and pickup time share
+   the bottom row. */
+.market-shell.rs .rs-card { padding: 0; overflow: hidden; border: 0; border-radius: 24px; background: var(--rs-surface); box-shadow: 0 1px 0 var(--rs-line), 0 8px 22px rgb(28 28 26 / 6%); }
+.market-shell.rs .rs-card-media { aspect-ratio: 4 / 3; border-radius: 0; }
+.market-shell.rs .rs-stock-pill { top: 10px; left: 10px; min-height: 26px; padding: 0 10px; border-radius: 999px; background: rgb(255 255 255 / 94%); color: var(--rs-ink); font-size: 12px; font-weight: 650; box-shadow: 0 2px 8px rgb(28 28 26 / 10%); }
+.market-shell.rs .rs-stock-pill.is-low { color: var(--rs-red); }
+.market-shell.rs .rs-discount-pill { position: absolute; z-index: 2; left: 10px; bottom: 10px; min-height: 24px; padding: 0 9px; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font-size: 12px; font-weight: 700; line-height: 24px; }
+.market-shell.rs .rs-card .report-link { top: 8px; right: 8px; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; background: rgb(255 255 255 / 90%); box-shadow: 0 2px 8px rgb(28 28 26 / 10%); }
+.market-shell.rs .rs-card .report-link svg { width: 15px; height: 15px; }
+.market-shell.rs .rs-card .batch-card-info { gap: 12px; padding: 12px 14px 14px; }
+.market-shell.rs .rs-card .batch-item h2 { display: -webkit-box; overflow: hidden; margin: 0; color: var(--rs-ink); font-family: var(--rs-font); font-size: 16px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.market-shell.rs .rs-card-store { overflow: hidden; margin: 4px 0 0; color: var(--rs-ink); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-card-place { overflow: hidden; margin: 1px 0 0; color: var(--rs-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-card-offer { flex-wrap: nowrap; align-items: center; gap: 8px; margin-top: auto; }
+.market-shell.rs .rs-card-price { flex-wrap: nowrap; align-items: baseline; gap: 6px; color: var(--rs-amber); font-size: 18px; font-weight: 750; white-space: nowrap; }
+.market-shell.rs .rs-card-price del { font-size: 12px; font-weight: 500; }
+.market-shell.rs .rs-pickup-time { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 26px; padding: 0 9px; border-radius: 999px; background: var(--rs-soft); color: var(--rs-muted); font-size: 12px; font-weight: 600; }
+.market-shell.rs .rs-pickup-time.is-urgent { background: #FBEAE6; color: var(--rs-red); }
+@media (max-width: 767px) {
+  .market-shell.rs .rs-card { padding: 0; border-radius: 20px; }
+  .market-shell.rs .rs-card-media { aspect-ratio: 1 / 1; border-radius: 0; }
+  .market-shell.rs .rs-card .batch-card-info { gap: 10px; padding: 10px 11px 12px; }
+  .market-shell.rs .rs-card .batch-item h2 { font-size: 14.5px; white-space: normal; }
+  .market-shell.rs .rs-card-store { font-size: 12px; }
+  .market-shell.rs .rs-card-place { font-size: 11px; }
+  .market-shell.rs .rs-card-offer { flex-wrap: wrap; gap: 6px; }
+  .market-shell.rs .rs-card-price { font-size: 16px; }
+  .market-shell.rs .rs-card-price del { font-size: 11px; }
+  .market-shell.rs .rs-pickup-time { min-height: 24px; padding: 0 8px; font-size: 11px; }
+  .market-shell.rs .rs-stock-pill { top: 8px; left: 8px; min-height: 24px; font-size: 11px; }
+}
+
+/* Buyer header on phones: same grey as the page (no seam), and the bell and
+   menu as a matching pair of round white buttons. */
+@media (max-width: 767px) {
+  .rs-frame .site-header.site-header-editorial { border-bottom: 0; background: var(--rs-bg); box-shadow: none; }
+  .rs-frame .site-header.site-header-editorial .mobile-count { align-items: center; gap: 10px; }
+  .rs-frame .site-header .mobile-count .header-icon-button,
+  .rs-frame .site-header.site-header-editorial .mobile-menu-toggle { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--rs-surface); color: var(--rs-ink); box-shadow: 0 1px 0 var(--rs-line), 0 4px 12px rgb(28 28 26 / 6%); }
+  .rs-frame .site-header.site-header-editorial .mobile-menu-label { display: none; }
+  .rs-frame .site-header.site-header-editorial .mobile-menu-toggle svg { width: 22px; height: 22px; stroke-width: 1.8; }
+  .rs-frame .site-header .mobile-count .header-icon-badge { top: -2px; right: -2px; border: 2px solid var(--rs-bg); }
+}
+
+/* ---------- Tablet (768–1023px) ----------
+   The Food/Stores switch only makes sense on phones, where one panel shows at
+   a time; from 768px both panels are on screen, so the switch is hidden. */
+@media (min-width: 768px) { .market-shell.rs .mobile-market-tabs { display: none; } }
+@media (max-width: 767px) { .market-shell.rs .mobile-market-hidden { display: none; } }
+
+/* Buyer header on tablets: logo moves to the left so the links and the
+   account buttons each get room; the profile pill shrinks to the avatar. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .rs-frame .site-header.site-header-editorial .nav-inner { grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; padding-inline: 24px; }
+  .rs-frame .site-header.site-header-editorial .brand { grid-column: 1; }
+  .rs-frame .site-header.site-header-editorial .header-nav { grid-column: 2; justify-self: start; gap: 14px; }
+  .rs-frame .site-header.site-header-editorial .header-actions { grid-column: 3; gap: 6px; }
+  .rs-frame .site-header .header-profile-name { display: none; }
+  .rs-frame .site-header .header-profile-pill { padding: 3px; }
+}
+.market-shell.rs .rs-card .batch-item { padding: 0; }
+
+/* Mobile-number field matches the other profile fields. */
+.rs-frame .phone-input.phone-input-field { min-height: 52px; overflow: hidden; border: 1px solid #E9E9E5; border-radius: 18px; background: #F6F6F4; }
+.rs-frame .phone-input.phone-input-field:focus-within { border-color: var(--rs-amber); box-shadow: 0 0 0 3px rgb(18 53 36 / 14%); }
+.rs-frame .phone-input-field .phone-input-prefix { align-self: stretch; display: grid; place-items: center; padding: 0 12px 0 16px; border: 0; border-right: 1px solid #E9E9E5; background: transparent; color: var(--rs-muted); font-weight: 600; }
+.rs-frame .phone-input-field input { min-height: 50px; border: 0; background: transparent; box-shadow: none; outline: none; }
+
+/* Sign out lives at the bottom of the profile. */
+.rs-frame .profile-signout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; }
+.rs-frame .profile-signout .panel-subtitle { margin: 4px 0 0; }
+.rs-frame .profile-signout-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border: 1px solid #F3D3CD; border-radius: 999px; background: #FDF1EE; color: #B42318; font-size: 15px; font-weight: 600; cursor: pointer; transition: background-color .2s ease, transform .15s ease; }
+.rs-frame .profile-signout-button:hover { background: #FBE4DF; }
+.rs-frame .profile-signout-button:active { transform: scale(.97); }
+.rs-frame .profile-signout-button:focus-visible { outline: 3px solid #B42318; outline-offset: 2px; }
+@media (max-width: 600px) { .rs-frame .profile-signout-button { width: 100%; } }
+
+/* ---------- Pickup pass (v2) ---------- */
+.overlay.rs-overlay .pickup-code-block { display: grid; gap: 4px; margin-top: 4px; padding: 14px 14px 14px 20px; text-align: left; }
+.overlay.rs-overlay .pickup-code-block > span { justify-self: start; text-align: left; color: var(--rs-muted); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.overlay.rs-overlay .pickup-code-block > div { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
+.overlay.rs-overlay .pickup-code-block code { padding: 0; border: 0; background: transparent; color: var(--rs-ink); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 26px; font-weight: 700; letter-spacing: .14em; }
+.overlay.rs-overlay .pickup-code-block .secondary-button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--rs-soft); color: var(--rs-ink); font-size: 14px; font-weight: 600; box-shadow: none; }
+.overlay.rs-overlay .pickup-code-block .secondary-button:hover { background: #E7E7E3; }
+.overlay.rs-overlay .rs-pass-map { height: 160px; margin-top: 14px; }
+.overlay.rs-overlay .rs-pass-map .leaflet-control-attribution { padding: 1px 6px; border-radius: 8px 0 0 0; background: rgb(255 255 255 / 80%); font-size: 9px; }
+.overlay.rs-overlay .rs-pass-paynote { margin: 16px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--rs-amber-soft); color: var(--rs-amber-ink); font-size: 13.5px; line-height: 1.45; text-align: left; }
+.overlay.rs-overlay .pass-impact { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin-top: 12px; padding: 12px 16px; border-radius: 18px; background: transparent; box-shadow: inset 0 0 0 1px var(--rs-line); text-align: left; }
+.overlay.rs-overlay .pass-impact strong { font-size: 13.5px; font-weight: 650; }
+.overlay.rs-overlay .pass-impact span { color: var(--rs-muted); font-size: 12px; }
+.overlay.rs-overlay .offline-pass-note { margin: 10px 0 0; color: var(--rs-muted); font-size: 12px; }
+.overlay.rs-overlay .dialog > a.primary-button { display: flex; align-items: center; justify-content: center; min-height: 54px; margin-top: 18px; border-radius: 999px; background: var(--rs-amber); color: var(--rs-on-amber); font-size: 16px; font-weight: 600; }
+.overlay.rs-overlay .dialog > a.primary-button:hover { background: var(--rs-amber-hover); }
+.overlay.rs-overlay .cancel-pass-button { min-height: 50px; margin-top: 8px; border: 0; border-radius: 999px; background: transparent; color: var(--rs-red); font-size: 15px; font-weight: 600; box-shadow: none; }
+.overlay.rs-overlay .cancel-pass-button:hover { background: #FDF1EE; }
+
+/* ---------- Active pickup banner (v2) ----------
+   Warm amber strip: QR thumbnail, "N packs reserved" + valid-until, and a
+   dark green "Show pass" pill. Stays one row on phones too. */
+.market-shell.rs .rs-active-pickup { display: flex; flex-direction: row; align-items: center; gap: 14px; margin: 0 0 22px; padding: 12px 12px 12px 14px; border: 0; border-radius: 24px; background: #F2A93B; color: #123524; box-shadow: 0 10px 24px -12px rgb(186 110 10 / 55%); }
+.market-shell.rs .rs-active-qr { display: grid; flex: none; place-items: center; width: 56px; height: 56px; border-radius: 14px; background: #FFFFFF; color: #123524; }
+.market-shell.rs .rs-active-qr svg { display: block; }
+.market-shell.rs .rs-active-text { flex: 1; min-width: 0; }
+.market-shell.rs .rs-active-what { margin: 0; overflow: hidden; color: #123524; font-size: 17px; font-weight: 700; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-active-when { margin: 2px 0 0; overflow: hidden; color: rgb(18 53 36 / 78%); font-size: 13.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.market-shell.rs .rs-active-button { flex: none; width: auto; min-height: 46px; margin: 0; padding: 0 20px; border: 0; border-radius: 999px; background: #123524; color: #FFFFFF; font-size: 15px; font-weight: 650; box-shadow: none; transition: background-color .2s ease, transform .15s ease; }
+.market-shell.rs .rs-active-button:hover { background: #1C4A33; }
+.market-shell.rs .rs-active-button:active { transform: scale(.96); }
+.market-shell.rs .rs-active-button:focus-visible { outline: 3px solid #FFFFFF; outline-offset: 2px; }
+@media (max-width: 767px) {
+  .market-shell.rs .rs-active-pickup { flex-direction: row; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 22px; }
+  .market-shell.rs .rs-active-qr { width: 50px; height: 50px; border-radius: 12px; }
+  .market-shell.rs .rs-active-what { font-size: 15.5px; }
+  .market-shell.rs .rs-active-when { font-size: 12.5px; line-height: 1.35; white-space: normal; }
+  .market-shell.rs .rs-active-button { width: auto; min-height: 44px; padding: 0 16px; font-size: 14px; }
+}
+/* On phones the header pass pill repeats the banner and crowds the logo. */
+@media (max-width: 767px) { .rs-frame:has(.rs-active-pickup) .active-pass-nav-mobile { display: none; } }
+
+/* Active pickup banner sits at the end of the page (not floating). */
+.market-shell.rs .rs-active-pickup { margin: 28px 0 0; }
+
+/* Banner polish: QR gets a quiet-zone frame, one-line subtitle, stronger text. */
+.market-shell.rs .rs-active-pickup { gap: 14px; padding: 12px 12px 12px 12px; }
+.market-shell.rs .rs-active-qr { box-sizing: border-box; width: 56px; height: 56px; padding: 7px; border-radius: 14px; box-shadow: 0 2px 6px rgb(120 70 0 / 18%); }
+.market-shell.rs .rs-active-qr svg { width: 100%; height: 100%; }
+.market-shell.rs .rs-active-what { font-size: 17px; letter-spacing: -.01em; }
+.market-shell.rs .rs-active-when { margin-top: 3px; color: #123524; opacity: .82; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.market-shell.rs .rs-active-button { min-height: 48px; padding: 0 22px; }
+@media (max-width: 767px) {
+  .market-shell.rs .rs-active-pickup { gap: 12px; padding: 10px; }
+  .market-shell.rs .rs-active-qr { width: 52px; height: 52px; padding: 6px; }
+  .market-shell.rs .rs-active-what { font-size: 16px; }
+  .market-shell.rs .rs-active-when { font-size: 13px; white-space: nowrap; }
+  .market-shell.rs .rs-active-button { min-height: 46px; padding: 0 18px; }
+}
+
+/* Town chips: the "food now" dot leads the name as a status light, the count
+   badge sits at the end, and both stay readable on the selected dark chip. */
+.market-shell.rs .partner-municipality-pill { gap: 8px; min-height: 44px; padding: 0 8px 0 16px; font-size: 14px; }
+.market-shell.rs .partner-municipality-pill .partner-municipality-dot { order: -1; width: 8px; height: 8px; flex-basis: 8px; background: #2E9E5B; box-shadow: 0 0 0 3px rgb(46 158 91 / 18%); }
+.market-shell.rs .partner-municipality-pill span { min-width: 26px; height: 26px; padding: 0 8px; border-radius: 999px; background: var(--rs-soft); color: var(--rs-ink); font-size: 12px; font-weight: 650; }
+.market-shell.rs .partner-municipality-pill.active span { background: rgb(255 255 255 / 16%); color: #FFFFFF; }
+.market-shell.rs .partner-municipality-pill.active .partner-municipality-dot { background: #7FD8A4; box-shadow: 0 0 0 3px rgb(127 216 164 / 22%); }
+
+/* ---------- Desktop two-column home ----------
+   "Available now" and "Stores near you" start on the same line with the same
+   heading style, and the food list fills its column instead of leaving one
+   small card stranded. */
+@media (min-width: 901px) {
+  .market-shell.rs .market-grid { grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); gap: clamp(28px, 3vw, 48px); }
+  .market-shell.rs .market-grid > :nth-child(2) { margin-top: -49px; }
+  .market-shell.rs .partner-hub-header .eyebrow { display: none; }
+  .market-shell.rs .partner-hub-header h2 { margin: 0; font-size: 1.3rem; font-weight: 650; line-height: 31px; letter-spacing: -.01em; }
+  .market-shell.rs .partner-hub-subtitle { margin-top: 6px; font-size: 13.5px; }
+  .market-shell.rs .batch-list { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .market-shell.rs .batch-list > .rs-card:only-child { max-width: 340px; }
+}
+
+/* ---------- Separate Stores page on larger screens ----------
+   Home (/) shows only food; /stores shows only the store directory. Phones
+   keep the Food / Stores switch on one page. */
+@media (min-width: 768px) {
+  .market-shell.rs .market-grid > :nth-child(2) { margin-top: 0; }
+  .market-shell.rs.is-food-page .market-grid { grid-template-columns: minmax(0, 1fr); }
+  .market-shell.rs.is-food-page .market-grid > :nth-child(2) { display: none; }
+  .market-shell.rs.is-food-page .batch-list { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .market-shell.rs.is-food-page .batch-list > .rs-card:only-child { max-width: 320px; }
+
+  .market-shell.rs.is-stores-page .rs-top,
+  .market-shell.rs.is-stores-page .rs-list-head,
+  .market-shell.rs.is-stores-page .market-grid > .batch-list,
+  .market-shell.rs.is-stores-page .location-denied-notice { display: none; }
+  .market-shell.rs.is-stores-page .market-grid { grid-template-columns: minmax(0, 1fr); }
+  .market-shell.rs.is-stores-page .market-grid > :nth-child(2) { display: block; }
+  .market-shell.rs.is-stores-page .partner-hub-header .eyebrow { display: block; }
+  .market-shell.rs.is-stores-page .partner-hub-header h2 { font-size: clamp(2rem, 3.4vw, 2.6rem); line-height: 1.1; letter-spacing: -.025em; }
+  .market-shell.rs.is-stores-page .partner-hub-subtitle { max-width: 60ch; margin-top: 10px; font-size: 15px; }
+  .market-shell.rs.is-stores-page .partner-municipality-row { margin-top: 20px; }
+  .market-shell.rs.is-stores-page .partner-radar-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; max-height: none; overflow: visible; }
+  .market-shell.rs.is-stores-page .partner-radar-list > * { margin: 0; }
+}
+@media (min-width: 768px) { .market-shell.rs.is-stores-page .partner-radar-list > :is(.partner-radar-note, .partner-radar-footnote, .partner-radar-empty, p) { grid-column: 1 / -1; } }
+
+/* ---------- Desktop search toolbar ----------
+   Search and the food filter share one full-width row under the greeting,
+   instead of a half-width search on the left and a lone dropdown far right. */
+@media (min-width: 901px) {
+  .market-shell.rs .rs-top { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "loc loc" "greet greet" "lede lede" "search cat"; column-gap: 12px; align-items: center; }
+  .market-shell.rs .rs-top-row { display: contents; }
+  .market-shell.rs .rs-top .rs-locate { grid-area: loc; justify-self: start; }
+  .market-shell.rs .rs-top .rs-greeting { grid-area: greet; }
+  .market-shell.rs .rs-top .rs-lede { grid-area: lede; }
+  .market-shell.rs .rs-top .rs-search { grid-area: search; max-width: none; min-height: 60px; margin-top: 24px; padding: 0 8px 0 22px; border-color: transparent; box-shadow: 0 1px 0 var(--rs-line), 0 10px 30px -14px rgb(28 28 26 / 18%); }
+  .market-shell.rs .rs-top .rs-search input { height: 58px; font-size: 16px; }
+  .market-shell.rs .rs-top .rs-search:focus-within { border-color: var(--rs-amber); }
+  .market-shell.rs .rs-top .rs-category-select { grid-area: cat; align-self: end; margin: 24px 0 0; }
+  .market-shell.rs .rs-top .rs-category-select select { min-width: 180px; min-height: 60px; padding-left: 22px; border-color: transparent; border-radius: 999px; font-size: 15px; box-shadow: 0 1px 0 var(--rs-line), 0 10px 30px -14px rgb(28 28 26 / 18%); }
+}
+
+/* ---------- My impact (buyer) ---------- */
+.overlay.rs-overlay .role-impact-dialog { padding: 28px; text-align: left; }
+.overlay.rs-overlay .role-impact-dialog .eyebrow { color: var(--rs-muted); font-size: 12px; letter-spacing: .12em; }
+.overlay.rs-overlay .role-impact-dialog h2 { margin-top: 6px; }
+.overlay.rs-overlay .rs-tier-card { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 18px; border: 0; border-radius: 22px; background: var(--rs-amber); color: #FFFFFF; box-shadow: 0 14px 30px -16px rgb(18 53 36 / 70%); }
+.overlay.rs-overlay .rs-tier-badge { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgb(255 255 255 / 14%); color: #9FE3B9; }
+.overlay.rs-overlay .rs-tier-badge svg { width: 24px; height: 24px; }
+.overlay.rs-overlay .rs-tier-card div { display: grid; gap: 2px; }
+.overlay.rs-overlay .rs-tier-card div span { color: rgb(255 255 255 / 70%); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.overlay.rs-overlay .rs-tier-card strong { color: #FFFFFF; font-size: 20px; font-weight: 650; }
+.overlay.rs-overlay .rs-impact-hint { margin: 12px 2px 0; color: var(--rs-muted); font-size: 13.5px; line-height: 1.5; }
+.overlay.rs-overlay .rs-impact-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.overlay.rs-overlay .rs-impact-grid > div { display: grid; gap: 2px; padding: 16px; border: 0; border-radius: 20px; background: var(--rs-surface); box-shadow: 0 1px 0 var(--rs-line); }
+.overlay.rs-overlay .rs-stat-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 10px; border-radius: 50%; background: var(--rs-amber-soft); color: var(--rs-amber); font-style: normal; }
+.overlay.rs-overlay .rs-impact-grid strong { color: var(--rs-ink); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.overlay.rs-overlay .rs-impact-grid span { color: var(--rs-muted); font-size: 13px; }

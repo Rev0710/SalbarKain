@@ -12,6 +12,7 @@ export default function ConfirmModal({
   onCancel,
   confirmDisabled = false,
   children = null,
+  icon = null,
 }) {
   const cancelRef = useRef(null);
   const cancelHandlerRef = useRef(onCancel);
@@ -45,7 +46,7 @@ export default function ConfirmModal({
   if (!isOpen) return null;
   return <div className="overlay confirm-modal-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && !isLoading && onCancel?.()}>
     <section className="dialog confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message">
-      <div className={`confirm-modal-mark ${variant === 'danger' ? 'is-danger' : ''}`} aria-hidden="true">{variant === 'danger' ? '!' : '?'}</div>
+      <div className={`confirm-modal-mark ${variant === 'danger' ? 'is-danger' : ''}`} aria-hidden="true">{icon === 'signout' ? <SignOutIcon /> : variant === 'danger' ? '!' : '?'}</div>
       <h2 id="confirm-modal-title">{title}</h2>
       <p id="confirm-modal-message">{message}</p>
       {children}
@@ -57,4 +58,8 @@ export default function ConfirmModal({
       </div>
     </section>
   </div>;
+}
+
+function SignOutIcon() {
+  return <svg viewBox="0 0 24 24" width="24" height="24" fill="none"><path d="M14 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }

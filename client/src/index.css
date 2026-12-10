@@ -1740,3 +1740,30 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .edit-listing .form-note { margin:-4px 0 0; }
 .edit-listing-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:4px; }
 @media (max-width:420px) { .edit-listing-actions > button { flex:1 1 100%; } }
+
+/* ---------- Confirm dialog (v2) ----------
+   Centred card on desktop, bottom sheet on phones; brand green, pill buttons
+   that share the width so the choice reads as a pair. */
+.confirm-modal-overlay { background: rgb(17 26 21 / 45%); backdrop-filter: blur(6px); }
+.confirm-modal { display: grid; justify-items: center; width: min(100%, 400px); padding: 28px 24px 24px; border: 0; border-radius: 28px; text-align: center; box-shadow: 0 30px 70px -20px rgb(17 26 21 / 40%); }
+.confirm-modal-mark { width: 56px; height: 56px; color: #123524; background: #E5EEE8; }
+.confirm-modal-mark.is-danger { color: #B42318; background: #FDECEA; }
+.confirm-modal h2 { margin: 16px 0 0; color: #1C1C1A; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.confirm-modal > p { max-width: 32ch; margin: 8px 0 0; color: #6B6B66; font-size: 14.5px; line-height: 1.55; }
+.confirm-modal-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 10px; margin-top: 24px; }
+.confirm-modal-actions button { min-height: 50px; border-radius: 999px; font-size: 15px; font-weight: 600; transition: background-color .2s ease, transform .15s ease; }
+.confirm-modal-actions button:active:not(:disabled) { transform: scale(.97); }
+.confirm-modal-actions .secondary-button { border: 0; background: #F1F1EE; color: #1C1C1A; box-shadow: none; }
+.confirm-modal-actions .secondary-button:hover:not(:disabled) { background: #E7E7E3; }
+.confirm-modal-actions .primary-button { border: 0; background: #123524; color: #FFFFFF; box-shadow: none; }
+.confirm-modal-actions .primary-button:hover:not(:disabled) { background: #1C4A33; }
+.confirm-modal-actions .confirm-modal-danger-button { background: #B42318; }
+.confirm-modal-actions .confirm-modal-danger-button:hover:not(:disabled) { background: #912018; }
+.confirm-modal-actions button:focus-visible { outline: 3px solid #123524; outline-offset: 2px; }
+@media (max-width: 600px) {
+  .confirm-modal-overlay { align-items: flex-end !important; padding: 0 !important; }
+  .confirm-modal { width: 100%; max-width: none; max-height: none; margin: 0; padding: 12px 20px calc(20px + env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; animation: confirm-sheet-up .32s cubic-bezier(.2, .8, .2, 1); }
+  .confirm-modal::before { content: ''; width: 40px; height: 4px; margin-bottom: 18px; border-radius: 999px; background: #DADAD5; }
+}
+@keyframes confirm-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .confirm-modal { animation: none; } }

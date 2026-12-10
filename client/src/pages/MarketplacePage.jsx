@@ -4,6 +4,7 @@ import { api } from '../utils/api.js';
 import BatchCard from '../components/BatchCard.jsx';
 import ReportModal from '../components/ReportModal.jsx';
 import IloiloPartnerPanel from '../components/IloiloPartnerPanel.jsx';
+import { QRCodeSVG } from 'qrcode.react';
 import './ResidentMarket.css';
 
 import { BatchSkeletons } from '../components/LoadingSkeletons.jsx';
@@ -85,7 +86,7 @@ function PinIcon() {
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="12" cy="10" r="2.3" stroke="currentColor" strokeWidth="1.8" /></svg>;
 }
 
-export default function MarketplacePage({ session, activeClaim = null, onShowPickupPass, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
+export default function MarketplacePage({ session, section = 'food', activeClaim = null, onShowPickupPass, onClaim, onPartnerSignIn, onNotice, refreshTrigger = 0 }) {
   // NGO-only food (donations, priority windows) is listed for verified NGOs only.
   const viewerIsVerifiedNgo = session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true);
   const navigate = useNavigate();
@@ -245,6 +246,8 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
     navigate('/map', { state: { partnerId: partner?._id ? String(partner._id) : '' } });
   }, [navigate]);
   const [mobileTab, setMobileTab] = useState('list');
+  // /stores opens straight onto the store list (phones use the same switch).
+  useEffect(() => { setMobileTab(section === 'stores' ? 'map' : 'list'); }, [section]);
   // A new-food alert opens /?batch=<id>: highlight that listing and scroll to it.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedBatch = searchParams.get('batch');
@@ -267,7 +270,7 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
   // Phones show one panel at a time; elsewhere the store list sits beside the food.
   function showStores() { setMobileTab('map'); document.querySelector('.partner-hub-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function postSurplus() { if (session?.role === 'merchant') navigate('/workspace?tab=listings'); else onPartnerSignIn(); }
-  return <main className="market-shell rs">
+  return <main className={`market-shell rs ${section === 'stores' ? 'is-stores-page' : 'is-food-page'}`}>
     <PullIndicator {...pull} label="Updating listings" />
     {offline && <div className="alert-banner mb-4" role="alert">You’re offline. Reconnect to refresh batches and make a pickup reservation.</div>}
     <header className="rs-top">
@@ -298,12 +301,6 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
         {query && <button type="button" className="rs-search-clear" onClick={() => setQuery('')} aria-label="Clear search">×</button>}
       </label>
     </header>
-    {activeClaim && <section className="rs-active-pickup" aria-label="Your current pickup">
-      <div><p className="rs-active-kicker">{activeClaim.paymentStatus === 'awaiting_proof' || activeClaim.paymentStatus === 'proof_rejected' ? 'Finish your payment' : 'Your pickup'}</p>
-        <p className="rs-active-what"><strong>{Number(activeClaim.quantity ?? activeClaim.qty) || 1} × {activeClaim.itemName || 'Reserved food'}</strong>{activeClaim.storeName && <> at {activeClaim.storeName}</>}</p>
-        {activeClaim.pickupDeadline && <p className="rs-active-when">Pick up before {new Date(activeClaim.pickupDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}</div>
-      <button type="button" className="rs-active-button" onClick={onShowPickupPass}>Show pickup pass</button>
-    </section>}
     {locationStatus === 'denied' && <div className="location-denied-notice" role="status"><span>We couldn’t get your location. Allow location for this site in your browser settings, then try again.</span><button type="button" onClick={locateMe}>Try again</button></div>}
     <div className="rs-list-head">
       <h2 className="rs-section-title">{query.trim() ? `Results for “${query.trim()}”` : 'Available now'}</h2>
@@ -314,6 +311,24 @@ export default function MarketplacePage({ session, activeClaim = null, onShowPic
         : <section className="evening-empty-state rs-empty" aria-labelledby="evening-empty-title"><p className="eyebrow">Typical drop window · 7–9 PM</p><h2 id="evening-empty-title">{dropNote.title}</h2><p>{dropNote.body}</p><div className="evening-empty-actions">{session?.role === 'user'
           ? <button type="button" className="secondary-button rs-phone-only" onClick={showStores}>See stores near you</button>
           : <><button type="button" className="secondary-button rs-phone-only" onClick={showStores}>See stores near you</button><button type="button" className="text-button" onClick={postSurplus}>Merchant? Post a batch</button></>}</div></section>)}{visible.map(batch => <div key={batch._id} data-batch={batch._id} className={selected === batch._id ? 'ring-2 ring-forest rounded-lg' : ''}><BatchCard batch={batch} isNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} distanceLabel={formatDistance(batch.distanceKm)} onClaim={claim} onSignIn={onPartnerSignIn} onReport={setReportBatch} /></div>)}</section><div className={mobileTab === 'list' ? 'mobile-market-hidden' : ''}><IloiloPartnerPanel partners={partners} fallbackBatches={viewableBatches} loading={partnersLoading} error={partnerError} selectedMunicipality={municipality} onMunicipalityChange={setMunicipality} onNavigate={navigateToPartner} userCoords={userCoords} distanceKmFromGeoJson={distanceKmFromGeoJson} formatDistance={formatDistance} /></div></div>
+    {activeClaim && (() => {
+      const packs = Number(activeClaim.quantity ?? activeClaim.qty) || 1;
+      const needsPayment = activeClaim.paymentStatus === 'awaiting_proof' || activeClaim.paymentStatus === 'proof_rejected';
+      const until = activeClaim.pickupDeadline ? new Date(activeClaim.pickupDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+      const token = String(activeClaim.qrToken || '').trim().toUpperCase();
+      return <section className="rs-active-pickup" aria-label="Your current pickup">
+        <span className="rs-active-qr" aria-hidden="true">{token && !needsPayment ? <QRCodeSVG value={token} size={40} level="L" /> : <QrGlyph />}</span>
+        <div className="rs-active-text">
+          <p className="rs-active-what">{needsPayment ? 'Finish your payment' : `${packs} pack${packs === 1 ? '' : 's'} reserved`}</p>
+          <p className="rs-active-when" title={`${packs} × ${activeClaim.itemName || 'Reserved food'}${activeClaim.storeName ? ` at ${activeClaim.storeName}` : ''}`}>{needsPayment ? `Pay ${activeClaim.storeName || 'the store'} to get your pass` : until ? `Valid until ${until}` : `${activeClaim.itemName || 'Reserved food'}${activeClaim.storeName ? ` · ${activeClaim.storeName}` : ''}`}</p>
+        </div>
+        <button type="button" className="rs-active-button" onClick={onShowPickupPass}>{needsPayment ? 'Pay now' : 'Show pass'}</button>
+      </section>;
+    })()}
     <ReportModal isOpen={Boolean(reportBatch)} batch={reportBatch} isLoading={reportBusy} onSubmit={submitReport} onCancel={() => { if (!reportBusy) setReportBatch(null); }} />
   </main>;
+}
+
+function QrGlyph() {
+  return <svg viewBox="0 0 24 24" width="30" height="30" fill="none"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
 }

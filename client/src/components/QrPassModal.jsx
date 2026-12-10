@@ -342,7 +342,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
           {!paymentRejected && <p className="pass-proof-footnote">If no receipt arrives before the timer ends, the reservation is released so others can buy the food.</p>}
         </> : <>
         <div className="pass-qr"><QRCodeSVG value={displayToken} size={190} level="M" includeMargin /></div>
-        <div className="pickup-code-block"><span>Pickup code</span><div><code>{displayToken}</code><button type="button" className="secondary-button compact" onClick={copyPickupCode}>{copiedCode ? 'Copied' : 'Copy code'}</button></div></div>
+        <div className="pickup-code-block"><span>Or read this code to the store</span><div><code>{displayToken}</code><button type="button" className="secondary-button compact" onClick={copyPickupCode}>{copiedCode ? 'Copied' : 'Copy code'}</button></div></div>
         <PassMap coordinates={coords} storeName={storeName} />
         <div className="rs-pass-store">
           <span className="rs-pass-avatar" aria-hidden="true">{String(storeName || 'S').trim().charAt(0).toUpperCase()}</span>
@@ -360,7 +360,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
           ? <p className="pass-paid-note" role="status"><span aria-hidden="true">✓</span> Payment receipt sent{payment.reference ? ` · Ref ${payment.reference}` : ''}. The store is checking it; you can pick up before the timer ends.</p>
           : !awaitingProof && payment.status === 'payment_confirmed'
           ? <p className="pass-paid-note is-confirmed" role="status"><span aria-hidden="true">✓</span> {storeName} confirmed your payment{payment.reference ? ` · Ref ${payment.reference}` : ''}. Show this QR at pickup.</p>
-          : <p className="mt-1 text-xs text-muted">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} at the store counter when you pick up. ` : 'Free pickup. '}Pickup before the timer ends.</p>)}
+          : <p className="rs-pass-paynote">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} at the store counter when you pick up. ` : 'Free pickup. '}Pickup before the timer ends.</p>)}
         {!awaitingProof && paidOnline && <p className="no-refund-inline is-compact"><strong>Paid online, no refunds through SalbarKain.</strong> Pick up before the timer ends; a missed pickup is not refunded.</p>}
         {impact && <div className="pass-impact"><strong>{impact.tier || 'New Food Saver'}</strong><span>{Number(impact.rescues || 0)} completed rescues · ₱{Number(impact.moneySaved || 0).toFixed(2)} saved · {Number(impact.co2eKg || 0).toFixed(2)} kg CO₂e diverted</span></div>}
         <p className="offline-pass-note">Saved on this device and available offline.</p>
@@ -370,7 +370,6 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
           ? <><p className="no-refund-warning"><strong>You already paid online. Cancelling will NOT refund your payment through SalbarKain.</strong></p><p>The food goes back on sale and this pass stops working. If you want a refund, you must ask {storeName} directly{(pass.storeContactNumber || batch.merchantId?.contactNumber) ? ` (${pass.storeContactNumber || batch.merchantId?.contactNumber})` : ''}; it is up to the store.</p></>
           : <p>Cancel this reservation? The portions will return to the marketplace and this QR pass will stop working.</p>}<div><button type="button" className="secondary-button" disabled={cancelBusy} onClick={() => setConfirmCancel(false)}>Keep pass</button><button type="button" className="cancel-pass-button" disabled={cancelBusy} onClick={cancelReservation}>{cancelBusy ? 'Cancelling…' : paidOnline ? 'Cancel without refund' : 'Yes, cancel reservation'}</button></div></div> : <button type="button" className="cancel-pass-button mt-3 w-full" disabled={time === '00:00' || cancelBusy} onClick={() => setConfirmCancel(true)}>Cancel pickup reservation</button>}
         {time === '00:00' && <p className="mt-2 text-xs text-muted" role="status">Checking whether this pickup pass has expired…</p>}
-        {!awaitingProof && <p className="mt-4"><span className="pass-code">Show the QR or give this code to the merchant.</span></p>}
       </>}
     </section>
   </div>;
