@@ -6,7 +6,7 @@ const { getSetup, overview, listVerifications, getVerificationDocument, reviewVe
 
 const router = express.Router();
 const { listTeam, inviteAdmin, renewInvite, setAdminAccess, renameSelf } = require('../controllers/adminTeamController');
-const { listReports, decideReport, messageMerchant, merchantRatings, merchantReviews } = require('../controllers/reportController');
+const { listReports, decideReport, messageMerchant, markReplyRead, merchantRatings, merchantReviews } = require('../controllers/reportController');
 const inviteLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, keyGenerator: (req) => `admin:${req.user.id}`, standardHeaders: 'draft-8', legacyHeaders: false, message: { success: false, code: 'ADMIN_INVITE_RATE_LIMITED', message: 'Too many admin invitations. Try again in an hour.' } });
 router.use(authenticate, authorizeRoles('admin'));
 router.get('/setup', asyncHandler(getSetup));
@@ -15,6 +15,7 @@ router.get('/overview', asyncHandler(overview));
 router.get('/reports', asyncHandler(listReports));
 router.post('/reports/:id/decision', asyncHandler(decideReport));
 router.post('/reports/:id/message', asyncHandler(messageMerchant));
+router.post('/reports/:id/reply-read', asyncHandler(markReplyRead));
 router.get('/merchant-ratings', asyncHandler(merchantRatings));
 router.get('/merchant-ratings/:merchantId/reviews', asyncHandler(merchantReviews));
 router.get('/verifications', asyncHandler(listVerifications));

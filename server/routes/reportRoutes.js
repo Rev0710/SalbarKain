@@ -3,7 +3,7 @@ const { rateLimit } = require('express-rate-limit');
 const asyncHandler = require('../middleware/asyncHandler');
 const { imageUpload } = require('../middleware/upload');
 const { authenticate, authorizeRoles } = require('../middleware/auth');
-const { createSystemReport, listMyReports, markMyReportsSeen } = require('../controllers/reportController');
+const { createSystemReport, listMyReports, markMyReportsSeen, replyToTeam } = require('../controllers/reportController');
 
 const router = express.Router();
 
@@ -19,5 +19,8 @@ router.post('/system', authenticate, authorizeRoles('merchant'), systemReportLim
 const mineLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, keyGenerator: (req) => `my-reports:${req.user.id}`, standardHeaders: 'draft-8', legacyHeaders: false });
 router.get('/mine', authenticate, authorizeRoles('merchant', 'user', 'ngo'), mineLimiter, asyncHandler(listMyReports));
 router.post('/mine/seen', authenticate, authorizeRoles('merchant', 'user', 'ngo'), mineLimiter, asyncHandler(markMyReportsSeen));
+// A store answers the team's message (for example, to explain what happened).
+const replyLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, keyGenerator: (req) => `report-reply:${req.user.id}`, standardHeaders: 'draft-8', legacyHeaders: false });
+router.post('/mine/:id/reply', authenticate, authorizeRoles('merchant'), replyLimiter, asyncHandler(replyToTeam));
 
 module.exports = router;

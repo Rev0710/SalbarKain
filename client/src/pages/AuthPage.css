@@ -258,3 +258,6 @@ select.auth-input { appearance: none; padding-right: 40px; background: #fff url(
   .auth-register-selector, .auth-role-grid { grid-template-columns: 1fr; }
   .auth-demo-buttons button { flex-basis: 100%; }
 }
+
+/* Sign-in: one form for every account; the server opens the right dashboard. */
+.auth-role-hint { margin: 2px 0 0; color: #5B5E57; font-size: 13px; line-height: 1.45; text-align: center; }

@@ -2,6 +2,7 @@
 // has been saved; it never throws, so it cannot undo or fail that change.
 const Claim = require('../models/Claim');
 const { notify, postSystemMessage, peso } = require('./notify');
+const { clockLabel } = require('./pickupExtension');
 
 const PAID = ['proof_submitted', 'payment_confirmed', 'proof_rejected'];
 
@@ -10,10 +11,10 @@ function buyerLabel(claim) {
   return claim.buyerName || 'A buyer';
 }
 
-async function orderEvent(claimId, event, { note = '' } = {}) {
+async function orderEvent(claimId, event, { note = '', until = null, minutes = 15 } = {}) {
   try {
     const claim = await Claim.findById(claimId)
-      .select('batchId merchantId claimantUserId isNgoClaim buyerName qty priceAtClaim totalPrice paymentMethod paymentStatus paymentReference cancelledAfterPayment')
+      .select('batchId merchantId claimantUserId isNgoClaim buyerName qty priceAtClaim totalPrice paymentMethod paymentStatus paymentReference cancelledAfterPayment pickupDeadline')
       .populate([{ path: 'batchId', select: 'itemName' }, { path: 'merchantId', select: 'storeName' }, { path: 'claimantUserId', select: 'organizationName' }])
       .lean();
     if (!claim) return;
@@ -43,6 +44,22 @@ async function orderEvent(claimId, event, { note = '' } = {}) {
     } else if (event === 'cancelled') {
       await notify(merchantId, { type: 'order_cancelled', title: 'Reservation cancelled', body: `${buyer} cancelled ${qty}× ${item}.${claim.cancelledAfterPayment ? ` They had already paid ${total} online.` : ''} The portions are back on sale.`, ...ids });
       if (claim.cancelledAfterPayment) await postSystemMessage(claim, `Order cancelled after paying ${total} online${ref}. Any refund is between the buyer and ${store}.`, 'merchant');
+    } else if (event === 'extended_by_buyer') {
+      const at = clockLabel(until || claim.pickupDeadline);
+      await notify(merchantId, { type: 'pickup_extended', title: `${buyer} needs ${minutes} more minutes`, body: `${qty}× ${item}: the pickup pass now ends at ${at}.`, ...ids });
+      await postSystemMessage(claim, `${buyer} asked for ${minutes} more minutes. The pass now ends at ${at}.`);
+    } else if (event === 'extended_by_store') {
+      const at = clockLabel(until || claim.pickupDeadline);
+      await notify(customerId, { type: 'pickup_extended', title: `${store} gave you more time`, body: `Your pass for ${item} now ends at ${at}.`, ...ids, link: '/?pass=open' });
+      await postSystemMessage(claim, `${store} gave ${minutes} more minutes. The pass now ends at ${at}.`);
+    } else if (event === 'paid_grace') {
+      const at = clockLabel(until || claim.pickupDeadline);
+      await notify(customerId, { type: 'pickup_extended', title: 'We held your paid order a little longer', body: `You paid for ${item}, so your pass now ends at ${at}. Hurry to ${store}.`, ...ids, link: '/?pass=open' });
+      await notify(merchantId, { type: 'pickup_extended', title: 'Paid order is running late', body: `${buyer} paid ${total}${ref} for ${qty}× ${item}. Their pass now ends at ${at}.`, ...ids });
+      await postSystemMessage(claim, `${buyer} paid but is running late, so the pass was extended once to ${at}.`);
+    } else if (event === 'on_my_way') {
+      await notify(merchantId, { type: 'pickup_extended', title: `${buyer} is on the way`, body: `${qty}× ${item} · pass ends at ${clockLabel(claim.pickupDeadline)}.`, ...ids });
+      await postSystemMessage(claim, `${buyer} is on the way.`);
     } else if (event === 'expired') {
       await notify(customerId, { type: 'order_expired', title: 'Pickup time ended', body: paid ? `Your reservation for ${item} at ${store} ended. You paid ${total} online — message the store to sort it out.` : `Your reservation for ${item} at ${store} ended and the food went back on sale.`, ...ids });
       if (paid) {

@@ -43,6 +43,15 @@ const claimSchema = new Schema({
   // Reasons an LGU reviewer should double-check this rescue (e.g. same_network_as_store).
   riskFlags: { type: [{ type: String, enum: ['same_network_as_store'] }], default: [] },
   pickupDeadline: { type: Date, required: true, index: true },
+  // Late pickups: one 15-minute extension asked by the buyer, extra time given
+  // by the store, one automatic grace period for orders already paid online,
+  // and the reminders sent before the pass ends.
+  buyerExtendedAt: { type: Date, default: null },
+  storeExtensions: { type: Number, min: 0, default: 0 },
+  autoExtendedAt: { type: Date, default: null },
+  onMyWayAt: { type: Date, default: null },
+  reminder15At: { type: Date, default: null },
+  reminder5At: { type: Date, default: null },
   completedAt: { type: Date, default: null, index: true },
   status: { type: String, enum: ['pending', 'completed', 'expired', 'cancelled', 'recalled'], default: 'pending', required: true, index: true },
   rating: { type: Number, min: 1, max: 5, default: null },

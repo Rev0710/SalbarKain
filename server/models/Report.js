@@ -12,6 +12,8 @@ const REPORT_REASONS = {
 };
 
 const messageSchema = new Schema({
+  // 'team' = the SalbarKain admin team, 'store' = the store's reply.
+  from: { type: String, enum: ['team', 'store'], default: 'team' },
   fromName: { type: String, trim: true, maxlength: 100, required: true },
   body: { type: String, trim: true, maxlength: 500, required: true },
   sentAt: { type: Date, default: Date.now },
@@ -50,6 +52,8 @@ const reportSchema = new Schema({
   outcome: { type: String, enum: ['', 'warning', 'suspended', 'closed'], default: '' },
   // When the person who sent the report last opened their reports, so new answers show as new.
   reporterSeenAt: { type: Date, default: null },
+  // The store answered the team; cleared when an admin replies or reviews it.
+  storeRepliedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 reportSchema.index({ status: 1, createdAt: -1 });

@@ -4,8 +4,27 @@ const Claim = require('../models/Claim');
 const User = require('../models/User');
 const { invalidateBatchCache } = require('./cache');
 const { orderEvent } = require('./orderEvents');
+const { extendPickup } = require('./pickupExtension');
 
 async function expireClaimAndRestore(claimId, now = new Date(), { force = false } = {}) {
+  // Paid online but running late: hold the order once for 15 more minutes
+  // (still within the pickup cutoff, safe-to-eat time and closing time).
+  if (!force) {
+    const due = await Claim.findOne({ _id: claimId, status: 'pending', pickupDeadline: { $lte: now } })
+      .select('pickupDeadline paymentMethod paymentStatus autoExtendedAt batchId merchantId').lean();
+    if (due && due.paymentMethod === 'online' && ['proof_submitted', 'payment_confirmed'].includes(due.paymentStatus) && !due.autoExtendedAt) {
+      try {
+        const held = await extendPickup(due, 'auto', now);
+        if (held.ok) {
+          invalidateBatchCache();
+          await orderEvent(claimId, 'paid_grace', { until: held.until });
+          return false;
+        }
+      } catch (error) {
+        console.error('Paid-order grace failed:', error.message);
+      }
+    }
+  }
   const session = await mongoose.startSession();
   let expired = false;
   try {

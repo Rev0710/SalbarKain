@@ -7,7 +7,7 @@ const httpError = require('../utils/httpError');
 const { privateImageUrl } = require('../utils/uploadImage');
 const { ensureConversation, appendMessage, notifyMessage, clip } = require('../utils/notify');
 
-const { MESSAGE_MAX_LENGTH } = Message;
+const { MESSAGE_MAX_LENGTH, EDIT_WINDOW_MS, UNSENT_TEXT } = Message;
 // A chat stays open while the order is active and for this long after it ends,
 // so a buyer who paid but missed the pickup can still sort it out with the store.
 const CHAT_OPEN_AFTER_ORDER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -86,12 +86,40 @@ function orderCard(claim, side, now) {
 }
 
 function messageView(message, side) {
+  const from = message.senderRole === 'system' ? 'system' : message.senderRole === side ? 'me' : 'them';
+  const unsent = Boolean(message.unsentAt);
   return {
     id: String(message._id),
-    from: message.senderRole === 'system' ? 'system' : message.senderRole === side ? 'me' : 'them',
-    body: message.body,
+    from,
+    body: unsent ? '' : message.body,
     createdAt: message.createdAt,
+    unsent,
+    editedAt: unsent ? null : message.editedAt || null,
+    // Only the sender sees whether their own message was delivered or seen.
+    ...(from === 'me' ? { status: message.seenAt ? 'seen' : message.deliveredAt ? 'delivered' : 'sent', seenAt: message.seenAt || null } : {}),
   };
+}
+
+const otherSide = (side) => (side === 'merchant' ? 'customer' : 'merchant');
+
+// The other side's messages reached this person's app: "Delivered".
+async function markDelivered(conversationIds, side, now = new Date()) {
+  if (!conversationIds.length) return;
+  await Message.updateMany({ conversationId: { $in: conversationIds }, senderRole: otherSide(side), deliveredAt: null }, { $set: { deliveredAt: now } });
+}
+
+// Called when someone loads their notifications or inbox: messages waiting for
+// them count as delivered to their device.
+async function markDeliveredForUser(user) {
+  try {
+    if (!['merchant', 'user', 'ngo'].includes(user?.role)) return;
+    const side = user.role === 'merchant' ? 'merchant' : 'customer';
+    const unreadField = side === 'merchant' ? 'merchantUnread' : 'customerUnread';
+    const rows = await Conversation.find({ [side === 'merchant' ? 'merchantId' : 'customerId']: user.id, [unreadField]: { $gt: 0 } }).select('_id').limit(60).lean();
+    await markDelivered(rows.map((row) => row._id), side);
+  } catch (error) {
+    console.error('Marking messages delivered failed:', error.message);
+  }
 }
 
 // The order, only if this account is its store or the person who reserved it.
@@ -130,6 +158,7 @@ async function listThreads(req, res) {
   const now = new Date();
   const mine = side === 'merchant' ? { merchantId: req.user.id } : { customerId: req.user.id };
   const conversations = await Conversation.find(mine).sort({ lastMessageAt: -1 }).limit(60).lean();
+  await markDelivered(conversations.filter((row) => (side === 'merchant' ? row.merchantUnread : row.customerUnread) > 0).map((row) => row._id), side, now);
   const byClaim = new Map(conversations.map((row) => [String(row.claimId), row]));
 
   const claimFilter = side === 'merchant'
@@ -173,15 +202,18 @@ async function getThread(req, res) {
   const conversation = await Conversation.findOne({ claimId: claim._id }).lean();
   let messages = [];
   if (conversation) {
+    // Opening the chat: the other side's messages are now delivered and seen.
+    await Message.updateMany({ conversationId: conversation._id, senderRole: otherSide(side), seenAt: null }, [{ $set: { seenAt: now, deliveredAt: { $ifNull: ['$deliveredAt', now] } } }]);
     const after = typeof req.query.after === 'string' ? new Date(req.query.after) : null;
-    const filter = { conversationId: conversation._id, ...(after && Number.isFinite(after.getTime()) ? { createdAt: { $gt: after } } : {}) };
+    // A refresh returns new messages and any that changed (edited, unsent, delivered, seen).
+    const filter = { conversationId: conversation._id, ...(after && Number.isFinite(after.getTime()) ? { $or: [{ createdAt: { $gt: after } }, { updatedAt: { $gt: after } }] } : {}) };
     messages = (await Message.find(filter).sort({ createdAt: -1 }).limit(THREAD_PAGE).lean()).reverse();
     await markRead(conversation, side, req.user.id, claim._id);
   }
   const { canSend, closedReason } = chatState(claim, now);
   res.set('Cache-Control', 'no-store').json({
     success: true,
-    data: { order: orderCard(claim, side, now), messages: messages.map((message) => messageView(message, side)), canSend, closedReason, maxLength: MESSAGE_MAX_LENGTH },
+    data: { order: orderCard(claim, side, now), messages: messages.map((message) => messageView(message, side)), canSend, closedReason, maxLength: MESSAGE_MAX_LENGTH, editWindowMs: EDIT_WINDOW_MS, serverTime: now.toISOString() },
   });
 }
 
@@ -208,4 +240,70 @@ async function sendMessage(req, res) {
   res.status(201).json({ success: true, data: { message: messageView(message, side) } });
 }
 
-module.exports = { listThreads, getThread, sendMessage, CHAT_OPEN_AFTER_ORDER_MS };
+// The sender's own message in this chat, if it can still be changed.
+async function loadOwnMessage(req, side) {
+  if (!mongoose.isValidObjectId(req.params.messageId)) throw httpError(404, 'MESSAGE_NOT_FOUND', 'This message was not found.');
+  const claim = await loadOwnClaim(req);
+  const conversation = await Conversation.findOne({ claimId: claim._id }).lean();
+  if (!conversation) throw httpError(404, 'MESSAGE_NOT_FOUND', 'This message was not found.');
+  const message = await Message.findOne({ _id: req.params.messageId, conversationId: conversation._id, senderRole: side, senderId: req.user.id });
+  if (!message) throw httpError(404, 'MESSAGE_NOT_FOUND', 'This message was not found.');
+  if (message.unsentAt) throw httpError(409, 'MESSAGE_UNSENT', 'This message was already unsent.');
+  return { claim, conversation, message };
+}
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The chat list and the other person's notification show the new text.
+async function refreshPreviews({ claim, conversation, message, side, oldBody, newText }) {
+  const latest = await Message.findOne({ conversationId: conversation._id }).sort({ createdAt: -1 }).select('_id').lean();
+  if (latest && String(latest._id) === String(message._id)) {
+    await Conversation.updateOne({ _id: conversation._id }, { $set: { lastMessagePreview: clip(newText, 140) } });
+  }
+  const recipient = side === 'merchant' ? (claim.claimantUserId?._id || claim.claimantUserId) : (claim.merchantId?._id || claim.merchantId);
+  if (recipient && oldBody) {
+    const quoted = `“${clip(oldBody, 160)}”`;
+    const rows = await Notification.find({ userId: recipient, claimId: claim._id, type: 'message', body: { $regex: escapeRegex(quoted) } }).select('_id body').limit(5).lean();
+    for (const row of rows) await Notification.updateOne({ _id: row._id }, { $set: { body: row.body.replace(quoted, newText === UNSENT_TEXT ? UNSENT_TEXT : `“${clip(newText, 160)}”`) } });
+  }
+}
+
+// PATCH /api/messages/orders/:claimId/messages/:messageId { body } — edit within 15 minutes.
+async function editMessage(req, res) {
+  const side = viewerSide(req.user);
+  const body = cleanBody(req.body?.body);
+  if (!body) throw httpError(400, 'MESSAGE_REQUIRED', 'Write a message first.');
+  if (body.length > MESSAGE_MAX_LENGTH) throw httpError(400, 'MESSAGE_TOO_LONG', `Keep messages to ${MESSAGE_MAX_LENGTH} characters.`);
+  const { claim, conversation, message } = await loadOwnMessage(req, side);
+  const now = new Date();
+  if (now - message.createdAt > EDIT_WINDOW_MS) throw httpError(409, 'EDIT_WINDOW_PASSED', 'Messages can be edited for 15 minutes after sending. You can still unsend it.');
+  if (!chatState(claim, now).canSend) throw httpError(409, 'CHAT_CLOSED', chatState(claim, now).closedReason);
+  if (body === message.body) return res.json({ success: true, data: { message: messageView(message.toObject(), side) } });
+  const oldBody = message.body;
+  message.body = body;
+  message.editedAt = now;
+  await message.save();
+  await refreshPreviews({ claim, conversation, message, side, oldBody, newText: body });
+  res.json({ success: true, data: { message: messageView(message.toObject(), side) } });
+}
+
+// DELETE /api/messages/orders/:claimId/messages/:messageId — unsend for everyone. The text is removed.
+async function unsendMessage(req, res) {
+  const side = viewerSide(req.user);
+  const { claim, conversation, message } = await loadOwnMessage(req, side);
+  const oldBody = message.body;
+  const wasUnseen = !message.seenAt;
+  message.body = UNSENT_TEXT;
+  message.unsentAt = new Date();
+  message.editedAt = null;
+  await message.save();
+  // If the other person had not opened it yet, it no longer counts as unread.
+  if (wasUnseen) {
+    const field = side === 'merchant' ? 'customerUnread' : 'merchantUnread';
+    await Conversation.updateOne({ _id: conversation._id, [field]: { $gt: 0 } }, { $inc: { [field]: -1 } });
+  }
+  await refreshPreviews({ claim, conversation, message, side, oldBody, newText: UNSENT_TEXT });
+  res.json({ success: true, data: { message: messageView(message.toObject(), side) } });
+}
+
+module.exports = { listThreads, getThread, sendMessage, editMessage, unsendMessage, markDeliveredForUser, CHAT_OPEN_AFTER_ORDER_MS };

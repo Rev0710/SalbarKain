@@ -857,3 +857,30 @@
 /* Pickup banner sits right above the footer line: no empty band below it. */
 .rs-frame .app-main:has(.rs-active-pickup) { padding-bottom: 0; }
 .market-shell.rs:has(.rs-active-pickup) { padding-bottom: 20px; }
+
+/* Pickup pass: Running late? (On my way, Need more time, Can't make it). */
+.overlay.rs-overlay .pass-late { margin-top: 14px; padding: 14px 16px; border-radius: 18px; background: var(--rs-soft); text-align: left; }
+.overlay.rs-overlay .pass-late-title { margin: 0 0 10px; color: var(--rs-ink); font-size: 14px; font-weight: 700; }
+.overlay.rs-overlay .pass-late-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.overlay.rs-overlay .pass-late-button { min-height: 44px; border: 1px solid var(--rs-line); border-radius: 14px; padding: 6px 10px; color: var(--rs-ink); background: var(--rs-surface); font: inherit; font-size: 13px; font-weight: 650; line-height: 1.25; cursor: pointer; }
+.overlay.rs-overlay .pass-late-button.is-primary { border-color: var(--rs-amber); color: var(--rs-on-amber); background: var(--rs-amber); }
+.overlay.rs-overlay .pass-late-button.is-danger { color: var(--rs-red); }
+.overlay.rs-overlay .pass-late-button:disabled { opacity: .55; cursor: not-allowed; }
+.overlay.rs-overlay .pass-late-button:focus-visible { outline: 3px solid #EFA739; outline-offset: 2px; }
+.overlay.rs-overlay .pass-late-hint, .overlay.rs-overlay .pass-late-note { margin: 10px 0 0; color: var(--rs-muted); font-size: 12.5px; line-height: 1.45; }
+.overlay.rs-overlay .pass-late-note { color: var(--rs-green); font-weight: 600; }
+.overlay.rs-overlay .pass-late-note.is-error { color: var(--rs-red); }
+@media (max-width: 420px) { .overlay.rs-overlay .pass-late-actions { grid-template-columns: 1fr; } }
+/* Reserve drawer: warning when the store is far from the buyer. */
+.overlay.rs-overlay .claim-distance-note { margin: 14px 0 0; padding: 12px 14px; border-radius: 16px; color: #7A4A00; background: #FCEFD3; font-size: 13.5px; line-height: 1.5; text-align: left; }
+.overlay.rs-overlay .claim-distance-note.is-tight { color: #8A2414; background: #FBE3DD; }
+.overlay.rs-overlay .claim-distance-note strong { font-weight: 700; }
+
+/* Each store card opens that store's page; the map pin keeps its own tap. */
+.market-shell.rs .partner-store-row { position: relative; }
+.market-shell.rs .partner-store-link { color: inherit; text-decoration: none; outline: none; }
+.market-shell.rs .partner-store-link::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+.market-shell.rs .partner-store-link:focus-visible::after { border-radius: 24px; box-shadow: inset 0 0 0 3px #EFA739; }
+.market-shell.rs .partner-store-row:hover .partner-store-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.market-shell.rs .partner-store-row .partner-navigate { z-index: 2; }
+.market-shell.rs .partner-store-row .partner-store-chip { z-index: 2; pointer-events: none; }

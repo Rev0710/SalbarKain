@@ -267,7 +267,7 @@ export default function AdminQueue({ session = {}, onNotice = () => {}, onSessio
 
   return <main className="dashboard-shell admin-command-center ad-dashboard">
     <PullIndicator {...pull} label="Updating the admin dashboard" />
-    <header className="ad-hero">
+    <header className={`ad-hero ${tab === 'needs' ? '' : 'is-compact'}`}>
       <div className="ad-hero-copy">
         <h1 className="ad-display">SalbarKain</h1>
         <p className="ad-hero-hil" lang="hil">Maayong pag-abot, {(session?.name || 'Admin').split(' ')[0]}! Ari diri ang mga bag-o nga aplikasyon kag mga report nga dapat mo tan-awon.</p>

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../utils/api.js';
 import { safeImageUrl } from '../../utils/safeImageUrl.js';
-import { when } from './adminFormat.js';
+import Pager, { usePaged } from '../Pager.jsx';
 
 // Buyer ratings for every store, with each store's confirmed reports, so the
 // admin team can spot a store that needs a word before reports pile up.
 const SORTS = [['low', 'Lowest rated first'], ['reviews', 'Most reviews'], ['reports', 'Most confirmed reports'], ['name', 'Store name']];
+const PAGE_SIZE = 10;
 const STATUS_WORDS = { verified: 'Active', pending: 'Pending', suspended: 'Suspended', rejected: 'Rejected' };
 
 function Stars({ value }) {
@@ -13,22 +14,24 @@ function Stars({ value }) {
   return <span className="ad-stars" role="img" aria-label={`${value.toFixed(1)} out of 5 stars`}>{'★'.repeat(rounded)}<span aria-hidden="true">{'★'.repeat(5 - rounded)}</span></span>;
 }
 
-function Reviews({ storeId }) {
-  const [state, setState] = useState({ loading: true, reviews: [], error: '' });
-  useEffect(() => {
-    let alive = true;
-    api.get(`/admin/merchant-ratings/${encodeURIComponent(storeId)}/reviews`)
-      .then(({ data }) => { if (alive) setState({ loading: false, reviews: data?.data?.reviews || [], error: '' }); })
-      .catch(error => { if (alive) setState({ loading: false, reviews: [], error: error.response?.data?.message || 'Reviews could not load.' }); });
-    return () => { alive = false; };
-  }, [storeId]);
-  if (state.loading) return <p className="ad-empty" role="status">Loading reviews…</p>;
-  if (state.error) return <p className="ad-empty" role="alert">{state.error}</p>;
-  if (!state.reviews.length) return <p className="ad-empty">No reviews yet.</p>;
-  return <ul className="ad-review-list">{state.reviews.map(review => <li key={review.id}>
-    <div><strong>{review.buyerFirstName}</strong> <Stars value={review.rating} /> <span className="ad-review-meta">{review.itemName} · {when(review.reviewedAt)}</span></div>
-    <p>{review.comment || 'Rating only, no comment.'}</p>
-  </li>)}</ul>;
+// How many buyers gave each star rating. Totals only: no names, no review text.
+function Breakdown({ store }) {
+  const counts = store.breakdown || {};
+  const total = Number(store.totalReviews) || 0;
+  return <div className="ad-breakdown">
+    <ol className="ad-breakdown-bars" aria-label={`Rating totals for ${store.storeName}`}>
+      {[5, 4, 3, 2, 1].map(star => {
+        const count = Number(counts[star]) || 0;
+        const share = total ? Math.round(count / total * 100) : 0;
+        return <li key={star} className={star <= 2 ? 'is-low' : ''}>
+          <span className="ad-breakdown-star">{star} ★</span>
+          <span className="ad-breakdown-track" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
+          <span className="ad-breakdown-count">{count} <small>({share}%)</small></span>
+        </li>;
+      })}
+    </ol>
+    <p className="ad-breakdown-note">{store.withComments ? `${store.withComments} of ${total} ratings include a written comment. ` : ''}To protect buyers, the admin team sees totals only, not who rated or what they wrote.</p>
+  </div>;
 }
 
 export default function MerchantRatingsPanel({ refreshKey = 0 }) {
@@ -57,9 +60,21 @@ export default function MerchantRatingsPanel({ refreshKey = 0 }) {
           // Rated stores first, lowest average at the top; unrated stores last.
           : (a, b) => (a.totalReviews ? 0 : 1) - (b.totalReviews ? 0 : 1) || a.averageRating - b.averageRating || byName(a, b));
   }, [stores, sort, search]);
+  const paged = usePaged(shown, PAGE_SIZE);
+  const totals = useMemo(() => {
+    const rated = stores.filter(store => store.totalReviews);
+    const reviews = rated.reduce((sum, store) => sum + store.totalReviews, 0);
+    const average = reviews ? rated.reduce((sum, store) => sum + store.averageRating * store.totalReviews, 0) / reviews : 0;
+    return { reviews, average, low: stores.filter(store => store.totalReviews && store.averageRating < 3).length };
+  }, [stores]);
 
   return <section className="panel ad-ratings" aria-labelledby="ad-ratings-title">
-    <div className="ad-panel-head"><div><h2 id="ad-ratings-title">Merchant ratings</h2><p className="ad-hil" lang="hil">Grado kag komento sang mga manugbakal sa kada tindahan</p><p className="panel-subtitle">Ratings come from buyers whose pickup the store scanned. Open a store to read its reviews.</p></div><span className="admin-count">{stores.length} stores</span></div>
+    <div className="ad-panel-head"><div><h2 id="ad-ratings-title">Merchant ratings</h2><p className="ad-hil" lang="hil">Grado kag komento sang mga manugbakal sa kada tindahan</p><p className="panel-subtitle">Ratings come from buyers whose pickup the store scanned. You see each store’s totals; buyers’ names and comments stay private.</p></div><span className="admin-count">{stores.length} stores</span></div>
+    {!loading && !error && stores.length > 0 && <div className="ad-rating-summary" role="list" aria-label="All stores at a glance">
+      <p role="listitem"><strong>{totals.reviews ? totals.average.toFixed(1) : '–'}</strong><span>Average rating, all stores</span></p>
+      <p role="listitem"><strong>{totals.reviews}</strong><span>Ratings from buyers</span></p>
+      <p role="listitem" className={totals.low ? 'is-warn' : ''}><strong>{totals.low}</strong><span>{totals.low === 1 ? 'Store' : 'Stores'} below 3 stars</span></p>
+    </div>}
     <div className="admin-account-tools">
       <label className="field-label admin-account-search">Search stores<input className="field-input" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Store name or barangay" /></label>
       <label className="field-label">Sort<select className="field-input" value={sort} onChange={event => setSort(event.target.value)}>{SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -67,7 +82,7 @@ export default function MerchantRatingsPanel({ refreshKey = 0 }) {
     {loading ? <p className="ad-empty" role="status">Loading store ratings…</p>
       : error ? <div className="alert-banner admin-error-banner" role="alert">{error}</div>
         : shown.length === 0 ? <p className="ad-empty">{stores.length ? 'No stores match your search.' : 'No stores yet.'}</p>
-          : <ul className="ad-rating-list">{shown.map(store => {
+          : <><ul className="ad-rating-list">{paged.rows.map(store => {
             const photo = safeImageUrl(store.photoUrl);
             const expanded = open === store.id;
             return <li key={store.id} className="ad-rating-row">
@@ -80,9 +95,9 @@ export default function MerchantRatingsPanel({ refreshKey = 0 }) {
                 <span className={`admin-status-badge ${store.status}`}>{STATUS_WORDS[store.status] || store.status}</span>
                 <span className={store.confirmedReports ? 'has-reports' : ''}>{store.confirmedReports} of {rules.closeAt} confirmed reports{store.suspendedUntil ? ` · paused until ${new Date(store.suspendedUntil).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}` : ''}</span>
               </div>
-              <button type="button" className="secondary-button compact" aria-expanded={expanded} aria-controls={`ad-reviews-${store.id}`} disabled={!store.totalReviews} onClick={() => setOpen(expanded ? '' : store.id)}>{expanded ? 'Hide reviews' : 'See reviews'}</button>
-              {expanded && <div className="ad-rating-reviews" id={`ad-reviews-${store.id}`}><Reviews storeId={store.id} /></div>}
+              <button type="button" className="secondary-button compact" aria-expanded={expanded} aria-controls={`ad-reviews-${store.id}`} disabled={!store.totalReviews} onClick={() => setOpen(expanded ? '' : store.id)}>{expanded ? 'Hide totals' : 'Rating totals'}</button>
+              {expanded && <div className="ad-rating-reviews" id={`ad-reviews-${store.id}`}><Breakdown store={store} /></div>}
             </li>;
-          })}</ul>}
+          })}</ul><Pager paged={paged} label="Store pages" noun="stores" /></>}
   </section>;
 }

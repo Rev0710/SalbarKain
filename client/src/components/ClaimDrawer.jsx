@@ -10,7 +10,37 @@ import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../uti
 // Listings posted before stores could set their own limit allow 5 per buyer.
 const DEFAULT_MAX_PER_BUYER = 5;
 
+// Rough travel time in Iloilo traffic: roads are ~1.4× the straight line, at about 18 km/h.
+function travelEstimate(from, to) {
+  if (!Array.isArray(from) || !Array.isArray(to) || from.length !== 2 || to.length !== 2) return null;
+  const [lng1, lat1] = from.map(Number); const [lng2, lat2] = to.map(Number);
+  if (![lng1, lat1, lng2, lat2].every(Number.isFinite)) return null;
+  const rad = value => value * Math.PI / 180;
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.4;
+  return { km, minutes: Math.max(1, Math.round(km / 18 * 60)) };
+}
+
+// Where the buyer is, without asking: the location they already shared this
+// visit, or the browser's location if they allowed it before.
+function useKnownLocation() {
+  const [coords, setCoords] = useState(() => {
+    try { const saved = JSON.parse(sessionStorage.getItem('salbarkain:lastLocation') || 'null'); return saved && Date.now() - saved.at < 30 * 60 * 1000 ? saved.coords : null; } catch { return null; }
+  });
+  useEffect(() => {
+    if (coords || !navigator.permissions?.query || !navigator.geolocation?.getCurrentPosition) return undefined;
+    let alive = true;
+    navigator.permissions.query({ name: 'geolocation' }).then(status => {
+      if (!alive || status.state !== 'granted') return;
+      navigator.geolocation.getCurrentPosition(position => { if (alive) setCoords([position.coords.longitude, position.coords.latitude]); }, () => {}, { maximumAge: 5 * 60 * 1000, timeout: 5000 });
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [coords]);
+  return coords;
+}
+
 export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = false, account = null }) {
+  const here = useKnownLocation();
   const [name, setName] = useState(() => account?.name || getGuestProfile().name);
   const [phone, setPhone] = useState(() => account?.phone || getGuestProfile().phone);
   const [qty, setQty] = useState(1);
@@ -128,6 +158,13 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
         {batch.keyIngredients && <p>Key ingredients: {batch.keyIngredients}</p>}
         {priorityActive && <p className="priority-note">NGO priority is active for the first 15 minutes. This listing opens to other buyers at {new Date(batch.ngoPriorityUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>}
       </section>
+      {(() => {
+        const trip = travelEstimate(here, batch.merchantId?.location?.coordinates);
+        if (!trip || trip.minutes < 25) return null;
+        const windowMinutes = Math.max(0, Math.min(45, Math.floor((new Date(batch.expiresAt).getTime() - now) / 60000)));
+        const tight = trip.minutes >= windowMinutes - 5;
+        return <p className={`claim-distance-note${tight ? ' is-tight' : ''}`} role="note"><strong>This store is about {trip.minutes} min away</strong> ({trip.km.toFixed(1)} km by road, in traffic). You’ll have {windowMinutes} min to pick up{tight ? ', so you may not make it in time.' : '.'} You can add 15 minutes once from your pass if you run late.</p>;
+      })()}
       <form className="mt-6 grid gap-4" onSubmit={submit}>
         <fieldset className="quantity-stepper" disabled={busy || maxQty < 1}>
           <legend>How many packs? <span>({isNgo ? `${remaining} available` : maxQty < perBuyerLimit ? `${maxQty} left` : `this store allows up to ${perBuyerLimit} per buyer`})</span></legend>

@@ -3,6 +3,7 @@ import { api } from '../utils/api.js';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { Link } from 'react-router-dom';
 import { chatLink } from '../utils/inbox.js';
+import Pager, { usePaged } from './Pager.jsx';
 
 const money = value => `₱${Number(value || 0).toFixed(2)}`;
 const when = value => (value ? new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
@@ -103,6 +104,8 @@ export default function MerchantPaymentsPanel({ onChanged, refreshKey = 0 }) {
 
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(f => [f.id, payments.filter(f.match).length])), [payments]);
   const shown = useMemo(() => payments.filter(FILTERS.find(f => f.id === filter).match), [payments, filter]);
+  const paged = usePaged(shown, 8);
+  const toCheckTotal = useMemo(() => payments.filter(FILTERS[0].match).reduce((sum, item) => sum + (Number(item.total) || 0), 0), [payments]);
 
   function reviewed(updated) {
     setPayments(current => current.map(item => (item.id === updated.id ? updated : item)));
@@ -113,15 +116,16 @@ export default function MerchantPaymentsPanel({ onChanged, refreshKey = 0 }) {
     <div className="merchant-payments-head">
       <div><p className="eyebrow">Online payments</p><h2 id="merchant-payments-title">Payments</h2><p className="panel-subtitle">Check each receipt against your GCash, Maya or bank app. Confirm it, or mark it not received so the buyer can fix it. Records stay here for 14 days.</p></div>
     </div>
-    <p className="merchant-payments-policy"><strong>SalbarKain does not process refunds.</strong> Buyers are told online payments are not refundable through the app. If a buyer asks you for a refund, use the receipts below to decide at your counter.</p>
+    {counts.check > 0 && <p className="merchant-payments-due" role="status"><strong>{counts.check} {counts.check === 1 ? 'receipt' : 'receipts'} to check</strong><span>{money(toCheckTotal)} waiting for your confirmation</span></p>}
+    <p className="merchant-payments-policy"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 8v5M12 16.5v.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg><span><strong>SalbarKain does not process refunds.</strong> Buyers are told online payments are not refundable through the app. If a buyer asks you for a refund, use the receipts below to decide at your counter.</span></p>
     <div className="payment-filters" role="tablist" aria-label="Filter payments">
       {FILTERS.map(f => <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>{f.label}<span>{counts[f.id]}</span></button>)}
     </div>
     {loading ? <p className="loading-line">Loading payments…</p>
       : error ? <div role="alert"><p className="form-error">{error}</p><button type="button" className="secondary-button mt-3" onClick={() => void load()}>Try again</button></div>
       : !shown.length ? <p className="merchant-payments-empty">{filter === 'check' ? 'No receipts waiting. New ones appear here as buyers upload them.' : 'Nothing here yet.'}</p>
-      : <ul className="payment-list">
-        {shown.map(payment => {
+      : <><ul className="payment-list">
+        {paged.rows.map(payment => {
           const status = paymentStatusLabel(payment);
           const receipt = safeImageUrl(payment.paymentProofUrl);
           return <li key={payment.id}>
@@ -132,7 +136,7 @@ export default function MerchantPaymentsPanel({ onChanged, refreshKey = 0 }) {
             </button>
           </li>;
         })}
-      </ul>}
+      </ul><Pager paged={paged} label="Payment pages" noun="payments" /></>}
     {open && <ReceiptViewer payment={open} onClose={() => setOpen(null)} onReviewed={reviewed} />}
   </section>;
 }

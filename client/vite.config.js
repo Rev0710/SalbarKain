@@ -55,6 +55,10 @@ export default defineConfig({
   ],
   server: { port: 5173, proxy: { '/api': 'http://localhost:5050' } },
   build: {
+    // Works on older iPhones, iPads and Macs (Safari 14+), Edge, Chrome and Firefox,
+    // not only the newest browsers.
+    target: ['es2020', 'safari14', 'ios14', 'chrome87', 'edge88', 'firefox78'],
+    cssTarget: ['safari14', 'ios14', 'chrome87', 'edge88', 'firefox78'],
     rollupOptions: {
       output: {
         manualChunks(id) {

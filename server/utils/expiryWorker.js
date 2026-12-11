@@ -4,6 +4,7 @@ const { expireClaimAndRestore } = require('./claimExpiry');
 const { invalidateBatchCache } = require('./cache');
 const { announcePriorityEnded } = require('./listingAlerts');
 const { liftExpiredSuspensions } = require('./partnerSanctions');
+const { sendPickupReminders } = require('./pickupReminders');
 
 function startExpiryWorker() {
   let running = false;
@@ -31,6 +32,8 @@ function startExpiryWorker() {
       await announcePriorityEnded(now);
       // Stores whose 7-day pause from confirmed reports has ended go live again.
       await liftExpiredSuspensions(now);
+      // 15 and 5 minutes before a pass ends, the buyer is reminded.
+      await sendPickupReminders(now);
     } catch (error) {
       console.error('Expiry sweep failed:', error.message);
     } finally {

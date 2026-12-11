@@ -131,7 +131,7 @@ function PaymentProofForm({ qrToken, canPayAtStore, onSettled }) {
   </form>;
 }
 
-export default function QrPassModal({ pass, onClose, onStatusChange, onPassChange, canMessage = false }) {
+export default function QrPassModal({ pass, onClose, onStatusChange, onPassChange, canMessage = false, initialAction = '' }) {
   const navigate = useNavigate();
   // Online payment progress: 'awaiting_proof' hides the pickup QR and code until
   // the receipt is uploaded; the deadline is the payment window until then.
@@ -157,6 +157,12 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
   const [reviewError, setReviewError] = useState('');
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const handledTerminal = useRef(false);
+  // Running late: "On my way", "Need more time" (15 min, once) and "Can't make it".
+  const [extension, setExtension] = useState(() => pass.extension || null);
+  const [lateBusy, setLateBusy] = useState('');
+  const [lateMessage, setLateMessage] = useState('');
+  const [lateError, setLateError] = useState('');
+  const [batchId, setBatchId] = useState(() => String(pass.batchId || pass.batch?._id || ''));
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
   const terminal = TERMINAL_STATUSES.has(claimStatus);
@@ -196,6 +202,8 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
         // Keep the payment step in sync (e.g. proof sent from another tab, or the window ran out).
         const paymentStatus = data?.data?.paymentStatus;
         if (alive && paymentStatus && status === 'pending') updatePayment({ status: paymentStatus, note: data.data.paymentReviewNote || '', ...(data.data.pickupDeadline ? { deadline: data.data.pickupDeadline } : {}) });
+        if (alive && data?.data?.extension) setExtension(data.data.extension);
+        if (alive && data?.data?.batchId) setBatchId(data.data.batchId);
       } catch { /* Keep the pass visible if the network is temporarily unavailable. */ }
     }
     void pollStatus();
@@ -236,6 +244,41 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
   const storeName = batch.merchantId?.storeName || pass.storeName || 'Food partner';
   const totalPrice = Number(pass.totalPrice ?? (Number(pass.priceAtClaim || 0) * quantity));
   const displayToken = String(pass.qrToken || '').trim().toUpperCase();
+
+  async function askMoreTime() {
+    if (lateBusy) return;
+    setLateBusy('extend'); setLateError(''); setLateMessage('');
+    try {
+      const { data } = await api.post(`/claims/${encodeURIComponent(pass.qrToken)}/extend`, { deviceToken: getDeviceToken() });
+      if (data?.data?.pickupDeadline) updatePayment({ deadline: data.data.pickupDeadline });
+      if (data?.data?.extension) setExtension(data.data.extension);
+      setLateMessage(data?.message || 'You have 15 more minutes.');
+    } catch (error) {
+      setLateError(error.response?.data?.message || 'More time could not be added. Message the store instead.');
+      if (error.response?.data?.code === 'ALREADY_EXTENDED') setExtension(current => ({ ...(current || {}), canExtend: false, buyerExtended: true }));
+    } finally { setLateBusy(''); }
+  }
+  async function tellOnMyWay() {
+    if (lateBusy) return;
+    setLateBusy('onway'); setLateError(''); setLateMessage('');
+    try {
+      const { data } = await api.post(`/claims/${encodeURIComponent(pass.qrToken)}/on-my-way`, { deviceToken: getDeviceToken() });
+      if (data?.data?.extension) setExtension(data.data.extension);
+      setLateMessage(data?.message || 'The store knows you are on the way.');
+    } catch (error) {
+      setLateError(error.response?.data?.message || 'The store could not be told. Try again or message them.');
+    } finally { setLateBusy(''); }
+  }
+
+  // Opened from a reminder's button: do what was tapped (cancelling still asks first).
+  const startedAction = useRef(false);
+  useEffect(() => {
+    if (startedAction.current || !initialAction || claimStatus !== 'pending') return;
+    startedAction.current = true;
+    if (initialAction === 'extend') void askMoreTime();
+    else if (initialAction === 'onway') void tellOnMyWay();
+    else if (initialAction === 'cancel') setConfirmCancel(true);
+  }, [initialAction, claimStatus]);
 
   async function copyPickupCode() {
     try {
@@ -306,7 +349,7 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
   const terminalTitle = isCompleted ? 'Picked up. Enjoy!' : claimStatus === 'expired' ? 'Pickup pass expired' : claimStatus === 'recalled' ? 'Pickup pass recalled' : 'Reservation cancelled';
   const terminalCopy = isCompleted
     ? `You rescued ${quantity} ${quantity === 1 ? 'pack' : 'packs'} of ${itemName}!`
-    : claimStatus === 'expired' ? 'This pickup window has ended. You can browse the marketplace for another batch.'
+    : claimStatus === 'expired' ? 'This pickup window has ended and the food went back on sale. If there are packs left, you can reserve it again.'
       : claimStatus === 'recalled' ? 'This pickup pass is no longer valid. Please check the marketplace for updates.'
         : 'This reservation is no longer active. You can claim another batch when you are ready.';
 
@@ -328,7 +371,8 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
             <div className="pass-rating-actions"><button className="pass-rating-submit" type="submit" disabled={!rating || reviewBusy}>{reviewBusy ? 'Sending…' : 'Send rating'}</button><button className="pass-rating-skip" type="button" onClick={() => onClose({ status: claimStatus, completed: true })}>Skip</button></div>
           </form>}
         </>}
-        {!isCompleted && <button type="button" className="primary-button mt-5 w-full" onClick={() => onClose({ status: claimStatus })}>Done</button>}
+        {!isCompleted && claimStatus === 'expired' && batchId && <button type="button" className="primary-button mt-5 w-full" onClick={() => onClose({ status: claimStatus, reserveAgain: batchId })}>Reserve again</button>}
+        {!isCompleted && <button type="button" className={`${claimStatus === 'expired' && batchId ? 'secondary-button mt-3' : 'primary-button mt-5'} w-full`} onClick={() => onClose({ status: claimStatus })}>Done</button>}
       </> : <>
         <button className="close-button" onClick={() => onClose()} aria-label="Close">×</button>
         <p className="eyebrow">{paymentRejected ? 'Payment not found by the store' : awaitingProof ? 'Pay online to confirm your reservation' : 'Your digital pickup pass'}</p>
@@ -362,6 +406,17 @@ export default function QrPassModal({ pass, onClose, onStatusChange, onPassChang
           ? <p className="pass-paid-note is-confirmed" role="status"><span aria-hidden="true">✓</span> {storeName} confirmed your payment{payment.reference ? ` · Ref ${payment.reference}` : ''}. Show this QR at pickup.</p>
           : <p className="rs-pass-paynote">{totalPrice > 0 ? `Pay ₱${totalPrice.toFixed(2)} at the store counter when you pick up. ` : 'Free pickup. '}Pickup before the timer ends.</p>)}
         {!awaitingProof && paidOnline && <p className="no-refund-inline is-compact"><strong>Paid online, no refunds through SalbarKain.</strong> Pick up before the timer ends; a missed pickup is not refunded.</p>}
+        {!awaitingProof && <div className="pass-late" role="group" aria-labelledby="pass-late-title">
+          <p id="pass-late-title" className="pass-late-title">Running late?</p>
+          <div className="pass-late-actions">
+            <button type="button" className="pass-late-button" disabled={Boolean(lateBusy) || extension?.onMyWay} onClick={() => void tellOnMyWay()}>{lateBusy === 'onway' ? 'Telling the store…' : extension?.onMyWay ? 'Store knows you’re coming' : 'On my way'}</button>
+            <button type="button" className="pass-late-button is-primary" disabled={Boolean(lateBusy) || extension?.canExtend === false} onClick={() => void askMoreTime()}>{lateBusy === 'extend' ? 'Adding time…' : extension?.buyerExtended ? 'Extra time used' : 'Need more time (+15 min)'}</button>
+            <button type="button" className="pass-late-button is-danger" disabled={Boolean(lateBusy) || cancelBusy} onClick={() => { setCancelError(''); setConfirmCancel(true); }}>Can’t make it</button>
+          </div>
+          {lateMessage && <p className="pass-late-note" role="status">{lateMessage}</p>}
+          {lateError && <p className="pass-late-note is-error" role="alert">{lateError}</p>}
+          {!lateMessage && !lateError && <p className="pass-late-hint">{extension?.buyerExtended ? 'Need even more time? Message the store; they can give you extra minutes.' : 'You can add 15 minutes once. Can’t make it puts the food back on sale for someone else.'}</p>}
+        </div>}
         {impact && <div className="pass-impact"><strong>{impact.tier || 'New Food Saver'}</strong><span>{Number(impact.rescues || 0)} completed rescues · ₱{Number(impact.moneySaved || 0).toFixed(2)} saved · {Number(impact.co2eKg || 0).toFixed(2)} kg CO₂e diverted</span></div>}
         <p className="offline-pass-note">Saved on this device and available offline.</p>
         <a className="primary-button mt-5 w-full" href={directions} target="_blank" rel="noreferrer">Open walking directions</a>

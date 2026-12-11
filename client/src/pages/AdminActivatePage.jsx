@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../utils/api.js';
 import { AdminAuthLayout, SecretField, useSlowNotice } from './AdminLoginPage.jsx';
+import PasswordChecklist from '../components/PasswordChecklist.jsx';
+import { PASSWORD_HINT, PASSWORD_MIN, isStrongPassword } from '../utils/passwordPolicy.js';
 
-const MIN_PASSWORD = 10;
 
 // A new admin opens the link a teammate sent and sets their own password.
 // The admin code is asked for too, so a forwarded link alone is not enough.
@@ -27,7 +28,7 @@ export default function AdminActivatePage({ onLogin = () => {} }) {
   async function submit(event) {
     event.preventDefault();
     setError('');
-    if (password.length < MIN_PASSWORD) { setError(`Use at least ${MIN_PASSWORD} characters for your password.`); return; }
+    if (!isStrongPassword(password)) { setError(PASSWORD_HINT); return; }
     if (password !== confirm) { setError('The two passwords don’t match.'); return; }
     setBusy(true);
     try {
@@ -58,7 +59,8 @@ export default function AdminActivatePage({ onLogin = () => {} }) {
         <p className="ad-readonly">{invite.email}</p>
       </div>
       <input type="email" autoComplete="username" value={invite.email} readOnly hidden />
-      <SecretField id="ad-new-password" label="New password" autoComplete="new-password" minLength={MIN_PASSWORD} placeholder="Enter password" help={`At least ${MIN_PASSWORD} characters.`} value={password} onChange={event => setPassword(event.target.value)} />
+      <SecretField id="ad-new-password" label="New password" autoComplete="new-password" minLength={PASSWORD_MIN} placeholder="Enter password" value={password} onChange={event => setPassword(event.target.value)} />
+      <PasswordChecklist value={password} />
       <SecretField id="ad-confirm-password" label="Confirm password" autoComplete="new-password" placeholder="Enter password again" value={confirm} onChange={event => setConfirm(event.target.value)} />
       <SecretField id="ad-activate-code" label="Admin code" autoComplete="off" placeholder="Enter admin code" help="Ask your team lead. Codes are case-sensitive." value={adminCode} onChange={event => setAdminCode(event.target.value)} />
       {error && <p className="ad-error" role="alert">{error}</p>}

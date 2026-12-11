@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { REPORT_NOTE, REPORT_RULES, REPORT_STEPS, STORE_GUIDELINES } from '../../utils/partnerGuidelines.js';
+import ReportThread from '../reports/ReportThread.jsx';
 
 // Store › Account standing: confirmed reports so far, what happens next, the
 // partner guidelines, the store's own problem reports with the team's answers,
@@ -17,7 +18,7 @@ function standingSummary(standing, rules) {
   return { tone: 'is-warning', title: `${count} confirmed reports`, body: `Each new confirmed report pauses your store for ${rules.pauseDays} days. At ${rules.closeAt} the account is closed.` };
 }
 
-export default function StandingPanel({ data, loading, error, onRetry }) {
+export default function StandingPanel({ data, loading, error, onRetry, onReply }) {
   const rules = { ...REPORT_RULES, ...(data?.standing?.rules || {}) };
   const count = data?.standing?.confirmedReports || 0;
   const summary = standingSummary(data?.standing, rules);
@@ -38,7 +39,9 @@ export default function StandingPanel({ data, loading, error, onRetry }) {
 
           {notices.length > 0 && <div className="pw-standing-block"><h4>From the SalbarKain team</h4><ul className="pw-notice-list">{notices.map(notice => <li key={notice.id}>
             <p className="pw-notice-top"><strong>{notice.itemName || 'Your listing'}</strong><small>{notice.reasonLabel}</small>{notice.status === 'confirmed' && notice.outcome ? <span className={`pw-notice-tag is-${notice.outcome}`}>Report {notice.strikeNumber} of {rules.closeAt} · {OUTCOMES[notice.outcome]}</span> : null}</p>
-            {notice.messages.map((message, index) => <p key={index} className="pw-notice-message">{message.body}<small>{message.fromName} · {when(message.sentAt)}</small></p>)}
+            {onReply
+              ? <ReportThread title="" messages={notice.messages || []} canReply={Boolean(notice.canReply)} onReply={body => onReply(notice.id, body)} replyLabel="Explain or answer the team" />
+              : notice.messages.map((message, index) => <p key={index} className="pw-notice-message">{message.body}<small>{message.fromName} · {when(message.sentAt)}</small></p>)}
           </li>)}</ul></div>}
 
           <div className="pw-standing-block pw-standing-reports"><h4>Your problem reports</h4>
@@ -47,7 +50,11 @@ export default function StandingPanel({ data, loading, error, onRetry }) {
           </div>
 
           <details className="pw-guidelines">
-            <summary>Partner guidelines and report limits</summary>
+            <summary>
+              <span className="pw-guidelines-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 3h9l3 3v15H6z M14 3v4h4 M9 12h6 M9 16h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /></svg></span>
+              <span className="pw-guidelines-copy"><strong>Partner guidelines and report limits</strong><small>What stores agree to, and what happens after each confirmed report</small></span>
+              <span className="pw-guidelines-toggle" aria-hidden="true"><span className="when-closed">Show</span><span className="when-open">Hide</span><svg viewBox="0 0 24 24" width="16" height="16"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+            </summary>
             <ul>{STORE_GUIDELINES.map(line => <li key={line}>{line}</li>)}</ul>
             <ol className="pw-report-steps">{REPORT_STEPS.map(step => <li key={step.when}><strong>{step.when}</strong><span>{step.what}</span></li>)}</ol>
             <p className="form-note">{REPORT_NOTE}</p>

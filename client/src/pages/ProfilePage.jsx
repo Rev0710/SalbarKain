@@ -6,10 +6,11 @@ import { safeImageUrl } from '../utils/safeImageUrl.js';
 import './ProfilePage.css';
 import PhoneInput from '../components/PhoneInput.jsx';
 import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
+import PasswordChecklist from '../components/PasswordChecklist.jsx';
+import { PASSWORD_HINT, PASSWORD_MIN, isStrongPassword } from '../utils/passwordPolicy.js';
 
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const PASSWORD_MIN = 10;
 
 function errorMessage(error, fallback) {
   return error?.response?.data?.message || error?.message || fallback;
@@ -163,7 +164,7 @@ export default function ProfilePage({ session, onSessionUpdate, onSignOut }) {
   async function changePassword(event) {
     event.preventDefault();
     setPasswordState(null);
-    if (passwordForm.newPassword.length < PASSWORD_MIN) { setPasswordState({ type: 'error', text: `Use at least ${PASSWORD_MIN} characters for your new password.` }); return; }
+    if (!isStrongPassword(passwordForm.newPassword)) { setPasswordState({ type: 'error', text: PASSWORD_HINT }); return; }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) { setPasswordState({ type: 'error', text: 'The new passwords don’t match.' }); return; }
     setPasswordBusy(true);
     try {
@@ -227,10 +228,10 @@ export default function ProfilePage({ session, onSessionUpdate, onSignOut }) {
 
       <section className="panel profile-section" aria-labelledby="profile-password-title">
         <h2 id="profile-password-title">Password</h2>
-        <p className="panel-subtitle">Use at least {PASSWORD_MIN} characters. Changing it signs you out on your other devices.</p>
+        <p className="panel-subtitle">{PASSWORD_HINT} Changing it signs you out on your other devices.</p>
         <form className="profile-form profile-form-single" onSubmit={changePassword}>
           <label className="field-label">Current password<input className="field-input" type="password" required autoComplete="current-password" value={passwordForm.currentPassword} onChange={event => setPasswordForm(current => ({ ...current, currentPassword: event.target.value }))} /></label>
-          <label className="field-label">New password<input className="field-input" type="password" required minLength={PASSWORD_MIN} maxLength={72} autoComplete="new-password" value={passwordForm.newPassword} onChange={event => setPasswordForm(current => ({ ...current, newPassword: event.target.value }))} /></label>
+          <label className="field-label">New password<input className="field-input" type="password" required minLength={PASSWORD_MIN} maxLength={72} autoComplete="new-password" value={passwordForm.newPassword} onChange={event => setPasswordForm(current => ({ ...current, newPassword: event.target.value }))} />{passwordForm.newPassword && <PasswordChecklist value={passwordForm.newPassword} />}</label>
           <label className="field-label">Confirm new password<input className="field-input" type="password" required autoComplete="new-password" value={passwordForm.confirmPassword} onChange={event => setPasswordForm(current => ({ ...current, confirmPassword: event.target.value }))} /></label>
           <div className="profile-form-footer"><button className="secondary-button" type="submit" disabled={passwordBusy}>{passwordBusy ? 'Changing…' : 'Change password'}</button><Status state={passwordState} /></div>
         </form>

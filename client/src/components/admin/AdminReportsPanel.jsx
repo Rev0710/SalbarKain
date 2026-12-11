@@ -9,7 +9,8 @@ import { when } from './adminFormat.js';
 //   listing — Confirm (counts against the store) or Not valid
 //   app     — Mark resolved, with an answer the store receives
 // and any report can carry messages to the store.
-const STATUS_FILTERS = [['open', 'Open'], ['confirmed', 'Confirmed'], ['dismissed', 'Not valid'], ['resolved', 'Resolved'], ['all', 'All']];
+const STATUS_FILTERS = [['open', 'Open'], ['replied', 'Store replied'], ['confirmed', 'Confirmed'], ['dismissed', 'Not valid'], ['resolved', 'Resolved'], ['all', 'All']];
+const PAGE_SIZE = 8;
 const KIND_FILTERS = [['all', 'All reports'], ['listing', 'Food & listings'], ['system', 'App problems']];
 const STATUS_WORDS = { open: 'Open', confirmed: 'Confirmed', dismissed: 'Not valid', resolved: 'Resolved' };
 const OUTCOME_WORDS = { warning: 'warning sent to the store', suspended: 'store paused for 7 days', closed: 'account closed' };
@@ -43,9 +44,10 @@ function ReportCard({ report, rules, busy, onAction }) {
   const from = isSystem
     ? `From ${report.storeName}${report.page ? ` · while on ${report.page}` : ''}`
     : `From ${report.reporterName}${report.reporterRole === 'ngo' ? ' (NGO)' : ''}${report.verifiedClaimer ? ' · picked up this food' : ''}`;
-  return <article className={`ad-report ${report.status === 'open' ? 'is-open' : ''}`} aria-labelledby={`report-${report.id}-title`}>
+  return <article className={`ad-report ${report.status === 'open' ? 'is-open' : ''} ${report.storeRepliedAt ? 'has-reply' : ''}`} aria-labelledby={`report-${report.id}-title`}>
     <div className="ad-report-top">
       <span className={`ad-report-kind is-${isSystem ? 'system' : report.reason}`}>{kindLabel}</span>
+      {report.storeRepliedAt && <span className="ad-report-replied">Store replied</span>}
       <span className={`admin-status-badge ${report.status === 'open' ? 'pending' : report.status === 'confirmed' ? 'suspended' : 'verified'}`}>{STATUS_WORDS[report.status]}</span>
       <span className="ad-report-time">{when(report.createdAt)}</span>
     </div>
@@ -61,14 +63,15 @@ function ReportCard({ report, rules, busy, onAction }) {
       {report.decisionNote ? <span className="ad-report-private">Team note: {report.decisionNote}</span> : null}
     </p>}
     {report.reply && <p className="ad-report-reply"><strong>Answer sent to the store:</strong> {report.reply}</p>}
-    {report.messages?.length > 0 && <ol className="ad-report-thread" aria-label="Messages sent to the store">{report.messages.map((message, index) => <li key={index}><strong>{message.fromName}</strong> · {when(message.sentAt)}<p>{message.body}</p></li>)}</ol>}
+    {report.messages?.length > 0 && <ol className="ad-report-thread" aria-label="Messages with the store">{report.messages.map((message, index) => <li key={index} className={message.from === 'store' ? 'is-store' : 'is-team'}><strong>{message.from === 'store' ? `${message.fromName} (store)` : message.fromName}</strong> · {when(message.sentAt)}<p>{message.body}</p></li>)}</ol>}
     <div className="ad-report-actions">
       {report.status === 'open' && !isSystem && <>
         <button type="button" className="primary-button compact" disabled={busy} onClick={() => onAction('confirm', report)}>Confirm report</button>
         <button type="button" className="secondary-button compact" disabled={busy} onClick={() => onAction('dismiss', report)}>Not valid</button>
       </>}
       {report.status === 'open' && isSystem && <button type="button" className="primary-button compact" disabled={busy} onClick={() => onAction('resolve', report)}>Mark resolved</button>}
-      {report.store?.status !== 'deleted' && report.store && <button type="button" className="secondary-button compact" disabled={busy} onClick={() => onAction('message', report)}>Message store</button>}
+      {report.store?.status !== 'deleted' && report.store && <button type="button" className="secondary-button compact" disabled={busy} onClick={() => onAction('message', report)}>{report.storeRepliedAt ? 'Answer store' : 'Message store'}</button>}
+      {report.storeRepliedAt && <button type="button" className="text-button" disabled={busy} onClick={() => onAction('read', report)}>Mark reply as read</button>}
     </div>
   </article>;
 }
@@ -99,7 +102,18 @@ export default function AdminReportsPanel({ refreshKey = 0, compact = false, lim
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (refreshKey) void load({ quiet: true }); }, [refreshKey, load]);
 
-  function openAction(action, report) { setText(''); setDialog({ action, report }); }
+  function openAction(action, report) {
+    if (action === 'read') { void markRead(report); return; }
+    setText(''); setDialog({ action, report });
+  }
+  async function markRead(report) {
+    setBusy(true);
+    try { await api.post(`/admin/reports/${encodeURIComponent(report.id)}/reply-read`); await load({ quiet: true }); onChanged(); }
+    catch (requestError) { onNotice(requestError.response?.data?.message || 'That could not be saved. Try again.'); }
+    finally { setBusy(false); }
+  }
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [status, kind]);
 
   async function runAction() {
     if (!dialog || busy) return;
@@ -126,7 +140,9 @@ export default function AdminReportsPanel({ refreshKey = 0, compact = false, lim
     } finally { setBusy(false); }
   }
 
-  const shown = limit ? reports.slice(0, limit) : reports;
+  const pageCount = limit ? 1 : Math.max(1, Math.ceil(reports.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount - 1);
+  const shown = limit ? reports.slice(0, limit) : reports.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
   const config = dialog ? DIALOGS[dialog.action] : null;
   const tooShort = config?.required && text.trim().length < 3;
 
@@ -134,13 +150,18 @@ export default function AdminReportsPanel({ refreshKey = 0, compact = false, lim
     {compact ? <div className="ad-needs-head"><h3 id="ad-needs-reports-title">Open reports <span>{counts.open || 0}</span></h3>{onSeeAll && (counts.open || 0) > shown.length && <button type="button" className="text-button" onClick={onSeeAll}>See all reports</button>}</div>
       : <div className="ad-panel-head"><div><h2 id="ad-reports-title">Reports</h2><p className="ad-hil" lang="hil">Mga report halin sa mga manugbakal kag tindahan</p><p className="panel-subtitle">Only reports you confirm count against a store: {rules.warningsUpTo === 2 ? '1–2' : `1–${rules.warningsUpTo}`} are warnings, {rules.pauseAt} pauses the store for {rules.pauseDays} days, each one after that adds another {rules.pauseDays} days, and {rules.closeAt} closes the account.</p></div><span className="admin-count">{counts.open || 0} open</span></div>}
     {!compact && <div className="ad-report-filters">
-      <div className="admin-status-filters" role="group" aria-label="Report status">{STATUS_FILTERS.map(([value, label]) => <button key={value} type="button" className={`filter-pill ${status === value ? 'active' : ''}`} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}{value === 'open' && counts.open ? ` (${counts.open})` : ''}</button>)}</div>
+      <div className="admin-status-filters" role="group" aria-label="Report status">{STATUS_FILTERS.map(([value, label]) => <button key={value} type="button" className={`filter-pill ${status === value ? 'active' : ''}`} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}{value === 'open' && counts.open ? ` (${counts.open})` : value === 'replied' && counts.replied ? ` (${counts.replied})` : ''}</button>)}</div>
       <label className="field-label">Type<select className="field-input" value={kind} onChange={event => setKind(event.target.value)}>{KIND_FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     </div>}
     {loading ? <p className="ad-empty" role="status">Loading reports…</p>
       : error ? <div className="alert-banner admin-error-banner" role="alert">{error}</div>
-        : shown.length === 0 ? <p className="ad-empty">{compact ? 'No open reports. Nice and quiet.' : status === 'open' ? 'No open reports right now.' : 'No reports in this filter.'}</p>
-          : <div className="ad-report-list">{shown.map(report => <ReportCard key={report.id} report={report} rules={rules} busy={busy} onAction={openAction} />)}</div>}
+        : shown.length === 0 ? <p className="ad-empty">{compact ? 'No open reports. Nice and quiet.' : status === 'open' ? 'No open reports right now.' : status === 'replied' ? 'No store replies waiting.' : 'No reports in this filter.'}</p>
+          : <><div className="ad-report-list">{shown.map(report => <ReportCard key={report.id} report={report} rules={rules} busy={busy} onAction={openAction} />)}</div>
+            {!limit && pageCount > 1 && <nav className="ad-pager" aria-label="Report pages">
+              <button type="button" className="secondary-button compact" onClick={() => setPage(current - 1)} disabled={current === 0}>Previous</button>
+              <span aria-live="polite">Page {current + 1} of {pageCount} · {reports.length} reports</span>
+              <button type="button" className="secondary-button compact" onClick={() => setPage(current + 1)} disabled={current >= pageCount - 1}>Next</button>
+            </nav>}</>}
     <ConfirmModal isOpen={Boolean(dialog)} title={config?.title || ''} message={dialog?.action === 'confirm' ? consequenceText(dialog.report, rules) : dialog?.action === 'dismiss' ? 'Nothing counts against the store. The person who reported it is told that you reviewed it.' : dialog ? `${dialog.report.storeName} gets this in their notifications and on their phone, and it’s saved on the report.` : ''}
       confirmLabel={config?.label} variant={config?.variant || 'primary'} isLoading={busy} confirmDisabled={Boolean(tooShort)} onConfirm={runAction} onCancel={() => { if (!busy) { setDialog(null); setText(''); } }}>
       {config && <label className="field-label confirm-modal-reason">{config.fieldLabel}<textarea className="field-input" rows={3} maxLength={config.field === 'note' ? 300 : 500} required={config.required} value={text} onChange={event => setText(event.target.value)} placeholder={config.placeholder} /><small>{config.required && tooShort ? 'At least 3 characters.' : `${text.trim().length}/${config.field === 'note' ? 300 : 500}`}{dialog?.action === 'confirm' || dialog?.action === 'dismiss' ? ' · Only the admin team sees this note.' : ''}</small></label>}

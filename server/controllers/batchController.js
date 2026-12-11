@@ -222,6 +222,9 @@ function numericQuery(value, name) {
 
 async function listBatches(req, res) {
   const { lat, lng, radius = '30000', limit = '50' } = req.query;
+  // ?merchant=<id>: one store's food, for the store page.
+  const merchant = typeof req.query.merchant === 'string' && req.query.merchant ? req.query.merchant : null;
+  if (merchant && !mongoose.isValidObjectId(merchant)) throw httpError(400, 'INVALID_STORE', 'This store link is not valid.');
   const hasLat = lat !== undefined;
   const hasLng = lng !== undefined;
   if (hasLat !== hasLng) throw httpError(400, 'INVALID_LOCATION', 'Provide both lat and lng.');
@@ -235,6 +238,7 @@ async function listBatches(req, res) {
     lng: hasLng ? lng : null,
     radius,
     limit: pageSize,
+    merchant,
   })}`;
   let batches = batchCache.get(key);
 
@@ -244,6 +248,7 @@ async function listBatches(req, res) {
       remainingQty: { $gt: 0 },
       expiresAt: { $gt: new Date() },
       $or: [{ safeUntil: { $gt: new Date() } }, { safeUntil: { $exists: false } }],
+      ...(merchant ? { merchantId: new mongoose.Types.ObjectId(merchant) } : {}),
     };
     let merchantRanks = null;
 
@@ -627,6 +632,36 @@ async function removeBatch(req, res) {
   res.json({ success: true, data: { batch: { id: String(batch._id), status: batch.status, withdrawnAt: batch.withdrawnAt }, cancelledPasses } });
 }
 
+// PATCH /api/batches/:id/archive { archived } — move a closed listing to Removed, or bring it back.
+// Live listings use Remove (DELETE) instead, which also takes them off the marketplace.
+async function archiveBatch(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
+  const archived = req.body?.archived !== false;
+  const now = new Date();
+  const closed = { $or: [{ status: { $in: ['expired', 'withdrawn'] } }, { expiresAt: { $lte: now } }, { safeUntil: { $lte: now } }] };
+  const batch = await Batch.findOneAndUpdate(
+    { _id: req.params.id, merchantId: req.user.id, ...closed },
+    { $set: { archivedAt: archived ? now : null } },
+    { returnDocument: 'after' },
+  ).select('_id archivedAt status').lean();
+  if (!batch) {
+    const exists = await Batch.exists({ _id: req.params.id, merchantId: req.user.id });
+    if (!exists) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found in your store.');
+    throw httpError(409, 'BATCH_STILL_LIVE', 'This listing is still live. Use Remove to take it off the marketplace first.');
+  }
+  res.json({ success: true, data: { batch: { id: String(batch._id), archivedAt: batch.archivedAt, status: batch.status } } });
+}
+
+// POST /api/batches/archive-expired — tidy every closed listing into Removed at once.
+async function archiveAllExpired(req, res) {
+  const now = new Date();
+  const result = await Batch.updateMany(
+    { merchantId: req.user.id, archivedAt: null, $or: [{ status: 'expired' }, { status: { $in: ['active', 'sold_out'] }, $or: [{ expiresAt: { $lte: now } }, { safeUntil: { $lte: now } }] }] },
+    { $set: { archivedAt: now } },
+  );
+  res.json({ success: true, data: { archived: result.modifiedCount || 0 } });
+}
+
 // The chosen NGO cannot collect: release the hold so any verified NGO can claim it.
 async function declineDonation(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'BATCH_NOT_FOUND', 'Batch was not found.');
@@ -641,4 +676,4 @@ async function declineDonation(req, res) {
   res.json({ success: true, data: { batch: { id: String(batch._id), reservedUntil: batch.reservedUntil } } });
 }
 
-module.exports = { createBatch, updateBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation, removeBatch };
+module.exports = { archiveBatch, archiveAllExpired, createBatch, updateBatch, listBatches, listVerifiedPartners, listMyBatches, listMyHistory, reportBatch, donateBatch, declineDonation, removeBatch };

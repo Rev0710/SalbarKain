@@ -15,6 +15,7 @@ const { guestReservationsAllowed } = require('../utils/features');
 const { paymentOptions, onlinePaymentDetails } = require('../utils/payment');
 const { uploadPrivateImage, privateImageUrl } = require('../utils/uploadImage');
 const { orderEvent } = require('../utils/orderEvents');
+const { extendPickup, extensionInfo, clockLabel, EXTENSION_MS, STORE_EXTENSION_LIMIT } = require('../utils/pickupExtension');
 
 const PICKUP_WINDOW_MS = 45 * 60 * 1000;
 const MIN_PICKUP_WINDOW_MS = 5 * 60 * 1000;
@@ -642,7 +643,7 @@ async function listMerchantActiveClaims(req, res) {
     status: 'pending',
     pickupDeadline: { $gt: now },
   })
-    .select('+qrToken +paymentProof buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline batchId claimantUserId')
+    .select('+qrToken +paymentProof buyerName qty priceAtClaim paymentMethod paymentStatus paymentReference pickupDeadline batchId claimantUserId storeExtensions buyerExtendedAt onMyWayAt')
     .populate({ path: 'batchId', select: 'itemName photoUrl isDonationOnly' })
     // qrToken is read only to build a hint; the full code is never sent to the store.
     .sort({ pickupDeadline: 1 })
@@ -667,6 +668,10 @@ async function listMerchantActiveClaims(req, res) {
         canMessage: Boolean(claim.claimantUserId),
         itemName: claim.batchId?.itemName || 'Surplus batch',
         photoUrl: claim.batchId?.photoUrl || '',
+        onMyWay: Boolean(claim.onMyWayAt),
+        buyerExtended: Boolean(claim.buyerExtendedAt),
+        storeExtensions: claim.storeExtensions || 0,
+        canGiveMoreTime: (claim.storeExtensions || 0) < STORE_EXTENSION_LIMIT,
       })),
     },
   });
@@ -778,18 +783,74 @@ async function listMyActiveClaims(req, res) {
   res.set('Cache-Control', 'private, no-store').json({ success: true, data: { passes } });
 }
 
+// The buyer's own pending pass (this device, or their account on any device).
+async function loadOwnPendingPass(req) {
+  const qrToken = normalizeQrToken(req.params.qrToken);
+  const deviceToken = req.body?.deviceToken;
+  if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
+  if (typeof deviceToken !== 'string' || !/^[a-zA-Z0-9-]{16,100}$/.test(deviceToken)) throw httpError(400, 'INVALID_DEVICE_TOKEN', 'This device could not verify the pickup pass.');
+  const claim = await Claim.findOne({ qrToken, ...ownerFilter(req, deviceToken) })
+    .select('status pickupDeadline paymentMethod paymentStatus buyerExtendedAt storeExtensions autoExtendedAt onMyWayAt batchId merchantId').lean();
+  if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found on this device.');
+  if (claim.status !== 'pending') throw httpError(409, 'CLAIM_NOT_PENDING', 'This pickup pass is no longer active.');
+  if (new Date(claim.pickupDeadline) <= new Date()) throw httpError(410, 'PICKUP_PASS_EXPIRED', 'This pickup pass has already expired.');
+  return claim;
+}
+
+const noTimeMessage = (result) => `There is no more time to give: ${result.limit?.reason || 'the pickup window'} is ${result.limit ? clockLabel(result.limit.at) : 'too close'}.`;
+
+// POST /api/claims/:qrToken/extend { deviceToken } — "Need more time": 15 more minutes, once.
+async function extendByBuyer(req, res) {
+  const claim = await loadOwnPendingPass(req);
+  if (claim.buyerExtendedAt) throw httpError(409, 'ALREADY_EXTENDED', 'You already used your extra 15 minutes. Message the store if you need more time.');
+  if (['awaiting_proof', 'proof_rejected'].includes(claim.paymentStatus)) throw httpError(409, 'PAYMENT_FIRST', 'Upload your payment receipt first. Extra time is for the pickup itself.');
+  const result = await extendPickup(claim, 'buyer');
+  if (!result.ok) throw httpError(409, result.reason === 'no_time' ? 'NO_TIME_LEFT' : 'CLAIM_CHANGED', result.reason === 'no_time' ? noTimeMessage(result) : 'This pass just changed. Open it again and retry.');
+  const minutes = Math.round((new Date(result.until) - new Date(claim.pickupDeadline)) / 60000);
+  await orderEvent(claim._id, 'extended_by_buyer', { until: result.until, minutes });
+  res.json({ success: true, message: result.capped ? `You have until ${clockLabel(result.until)} (${result.limit.reason}).` : `You have ${minutes} more minutes, until ${clockLabel(result.until)}.`, data: { pickupDeadline: result.until, extension: extensionInfo(result.claim) } });
+}
+
+// POST /api/claims/:qrToken/on-my-way { deviceToken } — tells the store the buyer is coming.
+async function markOnMyWay(req, res) {
+  const claim = await loadOwnPendingPass(req);
+  const updated = await Claim.findOneAndUpdate({ _id: claim._id, status: 'pending', onMyWayAt: null }, { $set: { onMyWayAt: new Date() } }, { returnDocument: 'after' }).lean();
+  if (updated) await orderEvent(claim._id, 'on_my_way');
+  res.json({ success: true, message: 'The store knows you are on the way.', data: { extension: extensionInfo(updated || claim) } });
+}
+
+// POST /api/claims/merchant/:claimId/extend — the store gives 15 more minutes (up to 4 times).
+async function extendByStore(req, res) {
+  if (!mongoose.isValidObjectId(req.params.claimId)) throw httpError(404, 'CLAIM_NOT_FOUND', 'This reservation was not found.');
+  const claim = await Claim.findOne({ _id: req.params.claimId, merchantId: req.user.id })
+    .select('status pickupDeadline paymentStatus storeExtensions buyerExtendedAt autoExtendedAt batchId merchantId').lean();
+  if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'This reservation was not found.');
+  if (claim.status !== 'pending') throw httpError(409, 'CLAIM_NOT_PENDING', 'This reservation is no longer active.');
+  if ((claim.storeExtensions || 0) >= STORE_EXTENSION_LIMIT) throw httpError(409, 'EXTENSION_LIMIT', `You already gave ${STORE_EXTENSION_LIMIT * EXTENSION_MS / 60000} extra minutes for this reservation.`);
+  const result = await extendPickup(claim, 'store');
+  if (!result.ok) throw httpError(409, result.reason === 'no_time' ? 'NO_TIME_LEFT' : 'CLAIM_CHANGED', result.reason === 'no_time' ? noTimeMessage(result) : 'This reservation just changed. Refresh and retry.');
+  const minutes = Math.max(1, Math.round((new Date(result.until) - Math.max(Date.now(), new Date(claim.pickupDeadline).getTime())) / 60000));
+  await orderEvent(claim._id, 'extended_by_store', { until: result.until, minutes });
+  res.json({ success: true, message: `The buyer now has until ${clockLabel(result.until)}.`, data: { pickupDeadline: result.until, storeExtensions: result.claim.storeExtensions, canExtendMore: result.claim.storeExtensions < STORE_EXTENSION_LIMIT } });
+}
+
 async function getClaimStatus(req, res) {
   const qrToken = normalizeQrToken(req.params.qrToken);
   if (!qrToken) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
   const claim = await Claim.findOne({ qrToken })
-    .select('+qrToken status qty pickupDeadline paymentMethod paymentStatus paymentReviewNote batchId merchantId')
+    .select('+qrToken status qty pickupDeadline paymentMethod paymentStatus paymentReviewNote batchId merchantId buyerExtendedAt storeExtensions autoExtendedAt onMyWayAt')
     .populate({ path: 'batchId', select: 'itemName' })
     .populate({ path: 'merchantId', select: 'storeName' });
   if (!claim) throw httpError(404, 'CLAIM_NOT_FOUND', 'Pickup pass was not found.');
 
   if (claim.status === 'pending' && claim.pickupDeadline <= new Date()) {
-    await expireClaimAndRestore(claim._id, new Date());
-    claim.status = 'expired';
+    // A paid order may get its one grace period instead of expiring.
+    const expired = await expireClaimAndRestore(claim._id, new Date());
+    if (expired) claim.status = 'expired';
+    else {
+      const fresh = await Claim.findById(claim._id).select('status pickupDeadline autoExtendedAt').lean();
+      if (fresh) { claim.status = fresh.status; claim.pickupDeadline = fresh.pickupDeadline; claim.autoExtendedAt = fresh.autoExtendedAt; }
+    }
   }
 
   res.set('Cache-Control', 'no-store').json({
@@ -802,6 +863,8 @@ async function getClaimStatus(req, res) {
       pickupDeadline: claim.pickupDeadline,
       itemName: claim.batchId?.itemName || 'Surplus batch',
       storeName: claim.merchantId?.storeName || 'Food partner',
+      batchId: claim.batchId?._id ? String(claim.batchId._id) : String(claim.batchId || ''),
+      extension: extensionInfo(claim),
     },
   });
 }
@@ -866,4 +929,4 @@ async function listRecentRescues(_req, res) {
   res.set('Cache-Control', 'no-store').json({ success: true, data: { rescues } });
 }
 
-module.exports = { createClaim, listMyActiveClaims, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };
+module.exports = { createClaim, listMyActiveClaims, extendByBuyer, markOnMyWay, extendByStore, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim };

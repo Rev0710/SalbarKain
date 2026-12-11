@@ -27,15 +27,16 @@ function notificationLink(row) {
 }
 
 // Phone alert for a notification that was just saved, with the new unread total for the app icon.
-function alertPhone(userId, row) {
-  return sendPush(userId, { title: row.title, body: row.body, url: notificationLink(row), tag: row.claimId ? `order-${row.claimId}` : row.type, badge: () => unreadTotal(userId) });
+function alertPhone(userId, row, actions = []) {
+  return sendPush(userId, { title: row.title, body: row.body, url: notificationLink(row), tag: row.claimId ? `order-${row.claimId}` : row.type, badge: () => unreadTotal(userId), actions });
 }
 
-async function notify(userId, { type, title, body = '', claimId = null, link = '' }) {
+// actions: buttons on the phone alert, e.g. [{ action: 'extend', title: 'Need more time', url: '/?pass=open&passAction=extend' }].
+async function notify(userId, { type, title, body = '', claimId = null, link = '', actions = [] }) {
   if (!userId) return;
   try {
     const row = await Notification.create({ userId, type, title: clip(title, 120), body: clip(body, 240), claimId, ...(link ? { link } : {}) });
-    void alertPhone(userId, row);
+    void alertPhone(userId, row, actions);
   } catch (error) {
     console.error('Notification failed:', error.message);
   }

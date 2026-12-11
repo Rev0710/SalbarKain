@@ -3,6 +3,7 @@ const Notification = require('../models/Notification');
 const { unreadCounts } = require('../utils/unread');
 const { notificationLink } = require('../utils/notify');
 const httpError = require('../utils/httpError');
+const { markDeliveredForUser } = require('./messageController');
 
 function view(row) {
   return {
@@ -32,6 +33,8 @@ async function listNotifications(req, res) {
 // GET /api/notifications/summary — the small poll behind the header badges.
 async function summary(req, res) {
   const counts = await unreadCounts(req.user.id, req.user.role);
+  // The app is open on this device: waiting chat messages count as delivered.
+  if (counts.unreadMessages > 0) await markDeliveredForUser(req.user);
   res.set('Cache-Control', 'no-store').json({ success: true, data: counts });
 }
 

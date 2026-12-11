@@ -9,6 +9,7 @@ import VerificationUploadPanel from '../components/VerificationUploadPanel.jsx';
 import ReportProblemDialog from '../components/merchant/ReportProblemDialog.jsx';
 import StandingPanel from '../components/merchant/StandingPanel.jsx';
 import MyReportsLog from '../components/reports/MyReportsLog.jsx';
+import Pager, { usePaged } from '../components/Pager.jsx';
 import EditListingDialog from '../components/merchant/EditListingDialog.jsx';
 import StoreAnalyticsPanel from '../components/merchant/StoreAnalyticsPanel.jsx';
 import PaymentSettingsPanel from '../components/PaymentSettingsPanel.jsx';
@@ -137,10 +138,13 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
   const profileBarangay = typeof profile?.barangay === 'string' && profile.barangay.trim() && !/^unspecified$/i.test(profile.barangay.trim()) ? profile.barangay.trim() : '';
   return <section className="panel merchant-profile-panel" aria-labelledby="merchant-profile-title">
     <div className="merchant-profile-heading"><div><p className="eyebrow">Store settings</p><h2 id="merchant-profile-title">Store Profile</h2><p className="panel-subtitle">Keep your pickup details current. Buyers see the contact and handoff instructions on their pass.</p></div><span className={`merchant-profile-status ${verified ? 'verified' : 'pending'}`}>{verified ? `Verified by ${verifyingOffice}` : 'Pending admin review'}</span></div>
-    <div className="merchant-profile-identity">
+    <aside className="merchant-profile-aside" aria-label="Your store at a glance">
+      <div className="merchant-profile-identity">
       <div className="merchant-profile-photo">{safeImageUrl(photoPreview || profile?.storefrontPhotoUrl) ? <img src={safeImageUrl(photoPreview || profile?.storefrontPhotoUrl)} alt={profile?.organizationName || profile?.storeName || 'Store'} onError={event => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling.hidden = false; }} /> : null}<span className="storefront-icon-fallback" hidden={Boolean(safeImageUrl(photoPreview || profile?.storefrontPhotoUrl))}><StorefrontIcon /></span></div>
       <div className="merchant-profile-facts"><h3>{profile?.storeName || 'Your store'}</h3><p>{({ bakery: 'Bakery', eatery: 'Carinderia / Eatery', grocery: 'Minimart / Grocery', other: 'Other food partner' })[profile?.category] || 'Food partner'}</p><p>{[profileBarangay, profileMunicipality, 'Iloilo'].filter(Boolean).join(', ')}</p>{profile?.address && !/^\s*unspecified\s*$/i.test(profile.address) && <p>{profile.address}</p>}{profile?.verificationDocUrl && <a href={profile.verificationDocUrl} target="_blank" rel="noreferrer">View uploaded business permit ↗</a>}</div>
     </div>
+      <div className="merchant-profile-recognition"><div className="merchant-recognition-top"><strong>Zero-Waste Partner</strong><span className="merchant-recognition-count"><b>{Math.min(50, completedRescues)}</b>/50 rescues</span></div><span className="merchant-recognition-note">{completedRescues >= 50 ? 'Certificate unlocked. Download it below.' : `${Math.max(0, 50 - completedRescues)} more verified ${50 - completedRescues === 1 ? 'pickup' : 'pickups'} to earn the certificate.`}</span><div className="merchant-progress" role="progressbar" aria-label="Zero-Waste Partner milestone progress" aria-valuemin="0" aria-valuemax="50" aria-valuenow={Math.min(50, completedRescues)}><span style={{ width: `${Math.min(100, completedRescues / 50 * 100)}%` }} /></div>{completedRescues >= 50 && <button type="button" className="secondary-button" onClick={() => downloadCertificate(profile?.storeName, completedRescues)}>Download Zero-Waste Storefront Certificate (PDF)</button>}</div>
+    </aside>
     <form className="form-stack merchant-profile-form" onSubmit={save}>
       <label className="field-label">Store name<input className="field-input" type="text" minLength="2" maxLength="120" required disabled={identityLocked} value={form.storeName} onChange={event => setForm(current => ({ ...current, storeName: event.target.value }))} />{identityLocked && <span className="form-note">Locked after verification. Contact the SalbarKain admin team to change your store name or municipality.</span>}</label>
       <label className="field-label">Business category<select className="field-input" required value={form.category} onChange={event => setForm(current => ({ ...current, category: event.target.value }))}><option value="bakery">Bakery</option><option value="eatery">Carinderia / Eatery</option><option value="grocery">Minimart / Grocery</option><option value="other">Other food partner</option></select></label>
@@ -156,7 +160,7 @@ function StoreProfilePanel({ profile, onSaved, onSessionUpdate, completedRescues
     </form>
     <PaymentSettingsPanel settings={profile?.paymentSettings} onSaved={paymentSettings => onSaved({ ...profile, paymentSettings })} />
     <AccountSecurityCard email={profile?.email} onSessionUpdate={onSessionUpdate} />
-    <div className="merchant-profile-recognition"><div><strong>Zero-Waste Partner</strong><span>{completedRescues}/50 rescues · {completedRescues >= 50 ? 'Certificate unlocked' : `${Math.max(0, 50 - completedRescues)} to go`}</span></div><div className="merchant-progress" role="progressbar" aria-label="Zero-Waste Partner milestone progress" aria-valuemin="0" aria-valuemax="50" aria-valuenow={Math.min(50, completedRescues)}><span style={{ width: `${Math.min(100, completedRescues / 50 * 100)}%` }} /></div>{completedRescues >= 50 && <button type="button" className="secondary-button" onClick={() => downloadCertificate(profile?.storeName, completedRescues)}>Download Zero-Waste Storefront Certificate (PDF)</button>}</div>
+
   </section>;
 }
 
@@ -251,6 +255,26 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     .finally(() => setStandingLoading(false)), []);
   useEffect(() => { void reloadStanding(); }, [reloadStanding]);
   const [problemOpen, setProblemOpen] = useState(false);
+  const historyPages = usePaged(handoffHistory, 10);
+  const reviewPages = usePaged(reviewsData?.reviews, 6);
+  // The store answers a message from the team (on its own report or about a listing).
+  const replyToTeam = useCallback(async (reportId, body) => {
+    await api.post(`/reports/mine/${encodeURIComponent(reportId)}/reply`, { body });
+    await reloadStanding();
+  }, [reloadStanding]);
+  // A late buyer: the store can give 15 more minutes (up to an hour), within closing and cutoff times.
+  const [extendBusy, setExtendBusy] = useState('');
+  async function giveMoreTime(claim) {
+    if (extendBusy) return;
+    setExtendBusy(claim.id);
+    try {
+      const { data } = await api.post(`/claims/merchant/${encodeURIComponent(claim.id)}/extend`);
+      onNotice?.(data?.message || `${claim.buyerName} has 15 more minutes.`);
+      await reloadQueue();
+    } catch (error) {
+      onNotice?.(error.response?.data?.message || 'More time could not be added. Try again.');
+    } finally { setExtendBusy(''); }
+  }
   // Opening My reports marks the team's answers as seen on the server. The ones
   // that were new stay marked "New answer" until the store leaves the section.
   const [visitNewIds, setVisitNewIds] = useState(null);
@@ -395,11 +419,54 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
     && new Date(batch.expiresAt).getTime() > now
     && new Date(batch.safeUntil || batch.expiresAt).getTime() > now,
   ), [batches, now]);
-  const expiredBatches = useMemo(() => batches.filter(batch =>
-    ['expired', 'withdrawn'].includes(batch.status) || new Date(batch.expiresAt).getTime() <= now || new Date(batch.safeUntil || batch.expiresAt).getTime() <= now,
-  ), [batches, now]);
+  // Closed listings: Expired until the store removes them; Removed holds what was
+  // taken off early and what the store tidied away.
+  const isClosed = batch => ['expired', 'withdrawn'].includes(batch.status) || new Date(batch.expiresAt).getTime() <= now || new Date(batch.safeUntil || batch.expiresAt).getTime() <= now;
+  const expiredBatches = useMemo(() => batches.filter(batch => isClosed(batch) && batch.status !== 'withdrawn' && !batch.archivedAt), [batches, now]);
+  const removedBatches = useMemo(() => batches.filter(batch => batch.status === 'withdrawn' || (batch.archivedAt && isClosed(batch))), [batches, now]);
   const activePacks = activeBatches.reduce((total, batch) => total + Math.max(0, Number(batch.remainingQty) || 0), 0);
-  const listedBatches = inventoryView === 'active' ? activeBatches : expiredBatches;
+  const [inventorySort, setInventorySort] = useState('newest');
+  const [inventoryPage, setInventoryPage] = useState(1);
+  const [archiveBusy, setArchiveBusy] = useState('');
+  const [clearConfirm, setClearConfirm] = useState(false);
+  const INVENTORY_PAGE = 5;
+  const sortedBatches = useMemo(() => {
+    const list = [...(inventoryView === 'active' ? activeBatches : inventoryView === 'removed' ? removedBatches : expiredBatches)];
+    const stamp = batch => new Date(batch.createdAt || batch.expiresAt).getTime();
+    if (inventorySort === 'oldest') list.sort((a, b) => stamp(a) - stamp(b));
+    else if (inventorySort === 'name') list.sort((a, b) => String(a.itemName).localeCompare(String(b.itemName)));
+    else if (inventorySort === 'ending' && inventoryView === 'active') list.sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt));
+    else list.sort((a, b) => stamp(b) - stamp(a));
+    return list;
+  }, [inventoryView, inventorySort, activeBatches, expiredBatches, removedBatches]);
+  const inventoryPages = Math.max(1, Math.ceil(sortedBatches.length / INVENTORY_PAGE));
+  const currentInventoryPage = Math.min(inventoryPage, inventoryPages);
+  const listedBatches = sortedBatches.slice((currentInventoryPage - 1) * INVENTORY_PAGE, currentInventoryPage * INVENTORY_PAGE);
+  function showInventory(view) { setInventoryView(view); setInventoryPage(1); setClearConfirm(false); }
+  async function setArchived(batch, archived) {
+    if (archiveBusy) return;
+    setArchiveBusy(batch._id);
+    try {
+      await api.patch(`/batches/${encodeURIComponent(batch._id)}/archive`, { archived });
+      setBatches(current => current.map(item => (item._id === batch._id ? { ...item, archivedAt: archived ? new Date().toISOString() : null } : item)));
+      onNotice?.(archived ? `${batch.itemName} moved to Removed.` : `${batch.itemName} is back in Expired.`);
+    } catch (error) {
+      onNotice?.(error.response?.data?.message || 'That listing could not be moved. Try again.');
+    } finally { setArchiveBusy(''); }
+  }
+  async function removeAllExpired() {
+    if (archiveBusy) return;
+    setArchiveBusy('all');
+    try {
+      const { data } = await api.post('/batches/archive-expired');
+      const stamp = new Date().toISOString();
+      setBatches(current => current.map(item => (isClosed(item) && item.status !== 'withdrawn' && !item.archivedAt ? { ...item, archivedAt: stamp } : item)));
+      onNotice?.(`${data?.data?.archived ?? 'All'} expired ${data?.data?.archived === 1 ? 'listing' : 'listings'} moved to Removed.`);
+      setInventoryPage(1); setClearConfirm(false);
+    } catch (error) {
+      onNotice?.(error.response?.data?.message || 'Expired listings could not be moved. Try again.');
+    } finally { setArchiveBusy(''); }
+  }
   const milestoneProgress = Math.min(100, (completedRescues / 50) * 100);
 
   async function createBatch(form) {
@@ -482,22 +549,22 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
 
     {tab === 'reports' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="My reports" intro="Problems you reported to the SalbarKain team, where each one stands, and the team’s answers. To send a new one, use Report a problem at the top." />
-      <MyReportsLog kind="system" data={reportsView} loading={standingLoading} error={standingError} onRetry={() => { setStandingLoading(true); void reloadStanding(); }} onReportProblem={() => setProblemOpen(true)} />
+      <MyReportsLog kind="system" data={reportsView} loading={standingLoading} error={standingError} onRetry={() => { setStandingLoading(true); void reloadStanding(); }} onReportProblem={() => setProblemOpen(true)} onReply={replyToTeam} />
     </section> : tab === 'payments' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Payments" hidden />
       <MerchantPaymentsPanel onChanged={() => void reloadQueue()} refreshKey={refreshKey} />
     </section> : tab === 'insights' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Insights" intro="How your listings do, what buyers say, and every pickup you verified." />
       <div className="pw-segment" role="group" aria-label="Choose what to see">{INSIGHT_VIEWS.map(([value, label]) => <button key={value} type="button" aria-pressed={insightsView === value} className={insightsView === value ? 'is-current' : ''} onClick={() => setInsightsView(value)}>{label}</button>)}</div>
-      {insightsView === 'weekly' ? <StoreAnalyticsPanel refreshKey={refreshKey} /> : insightsView === 'history' ? <section className="panel" aria-labelledby="merchant-handoff-history-title"><div className="merchant-queue-heading"><div><h3 id="merchant-handoff-history-title">Completed handoffs</h3><p className="panel-subtitle">A permanent record of pickups verified by your store.</p></div><button type="button" className="primary-button compact" disabled={!handoffHistory.length} onClick={exportHandoffHistory}>Export CSV</button></div>{historyLoading ? <p className="panel-subtitle">Loading completed pickups…</p> : historyError ? <div className="merchant-inline-error" role="alert">{historyError}<button type="button" className="text-button" onClick={() => void reloadHandoffHistory()}>Try again</button></div> : handoffHistory.length ? <div className="admin-table-wrap pw-table-wrap" tabIndex={0} role="region" aria-label="Completed handoffs"><table className="admin-impact-table"><thead><tr><th>Buyer</th><th>Pickup code</th><th>Item &amp; quantity</th><th>Amount collected</th><th>Verified date &amp; time</th></tr></thead><tbody>{handoffHistory.map(row => <tr key={row.id}><td>{row.buyerName}</td><td><code>{row.pickupCodeHint}</code>{row.needsLguReview && <small className="block pw-review-note">Admin review</small>}</td><td>{row.itemName} · {row.quantity}</td><td>{row.isDonationOnly ? 'Free NGO' : formatMoney(row.totalPrice)}</td><td>{new Date(row.completedAt).toLocaleString('en-PH')}</td></tr>)}</tbody></table></div> : <div className="merchant-queue-empty"><strong>No completed pickups yet</strong><span>Verified handoffs will be recorded here.</span></div>}</section> : <section className="panel merchant-customer-reviews" aria-labelledby="merchant-reviews-title">
+      {insightsView === 'weekly' ? <StoreAnalyticsPanel refreshKey={refreshKey} /> : insightsView === 'history' ? <section className="panel" aria-labelledby="merchant-handoff-history-title"><div className="merchant-queue-heading"><div><h3 id="merchant-handoff-history-title">Completed handoffs</h3><p className="panel-subtitle">A permanent record of pickups verified by your store.</p></div><button type="button" className="primary-button compact" disabled={!handoffHistory.length} onClick={exportHandoffHistory}>Export CSV</button></div>{historyLoading ? <p className="panel-subtitle">Loading completed pickups…</p> : historyError ? <div className="merchant-inline-error" role="alert">{historyError}<button type="button" className="text-button" onClick={() => void reloadHandoffHistory()}>Try again</button></div> : handoffHistory.length ? <div className="admin-table-wrap pw-table-wrap" tabIndex={0} role="region" aria-label="Completed handoffs"><table className="admin-impact-table"><thead><tr><th>Buyer</th><th>Pickup code</th><th>Item &amp; quantity</th><th>Amount collected</th><th>Verified date &amp; time</th></tr></thead><tbody>{historyPages.rows.map(row => <tr key={row.id}><td>{row.buyerName}</td><td><code>{row.pickupCodeHint}</code>{row.needsLguReview && <small className="block pw-review-note">Admin review</small>}</td><td>{row.itemName} · {row.quantity}</td><td>{row.isDonationOnly ? 'Free NGO' : formatMoney(row.totalPrice)}</td><td>{new Date(row.completedAt).toLocaleString('en-PH')}</td></tr>)}</tbody></table></div> : null}{!historyLoading && !historyError && handoffHistory.length ? <Pager paged={historyPages} label="Handoff pages" noun="pickups" /> : !historyLoading && !historyError ? <div className="merchant-queue-empty"><strong>No completed pickups yet</strong><span>Verified handoffs will be recorded here.</span></div> : null}</section> : <section className="panel merchant-customer-reviews" aria-labelledby="merchant-reviews-title">
         <div className="merchant-queue-heading"><div><h3 id="merchant-reviews-title">Customer reviews</h3><p className="panel-subtitle">Feedback from buyers whose pickup was confirmed at your counter.</p></div></div>
         <div className="merchant-reviews-summary"><strong>★ {reviewsData.averageRating.toFixed(1)}</strong><span>average from {reviewsData.totalReviews} {reviewsData.totalReviews === 1 ? 'review' : 'reviews'}</span></div>
-        {reviewsLoading ? <p className="panel-subtitle">Loading customer feedback…</p> : reviewsError ? <div className="merchant-inline-error" role="alert">{reviewsError}<button className="text-button" onClick={() => void reloadReviews()}>Try again</button></div> : reviewsData.reviews.length === 0 ? <div className="merchant-queue-empty"><strong>No reviews yet</strong><span>After a verified pickup, buyers can rate their food and counter experience.</span></div> : <div className="merchant-review-list">{reviewsData.reviews.map(review => <article className="merchant-review-card" key={review.id}><div className="merchant-review-topline"><strong>{review.buyerFirstName}</strong><span className="merchant-review-stars" role="img" aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span></div><div className="merchant-review-meta">{review.itemName} · {new Date(review.reviewedAt).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })}</div><p className="merchant-review-comment">{review.reviewComment || 'Rating submitted without a written comment.'}</p></article>)}</div>}
+        {reviewsLoading ? <p className="panel-subtitle">Loading customer feedback…</p> : reviewsError ? <div className="merchant-inline-error" role="alert">{reviewsError}<button className="text-button" onClick={() => void reloadReviews()}>Try again</button></div> : reviewsData.reviews.length === 0 ? <div className="merchant-queue-empty"><strong>No reviews yet</strong><span>After a verified pickup, buyers can rate their food and counter experience.</span></div> : <><div className="merchant-review-list">{reviewPages.rows.map(review => <article className="merchant-review-card" key={review.id}><div className="merchant-review-topline"><strong>{review.buyerFirstName}</strong><span className="merchant-review-stars" role="img" aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span></div><div className="merchant-review-meta">{review.itemName} · {new Date(review.reviewedAt).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })}</div><p className="merchant-review-comment">{review.reviewComment || 'Rating submitted without a written comment.'}</p></article>)}</div><Pager paged={reviewPages} label="Review pages" noun="reviews" /></>}
       </section>}
     </section> : tab === 'store' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Store" hidden />
       {profileError && <div className="alert-banner" role="alert">{profileError} <button type="button" className="text-button" onClick={() => void reloadProfile()}>Try again</button></div>}
-      <StandingPanel data={standing} loading={standingLoading} error={standingError} onRetry={() => { setStandingLoading(true); void reloadStanding(); }} />
+      <StandingPanel data={standing} loading={standingLoading} error={standingError} onRetry={() => { setStandingLoading(true); void reloadStanding(); }} onReply={replyToTeam} />
       <StoreProfilePanel profile={profile} onSaved={setProfile} onSessionUpdate={onSessionUpdate} completedRescues={completedRescues} onLogoPreviewChange={setLogoPreview} />
     </section> : tab === 'listings' ? <section className="pw-section" aria-labelledby="pw-section-title">
       <SectionHead title="Listings" intro="Post tonight’s surplus and manage what’s live on the marketplace."><span className="pw-chip">{activeBatches.length} live</span></SectionHead>
@@ -505,19 +572,32 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
       <div className="merchant-work-grid">
         <div id="merchant-batch-form"><MerchantBatchForm onCreated={createBatch} onNotice={onNotice} disabled={!isVerified} restockBatch={restockBatch} previewUrl={previewUrl} storeProfile={profile} ngos={ngos} /></div>
         <section className="panel merchant-inventory-panel" aria-labelledby="merchant-inventory-title">
-          <div className="merchant-inventory-heading"><div><h3 id="merchant-inventory-title">Your listed batches</h3><p className="panel-subtitle">Review what is live and repost a previous batch when it returns.</p></div><div className="merchant-inventory-filters" role="group" aria-label="Filter listed batches"><button type="button" className={inventoryView === 'active' ? 'active' : ''} aria-pressed={inventoryView === 'active'} onClick={() => setInventoryView('active')}>Active <span>{activeBatches.length}</span></button><button type="button" className={inventoryView === 'expired' ? 'active' : ''} aria-pressed={inventoryView === 'expired'} onClick={() => setInventoryView('expired')}>Expired / archive <span>{expiredBatches.length}</span></button></div></div>
-          {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : 'No expired or removed batches yet'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : 'Past batches will collect here so they do not crowd your live inventory.'}</span></div> : <div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
+          <div className="merchant-inventory-heading"><div><h3 id="merchant-inventory-title">Your listed batches</h3><p className="panel-subtitle">Live food, closed listings you can repost, and what you removed.</p></div></div>
+          <div className="merchant-inventory-toolbar">
+            <div className="merchant-inventory-filters" role="group" aria-label="Show listings">
+              {[['active', 'Active', activeBatches.length], ['expired', 'Expired', expiredBatches.length], ['removed', 'Removed', removedBatches.length]].map(([key, label, count]) => <button key={key} type="button" className={inventoryView === key ? 'active' : ''} aria-pressed={inventoryView === key} onClick={() => showInventory(key)}>{label} <span>{count}</span></button>)}
+            </div>
+            <label className="merchant-inventory-sort"><span>Sort</span><select value={inventorySort} onChange={event => { setInventorySort(event.target.value); setInventoryPage(1); }}>
+              <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option>{inventoryView === 'active' && <option value="ending">Ending soonest</option>}
+            </select></label>
+          </div>
+          {inventoryView === 'expired' && expiredBatches.length > 0 && <div className="merchant-inventory-bulk">{clearConfirm
+            ? <><span>Move all {expiredBatches.length} expired {expiredBatches.length === 1 ? 'listing' : 'listings'} to Removed? You can still repost them from there.</span><button type="button" className="secondary-button compact" onClick={() => setClearConfirm(false)}>Keep them</button><button type="button" className="primary-button compact" disabled={archiveBusy === 'all'} onClick={() => void removeAllExpired()}>{archiveBusy === 'all' ? 'Moving…' : 'Move all'}</button></>
+            : <><span>Done with these? Tidy them out of your way.</span><button type="button" className="secondary-button compact" onClick={() => setClearConfirm(true)}>Remove all expired</button></>}</div>}
+          {loadingBatches ? <InventorySkeletons /> : batchError ? <div className="merchant-inline-error" role="alert">{batchError}<button type="button" className="text-button" onClick={() => void reloadBatches()}>Try again</button></div> : listedBatches.length === 0 ? <div className="merchant-queue-empty"><strong>{inventoryView === 'active' ? 'No live batches right now' : inventoryView === 'removed' ? 'Nothing removed' : 'No expired listings'}</strong><span>{inventoryView === 'active' ? 'Post tonight’s surplus and it will appear in the public marketplace.' : inventoryView === 'removed' ? 'Listings you take down or tidy away collect here. You can still repost them.' : 'Listings that close collect here so you can repost them next time.'}</span></div> : <><div className="inventory-list merchant-inventory-list">{listedBatches.map(batch => <article className="inventory-row merchant-inventory-row" key={batch._id}>
             <img src={safeImageUrl(batch.photoUrl) || '/demo-images/pandesal.svg'} alt="" loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/demo-images/pandesal.svg'; }} />
             <div><h4>{batch.itemName}</h4><p>{batch.remainingQty} of {batch.quantity} portions · {batch.isDonationOnly ? 'Free NGO donation' : `${formatMoney(batch.price)} · up to ${batch.maxPerBuyer || 5} per buyer`} · until {formatCutoff(batch.expiresAt)}</p></div>
-            <span className={`status-tag ${batch.status}`}>{batch.status === 'withdrawn' ? 'Removed' : batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
+            <span className={`status-tag ${batch.status}`}>{batch.status === 'withdrawn' ? 'Removed' : batch.archivedAt ? 'Archived' : batch.status === 'expired' || new Date(batch.expiresAt).getTime() <= now ? 'Expired' : batch.status === 'sold_out' ? 'Sold out' : 'Active'}</span>
             {(() => {
               const held = inventoryView === 'active' ? ngoReservation(batch, now) : null;
               const canDonate = inventoryView === 'active' && !held && batch.status === 'active' && Number(batch.remainingQty) > 0 && new Date(batch.expiresAt).getTime() > now;
               const openDonation = inventoryView === 'active' && !held && batch.isDonationOnly;
               const canRemove = inventoryView === 'active' && ['active', 'sold_out'].includes(batch.status);
-              if (inventoryView !== 'expired' && !held && !canDonate && !openDonation && !canRemove) return null;
+              if (inventoryView === 'active' && !held && !canDonate && !openDonation && !canRemove) return null;
               return <div className="merchant-inventory-actions">
-                {inventoryView === 'expired' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)} aria-label={`Repost ${batch.itemName}`}>Repost</button>}
+                {inventoryView !== 'active' && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => chooseRestock(batch)} aria-label={`Repost ${batch.itemName}`}>Repost</button>}
+                {inventoryView === 'expired' && <button type="button" className="secondary-button compact merchant-remove-button" disabled={archiveBusy === batch._id} onClick={() => void setArchived(batch, true)} aria-label={`Remove ${batch.itemName} from Expired`}>{archiveBusy === batch._id ? 'Moving…' : 'Remove'}</button>}
+                {inventoryView === 'removed' && batch.archivedAt && batch.status !== 'withdrawn' && <button type="button" className="secondary-button compact" disabled={archiveBusy === batch._id} onClick={() => void setArchived(batch, false)} aria-label={`Move ${batch.itemName} back to Expired`}>{archiveBusy === batch._id ? 'Moving…' : 'Back to Expired'}</button>}
                 {held && <span className="merchant-donation-held"><span aria-hidden="true">✓</span> Donated to {held.name} · held until {new Date(held.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
                 {openDonation && <span className="merchant-donation-held is-open">Open to all verified NGOs</span>}
                 {canRemove && new Date(batch.expiresAt).getTime() > now && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => setEditTarget(batch)} aria-label={`Edit ${batch.itemName}`}>Edit</button>}
@@ -525,7 +605,12 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
                 {canDonate && <button type="button" className="secondary-button compact" disabled={!isVerified} onClick={() => { setDonateError(''); setDonateBatch(batch); }}>Donate to an NGO</button>}
               </div>;
             })()}
-          </article>)}</div>}
+          </article>)}</div>
+          {inventoryPages > 1 && <nav className="merchant-pager" aria-label="Listing pages">
+            <button type="button" className="secondary-button compact" disabled={currentInventoryPage <= 1} onClick={() => setInventoryPage(page => Math.max(1, page - 1))}>Previous</button>
+            <span aria-live="polite">Page {currentInventoryPage} of {inventoryPages} · {sortedBatches.length} listings</span>
+            <button type="button" className="secondary-button compact" disabled={currentInventoryPage >= inventoryPages} onClick={() => setInventoryPage(page => Math.min(inventoryPages, page + 1))}>Next</button>
+          </nav>}</>}
         </section>
       </div>
       {isVerified && <VerifiedNgoDirectory ngos={ngos} loading={ngosLoading} error={ngosError} onRetry={() => void reloadNgos()} />}
@@ -549,6 +634,12 @@ export default function MerchantDashboard({ session, onBrowse, onNotice, onSessi
             return <article className="merchant-reservation" key={claim.id}>
               <div className="merchant-reservation-main"><strong>{claim.buyerName}</strong><span>{claim.itemName} · {claim.qty} {claim.qty === 1 ? 'portion' : 'portions'}</span></div>
               <div className="merchant-reservation-meta"><span className={`merchant-countdown ${urgent ? 'urgent' : ''}`} aria-label={`${countdown(claim.pickupDeadline, now)} left to pick up`}>{countdown(claim.pickupDeadline, now)}</span><strong>{claim.isFreeNgo ? 'Free NGO' : formatMoney(claim.totalToCollect)}</strong><small>{claim.isFreeNgo ? 'Donation pickup' : claim.paymentMethod !== 'online' ? 'Collect at counter' : claim.paymentStatus === 'awaiting_proof' ? 'Waiting for online payment' : claim.paymentStatus === 'payment_confirmed' ? 'Online payment confirmed' : claim.paymentStatus === 'proof_rejected' ? 'Payment not received' : `Receipt to check${claim.paymentReference ? ` · Ref ${claim.paymentReference}` : ''}`}</small>{claim.paymentProofUrl && <button type="button" className="text-button merchant-receipt-link" onClick={() => setReceiptClaim(claim)}>View receipt</button>}{claim.canMessage && <Link className="text-button merchant-receipt-link" to={chatLink(claim.id)}>Message buyer</Link>}</div>
+              <div className="merchant-reservation-late">
+                {claim.onMyWay && <span className="merchant-late-tag is-coming">On the way</span>}
+                {claim.buyerExtended && <span className="merchant-late-tag">Asked for 15 more min</span>}
+                {claim.storeExtensions > 0 && <span className="merchant-late-tag">You gave +{claim.storeExtensions * 15} min</span>}
+                <button type="button" className="secondary-button compact merchant-give-time" disabled={!claim.canGiveMoreTime || extendBusy === claim.id} onClick={() => void giveMoreTime(claim)}>{extendBusy === claim.id ? 'Adding…' : claim.canGiveMoreTime ? 'Give 15 more minutes' : 'Extra time used'}</button>
+              </div>
               <span className="merchant-awaiting-scan">Awaiting QR scan</span>
             </article>;
           })}</div>}

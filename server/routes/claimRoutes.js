@@ -4,7 +4,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const { claimLimiter } = require('../middleware/rateLimiters');
 const { imageUpload } = require('../middleware/upload');
 const { authenticate, authorizeRoles, optionalAuth, requireVerified } = require('../middleware/auth');
-const { createClaim, listMyActiveClaims, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim } = require('../controllers/claimController');
+const { createClaim, listMyActiveClaims, extendByBuyer, markOnMyWay, extendByStore, cancelClaim, submitPaymentProof, payAtStoreInstead, listMerchantPayments, reviewPayment, verifyClaim, reviewClaim, listMerchantActiveClaims, listMerchantHistory, ngoImpact, merchantImpact, getClaimStatus, listRecentRescues, previewClaim } = require('../controllers/claimController');
 const { myImpact } = require('../controllers/impactController');
 
 const router = express.Router();
@@ -24,6 +24,12 @@ router.get('/:qrToken/status', rateLimit({ windowMs: 60 * 1000, limit: 60, stand
 router.get('/:qrToken/preview', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }), authenticate, authorizeRoles('merchant'), requireVerified, asyncHandler(previewClaim));
 router.post('/', optionalAuth, claimLimiter, asyncHandler(createClaim));
 router.patch('/:qrToken/cancel', optionalAuth, asyncHandler(cancelClaim));
+// Running late: 15 more minutes once ("Need more time"), or tell the store you're on the way.
+const latePickupLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false });
+router.post('/:qrToken/extend', latePickupLimiter, optionalAuth, asyncHandler(extendByBuyer));
+router.post('/:qrToken/on-my-way', latePickupLimiter, optionalAuth, asyncHandler(markOnMyWay));
+// The store gives a late buyer 15 more minutes.
+router.post('/merchant/:claimId/extend', authenticate, authorizeRoles('merchant'), requireVerified, latePickupLimiter, asyncHandler(extendByStore));
 // Online payment: upload the receipt (unlocks the pickup code), or switch to paying at the store.
 const paymentProofLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { success: false, code: 'PAYMENT_PROOF_RATE_LIMITED', message: 'Too many uploads. Try again in a few minutes.' } });
 router.post('/:qrToken/payment-proof', paymentProofLimiter, optionalAuth, imageUpload.single('proof'), asyncHandler(submitPaymentProof));

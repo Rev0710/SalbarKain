@@ -13,8 +13,7 @@ const { sendMail, emailConfigured } = require('../utils/mailer');
 const { CODE_TTL_MS, RESEND_COOLDOWN_MS, MAX_ATTEMPTS, newCode, hashCode, codeMatches } = require('../utils/oneTimeCode');
 const normalizePhone = require('../utils/phone');
 
-const PASSWORD_MIN_LENGTH = 10;
-const PASSWORD_MAX_LENGTH = 72;
+const { isStrongPassword, passwordMessage } = require('../utils/passwordPolicy');
 
 function publicUser(user) {
   return {
@@ -51,8 +50,8 @@ function validateRegisterBody(body) {
   if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
     throw httpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
   }
-  if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH || Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_LENGTH) {
-    throw httpError(400, 'INVALID_PASSWORD', `Password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!isStrongPassword(password)) {
+    throw httpError(400, 'INVALID_PASSWORD', passwordMessage(password));
   }
   if (typeof address !== 'string' || address.trim().length < 5 || address.trim().length > 300) {
     throw httpError(400, 'INVALID_ADDRESS', 'Enter a valid address.');
@@ -271,7 +270,7 @@ async function verifyAdminInvite(req, res) {
 async function activateAdmin(req, res) {
   const digest = inviteDigest(req.body?.token);
   const password = req.body?.password;
-  if (!validNewPassword(password)) throw httpError(400, 'INVALID_PASSWORD', `Password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!validNewPassword(password)) throw httpError(400, 'INVALID_PASSWORD', passwordMessage(password));
   if (!adminCodeMatches(req.body?.adminCode)) {
     await recordAuthEvent(req, 'admin_activation_failure', {});
     throw httpError(401, 'INVALID_ADMIN_CODE', 'The admin code is incorrect. Ask your team lead for it.');
@@ -323,7 +322,7 @@ async function confirmPasswordChange(req, res) {
   const { code, newPassword } = req.body || {};
   if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) throw httpError(400, 'INVALID_VERIFICATION_CODE', 'Enter the 6-digit code from your email.');
   if (!validNewPassword(newPassword)) {
-    throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+    throw httpError(400, 'INVALID_PASSWORD', passwordMessage(newPassword));
   }
 
   const user = await User.findOne({ _id: req.user.id, role: { $in: CODE_PASSWORD_ROLES } })
@@ -358,7 +357,7 @@ async function confirmPasswordChange(req, res) {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validNewPassword(value) {
-  return typeof value === 'string' && value.length >= PASSWORD_MIN_LENGTH && Buffer.byteLength(value, 'utf8') <= PASSWORD_MAX_LENGTH;
+  return isStrongPassword(value);
 }
 
 // Count a code guess in the database before checking it. Reading the counter
@@ -376,7 +375,7 @@ async function registerUser(req, res) {
   const { name, email, password, phone } = req.body || {};
   if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) throw httpError(400, 'INVALID_NAME', 'Enter your name (2 to 100 characters).');
   if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim()) || email.trim().length > 254) throw httpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
-  if (!validNewPassword(password)) throw httpError(400, 'INVALID_PASSWORD', `Password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!validNewPassword(password)) throw httpError(400, 'INVALID_PASSWORD', passwordMessage(password));
   let normalizedPhone = '';
   if (phone !== undefined && phone !== '') {
     try { normalizedPhone = normalizePhone(phone); } catch { throw httpError(400, 'INVALID_PHONE', 'Enter a valid Philippine mobile number, or leave it blank.'); }
@@ -450,7 +449,7 @@ async function resetPassword(req, res) {
   const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
   const { newPassword } = req.body || {};
   if (!EMAIL_PATTERN.test(email) || !/^\d{6}$/.test(code)) throw httpError(400, 'INVALID_RESET_CODE', 'Enter your email and the 6-digit code from your email.');
-  if (!validNewPassword(newPassword)) throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!validNewPassword(newPassword)) throw httpError(400, 'INVALID_PASSWORD', passwordMessage(newPassword));
   const invalid = () => httpError(400, 'INVALID_RESET_CODE', 'That code is wrong or has expired. Request a new code.');
   const user = await User.findOne({ email }).select('+passwordHash +passwordResetCodeHash +passwordResetExpires +passwordResetAttempts');
   if (!user || !user.passwordResetCodeHash || !user.passwordResetExpires || user.passwordResetExpires <= new Date() || user.passwordResetAttempts >= MAX_ATTEMPTS) {
@@ -556,7 +555,7 @@ async function changeMyEmail(req, res) {
 async function changeMyPassword(req, res) {
   const { currentPassword, newPassword } = req.body || {};
   if (typeof currentPassword !== 'string' || !currentPassword) throw httpError(400, 'CURRENT_PASSWORD_REQUIRED', 'Enter your current password.');
-  if (!validNewPassword(newPassword)) throw httpError(400, 'INVALID_PASSWORD', `New password must be at least ${PASSWORD_MIN_LENGTH} characters and no more than ${PASSWORD_MAX_LENGTH} UTF-8 bytes.`);
+  if (!validNewPassword(newPassword)) throw httpError(400, 'INVALID_PASSWORD', passwordMessage(newPassword));
   const user = await findResident(req, '+passwordHash');
   if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
     await recordAuthEvent(req, 'password_change_failure', { email: user.email, userId: user._id });

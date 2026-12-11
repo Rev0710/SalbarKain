@@ -19,7 +19,7 @@ const FILTERS = [
   ['admin_invited', 'New admins'], ['admin_access_changed', 'Admin access changes'],
   ['report_confirmed', 'Confirmed reports'], ['merchant_messaged', 'Messages to stores'],
 ];
-const PAGE = 50;
+const PAGE = 15;
 const STATUS_WORDS = { verified: 'active', pending: 'invited', suspended: 'removed' };
 
 function detailLine(entry) {
@@ -34,6 +34,8 @@ function detailLine(entry) {
 export default function AdminActivityLog({ session = {}, refreshKey = 0 }) {
   const [entries, setEntries] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [action, setAction] = useState(''); const [mine, setMine] = useState(false); const [more, setMore] = useState(false); const [loadingMore, setLoadingMore] = useState(false);
+  // Pages already loaded, so Previous is instant; Next loads the following page.
+  const [pages, setPages] = useState([]); const [pageIndex, setPageIndex] = useState(0);
 
   const fetchPage = useCallback(async (before) => {
     const params = { limit: PAGE, ...(action ? { action } : {}), ...(mine && session.id ? { actor: session.id } : {}), ...(before ? { before } : {}) };
@@ -44,7 +46,7 @@ export default function AdminActivityLog({ session = {}, refreshKey = 0 }) {
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    fetchPage().then(rows => { if (alive) { setEntries(rows); setMore(rows.length === PAGE); setError(''); } })
+    fetchPage().then(rows => { if (alive) { setEntries(rows); setPages([rows]); setPageIndex(0); setMore(rows.length === PAGE); setError(''); } })
       .catch(requestError => { if (alive) setError(requestError.response?.data?.message || 'The activity log could not load.'); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -53,17 +55,25 @@ export default function AdminActivityLog({ session = {}, refreshKey = 0 }) {
   useEffect(() => {
     if (!refreshKey) return undefined;
     let alive = true;
-    fetchPage().then(rows => { if (alive) { setEntries(rows); setMore(rows.length === PAGE); setError(''); } }).catch(() => {});
+    fetchPage().then(rows => { if (alive) { setEntries(rows); setPages([rows]); setPageIndex(0); setMore(rows.length === PAGE); setError(''); } }).catch(() => {});
     return () => { alive = false; };
   }, [refreshKey]); // fetchPage changes with the filters, which reload on their own.
 
-  async function loadOlder() {
+  async function nextPage() {
+    if (pages[pageIndex + 1]) { setPageIndex(pageIndex + 1); setEntries(pages[pageIndex + 1]); setMore(pageIndex + 2 < pages.length || pages[pageIndex + 1].length === PAGE); return; }
     setLoadingMore(true);
     try {
-      const rows = await fetchPage(entries.at(-1)?.createdAt);
-      setEntries(current => [...current, ...rows]); setMore(rows.length === PAGE);
+      const last = entries[entries.length - 1];
+      const rows = await fetchPage(last?.createdAt);
+      if (!rows.length) { setMore(false); return; }
+      setPages(current => [...current.slice(0, pageIndex + 1), rows]);
+      setPageIndex(pageIndex + 1); setEntries(rows); setMore(rows.length === PAGE);
     } catch (requestError) { setError(requestError.response?.data?.message || 'Older activity could not load.'); }
     finally { setLoadingMore(false); }
+  }
+  function previousPage() {
+    if (pageIndex === 0) return;
+    setPageIndex(pageIndex - 1); setEntries(pages[pageIndex - 1]); setMore(true);
   }
 
   return <section className="panel ad-activity" aria-labelledby="ad-activity-title">
@@ -82,6 +92,10 @@ export default function AdminActivityLog({ session = {}, refreshKey = 0 }) {
         <p><strong>{entry.actorName || 'An admin'}</strong> {ACTIONS[entry.action] || entry.action.replaceAll('_', ' ')} <strong>{entry.targetLabel || 'an item'}</strong>{entry.targetMunicipality ? ` (${entry.targetMunicipality})` : ''}</p>
         {(entry.reason || detailLine(entry)) && <p className="ad-activity-note">{[detailLine(entry), entry.reason && `Reason: ${entry.reason}`].filter(Boolean).join(' · ')}</p>}
       </li>)}</ol>}
-    {more && !loading && <button type="button" className="secondary-button" onClick={loadOlder} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Show older activity'}</button>}
+    {!loading && !error && (pageIndex > 0 || more) && <nav className="ad-pager" aria-label="Activity pages">
+      <button type="button" className="secondary-button compact" onClick={previousPage} disabled={pageIndex === 0 || loadingMore}>Previous</button>
+      <span aria-live="polite">Page {pageIndex + 1}{more ? '' : ` of ${pageIndex + 1}`} · newest first</span>
+      <button type="button" className="secondary-button compact" onClick={() => void nextPage()} disabled={!more || loadingMore}>{loadingMore ? 'Loading…' : 'Next'}</button>
+    </nav>}
   </section>;
 }

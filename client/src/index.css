@@ -1771,3 +1771,52 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .report-thanks .report-thanks-extra { margin:8px 0 0; color:#475569; font-size:13px; line-height:1.5; }
 /* The thank-you after a report: one full-width Done button in the confirm dialog. */
 .report-thanks .confirm-modal-actions { grid-template-columns: 1fr; }
+
+/* Chat: delivery status, edited and unsent messages, and the message menu (like Messenger). */
+.chat-bubble-line { position:relative; display:flex; align-items:center; gap:4px; max-width:100%; }
+.is-me .chat-bubble-line { flex-direction:row; justify-content:flex-end; }
+.chat-msg-tools { position:relative; flex:none; }
+.chat-msg-more { display:grid; width:30px; height:30px; place-items:center; border:0; border-radius:50%; padding:0; color:#64748B; background:transparent; cursor:pointer; opacity:0; transition:opacity .15s ease, background .15s ease; }
+.chat-msg-more svg { width:18px; height:18px; }
+.chat-bubble-row:hover .chat-msg-more, .chat-msg-more:focus-visible, .chat-msg-more[aria-expanded="true"] { opacity:1; }
+.chat-msg-more:hover, .chat-msg-more[aria-expanded="true"] { background:#F1F5F9; }
+.chat-msg-more:focus-visible { outline:2px solid #15803D; outline-offset:2px; }
+@media (hover:none) { .chat-msg-more { opacity:1; } }
+.chat-msg-menu { position:absolute; right:0; bottom:calc(100% + 6px); z-index:20; display:grid; min-width:180px; max-width:240px; gap:2px; border:1px solid #E2E8F0; border-radius:14px; padding:6px; background:#FFFFFF; box-shadow:0 12px 30px rgb(15 23 42 / .14); }
+.chat-msg-menu p { margin:4px 8px 6px; color:#334155; font-size:13px; line-height:1.45; }
+.chat-msg-menu button { min-height:40px; border:0; border-radius:10px; padding:0 12px; color:#0F172A; background:transparent; font:inherit; font-size:14px; font-weight:600; text-align:left; cursor:pointer; }
+.chat-msg-menu button:hover, .chat-msg-menu button:focus-visible { background:#F1F5F9; outline:none; }
+.chat-msg-menu button.is-danger { color:#B42318; }
+.chat-msg-menu button:disabled { opacity:.6; cursor:progress; }
+.chat-bubble.is-unsent { border:1px dashed #CBD5E1 !important; color:#64748B !important; background:transparent !important; font-style:italic; }
+.chat-bubble-row.is-editing .chat-bubble { box-shadow:0 0 0 3px rgb(239 167 57 / .55); }
+.chat-meta { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px; margin:3px 0 0; padding:0 4px; color:#64748B; font-size:11px; }
+.is-them .chat-meta { justify-content:flex-start; }
+.chat-meta time { margin:0; padding:0; color:inherit; font-size:inherit; }
+.chat-edited { font-style:italic; }
+.chat-status-line { display:inline-flex; align-items:center; gap:3px; font-weight:600; }
+.chat-status-line.is-seen { color:#15803D; }
+.chat-tick { width:13px; height:13px; }
+.chat-editing { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 8px; border-radius:12px; padding:8px 12px; color:#7A4A00; background:#FCEFD3; font-size:13px; }
+.chat-editing .text-button { min-height:32px; }
+.chat-give-time { min-height:36px; margin-left:8px; border:1px solid #133524; border-radius:999px; padding:0 12px; color:#133524; background:#FFFFFF; font:inherit; font-size:13px; font-weight:700; white-space:nowrap; cursor:pointer; }
+.chat-give-time:hover { background:#E3F0E7; }
+.chat-give-time:disabled { opacity:.6; cursor:progress; }
+.chat-time-note { margin:0; padding:8px 16px; color:#133524; background:#E3F0E7; font-size:13px; }
+.chat-order { flex-wrap:wrap; }
+
+/* Previous / Next pages under long lists (reviews, handoffs, activity, ratings). */
+.app-pager, .ad-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.app-pager > span, .ad-pager > span { color: #4A4D48; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; }
+.app-pager .secondary-button, .ad-pager .secondary-button { min-width: 96px; }
+.app-pager .secondary-button:disabled, .ad-pager .secondary-button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 420px) {
+  .app-pager > span, .ad-pager > span { order: -1; flex-basis: 100%; }
+  .app-pager .secondary-button, .ad-pager .secondary-button { flex: 1 1 0; }
+}
+
+/* The footer sits after the page instead of floating over it, so it never covers
+   buttons or text at the bottom of the screen (admin, profile, info pages). */
+.app-footer { position: static; margin-top: auto; }
+/* Near the top of the chat the message menu opens below the dots, so the order card never covers it. */
+.chat-msg-menu.is-down { top: calc(100% + 6px); bottom: auto; }

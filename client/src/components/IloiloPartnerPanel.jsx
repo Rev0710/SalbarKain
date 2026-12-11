@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { safeImageUrl } from '../utils/safeImageUrl.js';
 import { ILOILO_LOCALITIES } from '../utils/iloiloPlaces.js';
 import { serverNow } from '../utils/serverClock.js';
@@ -157,7 +158,7 @@ export default function IloiloPartnerPanel({ partners, fallbackBatches, loading,
           </div>
           <div className="partner-store-body">
             <div className="partner-store-main">
-              <h3 title={name}>{name}</h3>
+              <h3 title={name}>{/^[a-f0-9]{24}$/i.test(String(store._id)) ? <Link className="partner-store-link" to={`/stores/${store._id}`} aria-label={`${name}: see all food from this store`}>{name}</Link> : name}</h3>
               <p className="partner-store-location">{partnerLocation(store)}<span aria-hidden="true"> · </span><span className={`partner-store-status ${urgent ? 'urgent' : live ? 'available' : 'upcoming'}`} title={live ? undefined : idleStatus(store)}>{status}</span></p>
             </div>
             <p className="partner-store-side">{live

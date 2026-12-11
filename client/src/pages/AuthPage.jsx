@@ -12,6 +12,8 @@ import Logo from '../components/Logo.jsx';
 import './AuthPage.css';
 import PhoneInput from '../components/PhoneInput.jsx';
 import { isValidLocalMobile, toInternationalMobile, toLocalMobile } from '../utils/phone.js';
+import PasswordChecklist from '../components/PasswordChecklist.jsx';
+import { PASSWORD_HINT, PASSWORD_MAX, PASSWORD_MIN, isStrongPassword } from '../utils/passwordPolicy.js';
 
 function clock(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -19,11 +21,6 @@ function clock(ms) {
 }
 
 const MUNICIPALITIES = ILOILO_LOCALITIES;
-const SIGN_IN_ROLES = [
-  { value: 'user', title: 'Buyer', subtitle: 'Rescue food near you', mark: 'B' },
-  { value: 'merchant', title: 'Merchant', subtitle: 'Bakery / Eatery', mark: 'M' },
-  { value: 'ngo', title: 'NGO / Shelter', subtitle: 'Accredited Relief', mark: 'N' },
-];
 const REGISTER_ROLES = [
   { value: 'user', title: 'Buyer', subtitle: 'Reserve food & track your impact', mark: 'B' },
   { value: 'merchant', title: 'Merchant', subtitle: 'Bakery, eatery, or grocery', mark: 'M' },
@@ -40,7 +37,7 @@ const DEMO_EMAILS = [
 
 function PasswordField({ mode, value, onChange }) {
   const [visible, setVisible] = useState(false);
-  return <label className="auth-field"><span className="auth-field-label">Password</span><div className="auth-input-wrap"><input className="auth-input auth-password-input" type={visible ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 10 : undefined} required value={value} onChange={onChange} /><button className="password-toggle auth-password-toggle" type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible(show => !show)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{visible ? <><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0112 5c5 0 8.5 4.6 9.5 7a11.8 11.8 0 01-3.1 4.3"/><path d="M6.2 6.2A12.1 12.1 0 012.5 12c1 2.4 4.5 7 9.5 7 1.1 0 2.1-.2 3-.6"/></> : <><path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></>}</svg></button></div>{mode === 'register' && <span className="auth-help">Use at least 10 characters.</span>}</label>;
+  return <label className="auth-field"><span className="auth-field-label">Password</span><div className="auth-input-wrap"><input className="auth-input auth-password-input" type={visible ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? PASSWORD_MIN : undefined} maxLength={mode === 'register' ? PASSWORD_MAX : undefined} aria-describedby={mode === 'register' ? 'auth-password-rules' : undefined} required value={value} onChange={onChange} /><button className="password-toggle auth-password-toggle" type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible(show => !show)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{visible ? <><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0112 5c5 0 8.5 4.6 9.5 7a11.8 11.8 0 01-3.1 4.3"/><path d="M6.2 6.2A12.1 12.1 0 012.5 12c1 2.4 4.5 7 9.5 7 1.1 0 2.1-.2 3-.6"/></> : <><path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></>}</svg></button></div>{mode === 'register' && <PasswordChecklist id="auth-password-rules" value={value} />}</label>;
 }
 
 function RoleCard({ role, selected, onSelect }) {
@@ -134,6 +131,7 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError('');
     const registration = mode === 'register';
+    if (registration && !isStrongPassword(password)) { setError(PASSWORD_HINT); setBusy(false); return; }
     let body = { email, password };
     if (registration && role === 'user') {
       const localPhone = toLocalMobile(phone);
@@ -154,11 +152,6 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
     try {
       const endpoint = !registration ? '/auth/login' : role === 'user' ? '/auth/register-user' : '/auth/register';
       const { data } = await api.post(endpoint, body, registration && role !== 'user' ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
-      if (!registration && data?.data?.user?.role !== role) {
-        const actualRole = { ngo: 'NGO / Shelter', merchant: 'Merchant', user: 'Buyer' }[data?.data?.user?.role] || 'another account type';
-        setError(`This account is registered as ${actualRole}. Select that role and sign in again.`);
-        return;
-      }
       onLogin(data.data);
     } catch (requestError) { setError(requestError.response?.data?.message || 'Unable to sign in. Check your details and try again.'); }
     finally { setBusy(false); }
@@ -184,19 +177,19 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
         <Logo className="auth-mobile-logo" />
         <Link className="auth-back-link" to="/" onClick={onClose}><span aria-hidden="true">←</span> Back to home</Link>
         <button className="auth-close-button" type="button" onClick={onClose} aria-label="Close sign in">×</button>
-        <header className="auth-workspace-header"><p className="auth-eyebrow">{mode === 'forgot' ? 'Account recovery' : role === 'user' ? 'Buyer account' : 'Partner portal'}</p><h1 id="auth-title" className="auth-display">{mode === 'forgot' ? 'Reset your password' : mode === 'login' ? 'Welcome back' : role === 'user' ? 'Create your buyer account' : 'Join the SalbarKain Network'}</h1><p>{mode === 'forgot' ? 'We’ll email a 6-digit code to the address on your account.' : mode === 'login' ? 'Sign in with your email and password.' : role === 'user' ? 'Keep your reservations, ratings, and food-rescue impact in one account.' : 'Register your local organization to help rescue Iloilo surplus.'}</p></header>
+        <header className="auth-workspace-header"><p className="auth-eyebrow">{mode === 'forgot' ? 'Account recovery' : mode === 'login' ? 'Sign in' : role === 'user' ? 'Buyer account' : 'Partner portal'}</p><h1 id="auth-title" className="auth-display">{mode === 'forgot' ? 'Reset your password' : mode === 'login' ? 'Welcome back' : role === 'user' ? 'Create your buyer account' : 'Join the SalbarKain Network'}</h1><p>{mode === 'forgot' ? 'We’ll email a 6-digit code to the address on your account.' : mode === 'login' ? 'Sign in with your email and password.' : role === 'user' ? 'Keep your reservations, ratings, and food-rescue impact in one account.' : 'Register your local organization to help rescue Iloilo surplus.'}</p></header>
         <div className="auth-mode-switch" role="tablist" aria-label="Authentication mode"><button type="button" role="tab" aria-selected={mode === 'login' || mode === 'forgot'} className={mode === 'login' || mode === 'forgot' ? 'is-active' : ''} onClick={() => switchMode('login')}>Sign in</button><button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'is-active' : ''} onClick={() => switchMode('register')}>Register</button></div>
 
         {mode === 'login' ? <>
-          <div className="auth-role-grid" role="group" aria-label="Choose your account type">{SIGN_IN_ROLES.map(item => <RoleCard key={item.value} role={item} selected={role === item.value} onSelect={value => { setRole(value); setError(''); }} />)}</div>
           <form className="auth-form" onSubmit={submit}>
             <label className="auth-field"><span className="auth-field-label">Email address</span><input className="auth-input" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             <PasswordField mode={mode} value={password} onChange={event => setPassword(event.target.value)} />
             <button type="button" className="auth-forgot-link is-under-field" onClick={() => switchMode('forgot')}>Forgot password?</button>
             {notice && <p className="auth-success-note" role="status">{notice}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Please wait…' : role === 'user' ? 'Sign in' : 'Sign in to your workspace'}<span aria-hidden="true">→</span></button>
-            {role === 'user' && <GoogleSignInButton text="signin_with" onCredential={signInWithGoogle} disabled={busy} />}
+            <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}<span aria-hidden="true">→</span></button>
+            <GoogleSignInButton text="signin_with" onCredential={signInWithGoogle} disabled={busy} />
+            <p className="auth-role-hint">Buyers, stores and NGOs all sign in here. We open the right dashboard for your account.</p>
             {SHOW_DEMO_LOGINS && <div className="auth-demo-bar"><div><strong>Hackathon Demo Quick-Fill</strong><small>Fills the account email and role; enter the stage password privately.</small></div><div className="auth-demo-buttons">{DEMO_EMAILS.map(demo => <button type="button" key={demo.email} onClick={() => fillDemo(demo.email, demo.role)}>{demo.label}</button>)}</div></div>}
           </form>
         </> : mode === 'forgot' ? (resetStep === 'request'
@@ -213,9 +206,9 @@ export default function AuthPage({ onClose = () => {}, onLogin = () => {}, initi
               ? <p className="auth-code-timer">Code expires in <strong>{clock(codeExpiresAt - tick)}</strong>. Check your Spam folder if it hasn’t arrived.</p>
               : <p className="auth-code-timer is-expired" role="alert">This code has expired. Send a new code to continue.</p>)}
             <label className="auth-field"><span className="auth-field-label">6-digit code</span><input className="auth-input auth-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={resetCode} onChange={event => setResetCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" /></label>
-            <label className="auth-field"><span className="auth-field-label">New password</span><input className="auth-input" type="password" autoComplete="new-password" minLength="10" maxLength="72" required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="At least 10 characters" /></label>
+            <label className="auth-field"><span className="auth-field-label">New password</span><input className="auth-input" type="password" autoComplete="new-password" minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} required aria-describedby="auth-reset-rules" value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="New password" /><PasswordChecklist id="auth-reset-rules" value={newPassword} /></label>
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="auth-submit" type="submit" disabled={busy || resetCode.length !== 6 || newPassword.length < 10 || (codeExpiresAt > 0 && codeExpiresAt <= tick)}>{busy ? 'Saving…' : 'Set new password'}<span aria-hidden="true">→</span></button>
+            <button className="auth-submit" type="submit" disabled={busy || resetCode.length !== 6 || !isStrongPassword(newPassword) || (codeExpiresAt > 0 && codeExpiresAt <= tick)}>{busy ? 'Saving…' : 'Set new password'}<span aria-hidden="true">→</span></button>
             <div className="auth-forgot-row"><button type="button" className="auth-forgot-link" disabled={busy || resendAt > tick} onClick={sendResetCode}>{resendAt > tick ? `Send a new code in ${clock(resendAt - tick)}` : busy ? 'Sending…' : 'Send a new code'}</button><button type="button" className="auth-forgot-link" onClick={() => switchMode('login')}>Back to sign in</button></div>
           </form>)
         : <form className="auth-form auth-register-form" onSubmit={submit}>

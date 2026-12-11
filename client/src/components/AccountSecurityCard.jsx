@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api } from '../utils/api.js';
+import PasswordChecklist from './PasswordChecklist.jsx';
+import { PASSWORD_MIN, isStrongPassword } from '../utils/passwordPolicy.js';
 
-const PASSWORD_MIN = 10;
 
 // Merchants, NGOs and admins change their password with a one-time code sent
 // to their registered email. Residents change theirs on the profile page.
@@ -43,8 +44,8 @@ export default function AccountSecurityCard({ email, onSessionUpdate }) {
     <div className="security-email-row"><span><small>Registered email</small><strong>{email || 'Email unavailable'}</strong></span><button type="button" className="secondary-button" onClick={sendCode} disabled={sending || !email}>{sending ? 'Sending…' : codeSent ? 'Send another code' : 'Send Verification Code'}</button></div>
     {codeSent && <form className="form-stack security-password-form" onSubmit={updatePassword}>
       <label className="field-label">6-Digit Email Verification Code<input className="field-input security-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" /></label>
-      <label className="field-label">New Password<input className="field-input" type="password" autoComplete="new-password" minLength={PASSWORD_MIN} maxLength="72" required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder={`At least ${PASSWORD_MIN} characters`} /></label>
-      <button type="submit" className="primary-button" disabled={saving || code.length !== 6 || newPassword.length < PASSWORD_MIN}>{saving ? 'Updating…' : 'Confirm & Update Password'}</button>
+      <label className="field-label">New Password<input className="field-input" type="password" autoComplete="new-password" minLength={PASSWORD_MIN} maxLength="72" required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="New password" /><PasswordChecklist value={newPassword} /></label>
+      <button type="submit" className="primary-button" disabled={saving || code.length !== 6 || !isStrongPassword(newPassword)}>{saving ? 'Updating…' : 'Confirm & Update Password'}</button>
     </form>}
     {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="verified-badge" role="status">{notice}</p>}
   </section>;

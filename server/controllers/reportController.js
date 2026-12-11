@@ -61,7 +61,8 @@ function adminView(report, store) {
     reviewedAt: report.reviewedAt,
     decisionNote: report.decisionNote,
     reply: report.reply,
-    messages: report.messages || [],
+    messages: (report.messages || []).map((m) => ({ ...m, from: m.from || 'team' })),
+    storeRepliedAt: report.storeRepliedAt || null,
     strikeNumber: report.strikeNumber,
     outcome: report.outcome,
     createdAt: report.createdAt,
@@ -105,12 +106,12 @@ async function listMyReports(req, res) {
     const mine = reports.filter((report) => report.kind === 'system').map((report) => ({
       id: String(report._id), ref: reportRef(report._id), kind: 'system', reason: report.reason, reasonLabel: SYSTEM_REASON_LABELS[report.reason], note: report.note,
       page: report.page || '', hasScreenshot: Boolean(report.photoUrl),
-      status: report.status, reply: report.reply, messages: report.messages || [], createdAt: report.createdAt, reviewedAt: report.reviewedAt,
+      status: report.status, reply: report.reply, messages: (report.messages || []).map((m) => ({ ...m, from: m.from || 'team' })), canReply: true, createdAt: report.createdAt, reviewedAt: report.reviewedAt,
       updatedAt: lastActivity(report), unseen: isUnseen(report),
     }));
     const aboutMe = reports.filter((report) => report.kind === 'listing' && (report.status === 'confirmed' || report.messages?.length)).map((report) => ({
       id: String(report._id), ref: reportRef(report._id), itemName: report.itemName, reasonLabel: LISTING_REASON_LABELS[report.reason], status: report.status,
-      strikeNumber: report.strikeNumber, outcome: report.outcome, messages: report.messages || [], reviewedAt: report.reviewedAt, createdAt: report.createdAt,
+      strikeNumber: report.strikeNumber, outcome: report.outcome, messages: (report.messages || []).map((m) => ({ ...m, from: m.from || 'team' })), canReply: (report.messages || []).some((m) => (m.from || 'team') === 'team'), reviewedAt: report.reviewedAt, createdAt: report.createdAt,
     }));
     const counts = { total: mine.length, open: mine.filter((report) => report.status === 'open').length, answered: mine.filter((report) => report.status !== 'open').length, unseen: mine.filter((report) => report.unseen).length };
     return res.set('Cache-Control', 'no-store').json({ success: true, data: { standing: standingFor(store), reports: mine, aboutMyListings: aboutMe, counts } });
@@ -182,17 +183,19 @@ async function recordListingReport({ batch, reason, note, photoUrl, verifiedClai
 
 // GET /api/admin/reports?status=open|confirmed|dismissed|resolved|all&kind=listing|system|all
 async function listReports(req, res) {
-  const status = ['open', 'confirmed', 'dismissed', 'resolved', 'all'].includes(req.query.status) ? req.query.status : 'open';
+  const status = ['open', 'replied', 'confirmed', 'dismissed', 'resolved', 'all'].includes(req.query.status) ? req.query.status : 'open';
   const kind = ['listing', 'system', 'all'].includes(req.query.kind) ? req.query.kind : 'all';
-  const filter = { ...(status === 'all' ? {} : { status }), ...(kind === 'all' ? {} : { kind }) };
-  const [reports, counts] = await Promise.all([
-    Report.find(filter).sort({ createdAt: status === 'open' ? 1 : -1 }).limit(200).lean(),
+  // "replied": the store answered a team message and is waiting for the team.
+  const filter = { ...(status === 'all' ? {} : status === 'replied' ? { storeRepliedAt: { $ne: null } } : { status }), ...(kind === 'all' ? {} : { kind }) };
+  const [reports, counts, replied] = await Promise.all([
+    Report.find(filter).sort(status === 'replied' ? { storeRepliedAt: -1 } : { createdAt: status === 'open' ? 1 : -1 }).limit(200).lean(),
     Report.aggregate([{ $group: { _id: { status: '$status', kind: '$kind' }, count: { $sum: 1 } } }]),
+    Report.countDocuments({ storeRepliedAt: { $ne: null } }),
   ]);
   const storeIds = [...new Set(reports.map((report) => String(report.merchantId)))];
   const stores = storeIds.length ? await User.find({ _id: { $in: storeIds } }).select('storeName name municipality verificationStatus confirmedReports suspendedUntil suspendedByReports').lean() : [];
   const byId = new Map(stores.map((store) => [String(store._id), store]));
-  const summary = { open: 0, openListing: 0, openSystem: 0, confirmed: 0, dismissed: 0, resolved: 0 };
+  const summary = { open: 0, openListing: 0, openSystem: 0, confirmed: 0, dismissed: 0, resolved: 0, replied };
   for (const row of counts) {
     summary[row._id.status] = (summary[row._id.status] || 0) + row.count;
     if (row._id.status === 'open') summary[row._id.kind === 'system' ? 'openSystem' : 'openListing'] += row.count;
@@ -224,7 +227,7 @@ async function decideReport(req, res) {
   // Only an open report can be decided, once: two admins can't count the same report twice.
   const decided = await Report.findOneAndUpdate(
     { _id: report._id, status: 'open' },
-    { $set: { status, reviewedBy: req.user.id, reviewedByName: req.user.name || 'Admin', reviewedAt: now, decisionNote: note, ...(decision === 'resolve' ? { reply } : {}) } },
+    { $set: { status, reviewedBy: req.user.id, reviewedByName: req.user.name || 'Admin', reviewedAt: now, decisionNote: note, storeRepliedAt: null, ...(decision === 'resolve' ? { reply } : {}) } },
     { new: true },
   );
   if (!decided) throw httpError(409, 'REPORT_ALREADY_REVIEWED', 'Another admin already reviewed this report. Refresh to see the outcome.');
@@ -278,8 +281,8 @@ async function messageMerchant(req, res) {
   const report = await openReport(req.params.id);
   const store = await User.findOne({ _id: report.merchantId, role: 'merchant', verificationStatus: { $ne: 'deleted' } }).select('storeName name municipality verificationStatus confirmedReports suspendedUntil suspendedByReports').lean();
   if (!store) throw httpError(409, 'STORE_CLOSED', 'This store’s account is closed, so it can’t receive messages.');
-  const message = { fromName: 'SalbarKain team', body, sentAt: new Date() };
-  const updated = await Report.findByIdAndUpdate(report._id, { $push: { messages: message } }, { new: true }).lean();
+  const message = { from: 'team', fromName: 'SalbarKain team', body, sentAt: new Date() };
+  const updated = await Report.findByIdAndUpdate(report._id, { $push: { messages: message }, $set: { storeRepliedAt: null } }, { new: true }).lean();
   const about = report.kind === 'system' ? 'your report' : report.itemName ? `“${report.itemName}”` : 'one of your listings';
   await notify(report.merchantId, { type: 'admin_message', title: `Message from the SalbarKain team about ${about}`, body, link: report.kind === 'system' ? REPORTS_LINK.merchant : '/workspace?tab=store' });
   await recordAdminAction(req, {
@@ -295,7 +298,9 @@ async function merchantRatings(_req, res) {
     User.find({ role: 'merchant', verificationStatus: { $ne: 'deleted' } }).select('storeName name barangay municipality verificationStatus verified confirmedReports suspendedUntil suspendedByReports storefrontPhotoUrl').lean(),
     Claim.aggregate([
       { $match: { status: 'completed', rating: { $gte: 1, $lte: 5 } } },
-      { $group: { _id: '$merchantId', average: { $avg: '$rating' }, total: { $sum: 1 }, low: { $sum: { $cond: [{ $lte: ['$rating', 2] }, 1, 0] } }, latest: { $max: '$reviewedAt' } } },
+      { $group: { _id: '$merchantId', average: { $avg: '$rating' }, total: { $sum: 1 }, low: { $sum: { $cond: [{ $lte: ['$rating', 2] }, 1, 0] } }, latest: { $max: '$reviewedAt' },
+        s5: { $sum: { $cond: [{ $eq: ['$rating', 5] }, 1, 0] } }, s4: { $sum: { $cond: [{ $eq: ['$rating', 4] }, 1, 0] } }, s3: { $sum: { $cond: [{ $eq: ['$rating', 3] }, 1, 0] } },
+        s2: { $sum: { $cond: [{ $eq: ['$rating', 2] }, 1, 0] } }, s1: { $sum: { $cond: [{ $eq: ['$rating', 1] }, 1, 0] } }, comments: { $sum: { $cond: [{ $gt: [{ $strLenCP: { $ifNull: ['$reviewComment', ''] } }, 0] }, 1, 0] } } } },
     ]),
   ]);
   const byStore = new Map(ratings.map((row) => [String(row._id), row]));
@@ -306,23 +311,50 @@ async function merchantRatings(_req, res) {
       id: String(store._id), storeName: store.storeName || store.name, barangay: store.barangay || '', municipality: store.municipality || '',
       photoUrl: store.storefrontPhotoUrl || '', status,
       averageRating: rating ? Math.round(rating.average * 10) / 10 : 0, totalReviews: rating?.total || 0, lowRatings: rating?.low || 0, latestReviewAt: rating?.latest || null,
+      // Totals only: admins see how a store is rated, never who rated it or what they wrote.
+      breakdown: { 5: rating?.s5 || 0, 4: rating?.s4 || 0, 3: rating?.s3 || 0, 2: rating?.s2 || 0, 1: rating?.s1 || 0 }, withComments: rating?.comments || 0,
       confirmedReports: Number(store.confirmedReports) || 0, suspendedUntil: store.suspendedByReports ? store.suspendedUntil : null,
     };
   });
   res.set('Cache-Control', 'no-store').json({ success: true, data: { stores: rows, rules: STRIKES } });
 }
 
-// GET /api/admin/merchant-ratings/:merchantId/reviews — a store's latest reviews.
+// GET /api/admin/merchant-ratings/:merchantId/reviews — a store's rating totals by star.
+// Admins never see who rated a store or the text of a review.
 async function merchantReviews(req, res) {
   if (!mongoose.isValidObjectId(req.params.merchantId)) throw httpError(404, 'STORE_NOT_FOUND', 'This store was not found.');
-  const reviews = await Claim.find({ merchantId: req.params.merchantId, status: 'completed', rating: { $gte: 1, $lte: 5 } })
-    .sort({ reviewedAt: -1 }).limit(30).select('buyerName rating reviewComment reviewedAt batchId').populate('batchId', 'itemName').lean();
-  res.set('Cache-Control', 'no-store').json({ success: true, data: { reviews: reviews.map((review) => ({
-    id: String(review._id),
-    buyerFirstName: (review.buyerName || 'Buyer').trim().split(/\s+/)[0],
-    itemName: review.batchId?.itemName || 'Food rescue',
-    rating: review.rating, comment: review.reviewComment || '', reviewedAt: review.reviewedAt,
-  })) } });
+  const breakdown = await Claim.aggregate([
+    { $match: { merchantId: new mongoose.Types.ObjectId(req.params.merchantId), status: 'completed', rating: { $gte: 1, $lte: 5 } } },
+    { $group: { _id: '$rating', count: { $sum: 1 } } },
+  ]);
+  const stars = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  breakdown.forEach((row) => { stars[row._id] = row.count; });
+  res.set('Cache-Control', 'no-store').json({ success: true, data: { breakdown: stars, total: Object.values(stars).reduce((a, b) => a + b, 0) } });
 }
 
-module.exports = { RECEIVED_MESSAGE, reportRef, linkDeviceReports, createSystemReport, listMyReports, markMyReportsSeen, recordListingReport, listReports, decideReport, messageMerchant, merchantRatings, merchantReviews, standingFor };
+// POST /api/reports/mine/:id/reply { body } — the store answers the team (for example
+// to explain what happened). Admins are told, and the report shows "Store replied".
+async function replyToTeam(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpError(404, 'REPORT_NOT_FOUND', 'This report was not found.');
+  const body = text(req.body?.body, 500);
+  if (body.length < 3) throw httpError(400, 'MESSAGE_REQUIRED', 'Write a reply of at least 3 characters.');
+  const store = await User.findById(req.user.id).select('storeName name').lean();
+  const report = await Report.findOne({ _id: req.params.id, merchantId: req.user.id }).lean();
+  // Stores can answer messages about their listings, and anything about their own app reports.
+  if (!report || (report.kind === 'listing' && !(report.messages || []).some((m) => (m.from || 'team') === 'team'))) throw httpError(404, 'REPORT_NOT_FOUND', 'This report was not found.');
+  const now = new Date();
+  const message = { from: 'store', fromName: store?.storeName || store?.name || 'Store', body, sentAt: now };
+  await Report.updateOne({ _id: report._id }, { $push: { messages: { $each: [message], $slice: -40 } }, $set: { storeRepliedAt: now } });
+  const admins = await User.find({ role: 'admin', verificationStatus: 'verified' }).select('_id').limit(50).lean();
+  await Promise.all(admins.map((admin) => notify(admin._id, { type: 'report_update', title: `${message.fromName} replied about ${reportRef(report._id)}`, body: body.slice(0, 200), link: '/admin?tab=reports' })));
+  res.status(201).json({ success: true, message: 'Reply sent to the SalbarKain team.', data: { message } });
+}
+
+// POST /api/admin/reports/:id/reply-read — the team read the store's reply (no answer needed).
+async function markReplyRead(req, res) {
+  const report = await openReport(req.params.id);
+  await Report.updateOne({ _id: report._id }, { $set: { storeRepliedAt: null } });
+  res.json({ success: true, data: { id: String(report._id) } });
+}
+
+module.exports = { RECEIVED_MESSAGE, reportRef, replyToTeam, markReplyRead, linkDeviceReports, createSystemReport, listMyReports, markMyReportsSeen, recordListingReport, listReports, decideReport, messageMerchant, merchantRatings, merchantReviews, standingFor };

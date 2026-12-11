@@ -2,7 +2,7 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const asyncHandler = require('../middleware/asyncHandler');
 const { authenticate, authorizeRoles, requireVerified } = require('../middleware/auth');
-const { listThreads, getThread, sendMessage } = require('../controllers/messageController');
+const { listThreads, getThread, sendMessage, editMessage, unsendMessage } = require('../controllers/messageController');
 
 const router = express.Router();
 // Stores must be verified to talk to buyers; residents and NGOs only need an account.
@@ -17,5 +17,8 @@ router.use(authenticate, authorizeRoles('user', 'ngo', 'merchant'), verifiedStor
 router.get('/threads', readLimiter, asyncHandler(listThreads));
 router.get('/orders/:claimId', readLimiter, asyncHandler(getThread));
 router.post('/orders/:claimId', sendLimiter, asyncHandler(sendMessage));
+// Like Messenger: edit within 15 minutes, or unsend for everyone.
+router.patch('/orders/:claimId/messages/:messageId', sendLimiter, asyncHandler(editMessage));
+router.delete('/orders/:claimId/messages/:messageId', sendLimiter, asyncHandler(unsendMessage));
 
 module.exports = router;

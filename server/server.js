@@ -23,7 +23,7 @@ const errorHandler = require('./middleware/errorHandler');
 const securityAudit = require('./middleware/securityAudit');
 const notFound = require('./middleware/notFound');
 const { startExpiryWorker } = require('./utils/expiryWorker');
-const { loadPushKeys } = require('./utils/push');
+const { loadPushKeys, pushStatus } = require('./utils/push');
 const { backfillListingReports } = require('./utils/reportBackfill');
 
 const app = express();
@@ -65,6 +65,7 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
     cloudinaryConfigured: Boolean(cloudinary.config().cloud_name),
+    ...pushStatus(),
   });
 });
 app.use('/api/auth', authRoutes);

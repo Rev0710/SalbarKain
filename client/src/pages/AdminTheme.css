@@ -303,3 +303,56 @@
   .ad-report { padding: 14px; }
   .ad-report-actions > * { flex: 1 1 auto; }
 }
+
+/* Merchant ratings: totals for every store, and a star breakdown per store (no names, no comments). */
+.ad-rating-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 4px 0 14px; overflow: hidden; border: 1px solid var(--ad-line); border-radius: 18px; background: #FFFDF8; }
+.ad-rating-summary p { display: grid; gap: 2px; margin: 0; padding: 12px 16px; min-width: 0; }
+.ad-rating-summary p + p { border-left: 1px solid var(--ad-line); }
+.ad-rating-summary strong { color: var(--ad-kangkong); font-family: var(--ad-display); font-size: 2rem; font-weight: 400; line-height: 1; }
+.ad-rating-summary span { color: var(--ad-muted); font-size: .85rem; }
+.ad-rating-summary .is-warn strong { color: var(--ad-sili-text); }
+.ad-breakdown { display: grid; gap: 10px; border-radius: 14px; padding: 12px 14px; background: #FFFDF8; }
+.ad-breakdown-bars { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ad-breakdown-bars li { display: grid; grid-template-columns: 40px minmax(0, 1fr) 82px; align-items: center; gap: 10px; font-size: .88rem; }
+.ad-breakdown-star { color: var(--ad-ink); font-weight: 650; white-space: nowrap; }
+.ad-breakdown-track { height: 10px; overflow: hidden; border-radius: 999px; background: rgb(19 53 36 / 10%); }
+.ad-breakdown-track span { display: block; height: 100%; border-radius: inherit; background: var(--ad-kangkong); }
+.ad-breakdown-bars li.is-low .ad-breakdown-track span { background: var(--ad-sili); }
+.ad-breakdown-count { color: var(--ad-ink); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.ad-breakdown-count small { color: var(--ad-muted); }
+.ad-breakdown-note { margin: 0; color: var(--ad-muted); font-size: .82rem; line-height: 1.45; }
+@media (max-width: 520px) {
+  .ad-rating-summary { grid-template-columns: minmax(0, 1fr); }
+  .ad-rating-summary p + p { border-left: 0; border-top: 1px solid var(--ad-line); }
+  .ad-rating-summary p { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; }
+  .ad-breakdown-bars li { grid-template-columns: 34px minmax(0, 1fr) 70px; gap: 8px; }
+}
+
+/* Reports: a store's reply stands apart from the team's messages. */
+.ad-report.has-reply { box-shadow: inset 4px 0 0 var(--ad-pandesal); }
+.ad-report-replied { display: inline-flex; align-items: center; min-height: 24px; border-radius: 999px; padding: 0 10px; color: #FFFFFF; background: var(--ad-kangkong); font-size: .75rem; font-weight: 700; }
+.ad-report-thread li.is-team { margin-right: 12%; }
+.ad-report-thread li.is-store { margin-left: 12%; background: rgb(19 53 36 / 8%); }
+@media (max-width: 520px) { .ad-report-thread li.is-team { margin-right: 0; } .ad-report-thread li.is-store { margin-left: 0; } }
+
+/* Admin polish: the full welcome banner on "Needs review"; a slim one on other
+   tabs so the work starts higher on the screen. */
+.ad-hero.is-compact { grid-template-columns: minmax(0, 1fr) 96px; padding: clamp(16px, 2.4vw, 24px) clamp(18px, 3vw, 32px); border-radius: 24px; }
+.ad-hero.is-compact .ad-display { font-size: clamp(2rem, 4vw, 2.8rem); }
+.ad-hero.is-compact .ad-hero-hil { display: none; }
+.ad-hero.is-compact .ad-hero-art .lp-plate + .lp-plate { display: none; }
+.ad-hero.is-compact .ad-hero-art { max-width: 96px; justify-self: end; }
+@media (max-width: 760px) { .ad-hero.is-compact { grid-template-columns: minmax(0, 1fr); } .ad-hero.is-compact .ad-hero-art { display: none; } }
+
+/* The password card follows the admin type: serif title, no all-caps label. */
+.ad-dashboard .account-security-card { border-radius: 24px; }
+.ad-dashboard .account-security-card .eyebrow { color: var(--ad-kangkong); font-size: .85rem; font-weight: 700; letter-spacing: 0; text-transform: none; }
+.ad-dashboard .account-security-card h3 { color: var(--ad-ink); font-family: var(--ad-display); font-size: clamp(1.6rem, 3vw, 2rem); font-weight: 400; line-height: 1.05; }
+.ad-dashboard .security-email-row { border-color: var(--ad-line); background: var(--ad-paper); }
+
+/* Tabs scroll sideways on narrow screens instead of wrapping into a tall block. */
+@media (max-width: 760px) {
+  .ad-dashboard .admin-tabs { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 4px; }
+  .ad-dashboard .admin-tabs::-webkit-scrollbar { display: none; }
+  .ad-dashboard .admin-tabs > button { flex: none; scroll-snap-align: start; }
+}

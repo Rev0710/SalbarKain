@@ -177,6 +177,8 @@ export default function MarketplacePage({ session, section = 'food', activeClaim
         }
         setUserCoords([lng, lat]);
         setLocationStatus('active');
+        // The reserve drawer uses it to warn when a store is far away.
+        try { sessionStorage.setItem('salbarkain:lastLocation', JSON.stringify({ coords: [lng, lat], at: Date.now() })); } catch { /* private mode */ }
       },
       () => {
         setUserCoords(null);
@@ -278,17 +280,29 @@ export default function MarketplacePage({ session, section = 'food', activeClaim
   // A new-food alert opens /?batch=<id>: highlight that listing and scroll to it.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedBatch = searchParams.get('batch');
+  // "Reserve again" from an expired pass opens /?batch=<id>&reserve=1.
+  const reserveAgain = searchParams.get('reserve') === '1';
+  // The store page's flag opens /?batch=<id>&report=1.
+  const reportLinked = searchParams.get('report') === '1';
   useEffect(() => {
     if (!linkedBatch || loading) return;
     const found = batches.find(batch => String(batch._id) === linkedBatch);
+    const stillOpen = found && Number(found.remainingQty) > 0 && found.status === 'active' && new Date(found.expiresAt).getTime() > Date.now();
     if (found) {
       setSelected(found._id);
       setMobileTab('list');
       window.requestAnimationFrame(() => document.querySelector(`[data-batch="${CSS.escape(found._id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-    } else {
+    }
+    if (reportLinked && found) openReport(found);
+    else if (reserveAgain && stillOpen) claim(found);
+    else if (reserveAgain) {
+      resetFilters();
+      onNotice?.(found ? `${found.itemName} is sold out now. Here’s other food still available near you.` : 'That food is no longer available. Here’s other food still available near you.');
+      window.requestAnimationFrame(() => document.querySelector('.rs-food-grid, [data-batch]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    } else if (!found) {
       onNotice?.('That listing is no longer available. Here’s what’s still open.');
     }
-    setSearchParams(params => { params.delete('batch'); return params; }, { replace: true });
+    setSearchParams(params => { params.delete('batch'); params.delete('reserve'); params.delete('report'); return params; }, { replace: true });
   }, [linkedBatch, loading, batches, onNotice, setSearchParams]);
   function resetFilters() { setFilter('All'); setMunicipality('All Iloilo'); setQuery(''); }
   const filtersActive = filter !== 'All' || municipality !== 'All Iloilo' || Boolean(query.trim());

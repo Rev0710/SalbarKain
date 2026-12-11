@@ -13,7 +13,9 @@ self.addEventListener('push', (event) => {
       badge: '/icons/badge-96.png',
       tag: data.tag || 'salbarkain',
       renotify: true,
-      data: { url },
+      // Buttons such as "On my way", "Need more time", "Can't make it" (where the phone supports them).
+      actions: Array.isArray(data.actions) ? data.actions.slice(0, 3).map((a) => ({ action: String(a.action), title: String(a.title) })) : [],
+      data: { url, actionUrls: Array.isArray(data.actions) ? Object.fromEntries(data.actions.filter((a) => typeof a.url === 'string' && a.url.startsWith('/')).map((a) => [String(a.action), a.url])) : {} },
     }),
     // Tell open tabs to refresh their counts straight away.
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
@@ -29,12 +31,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  // A tapped button opens its own page (for example the pass with "Need more time").
+  const path = (event.action && event.notification.data?.actionUrls?.[event.action]) || event.notification.data?.url || '/';
+  const target = new URL(path, self.location.origin).href;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
     const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
     if (open) {
       // The open app moves to the page itself, without a reload.
-      open.postMessage({ type: 'salbarkain:navigate', url: event.notification.data?.url || '/' });
+      open.postMessage({ type: 'salbarkain:navigate', url: path });
       return open.focus().catch(() => null);
     }
     return self.clients.openWindow(target);

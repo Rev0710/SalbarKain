@@ -66,6 +66,8 @@ const schema = new Schema({
   spoilageReportedByDevices: { type: [String], default: [], select: false },
   foodSafetyFlagged: { type: Boolean, default: false, index: true },
   reportedByDevices: { type: [String], default: [], select: false },
+  // The store tidied this closed listing out of its Expired list (it stays in its records).
+  archivedAt: { type: Date, default: null },
 }, { timestamps: true, strict: 'throw' });
 
 schema.index({ status: 1, expiresAt: 1, remainingQty: 1 });
