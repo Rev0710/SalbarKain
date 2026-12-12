@@ -371,3 +371,203 @@
   .pw .payment-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pw .payment-filters button { justify-content: space-between; min-width: 0; border-radius: 14px; padding: 8px 12px; text-align: left; white-space: normal; line-height: 1.25; }
 }
+
+/* =====================================================================
+   NGO workspace, buyer-side look: the buyer palette (cool grey canvas,
+   white cards, deep green), one sans typeface, a greeting header, a
+   Hunger Hero card and food cards like the buyer's Home.
+   Three-class selectors win over the .pw rules above.
+   ===================================================================== */
+.dashboard-shell.ngo-dashboard.pw {
+  --pw-kangkong: #123524;
+  --pw-kangkong-2: #1C4A33;
+  --pw-kangkong-soft: #E5EEE8;
+  --pw-paper: #F3F3F1;
+  --pw-soft: #F6F6F4;
+  --pw-line: #E9E9E5;
+  --pw-ink: #1C1C1A;
+  --pw-muted: #6B6B66;
+  --pw-shadow: 0 10px 30px rgb(28 28 26 / 6%);
+  --pw-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  gap: 0;
+  padding-top: clamp(16px, 3vw, 32px);
+  padding-bottom: 48px;
+}
+.pw-frame.rs-frame .pw-tabs { --pw-line: #E9E9E5; --pw-kangkong: #123524; }
+.dashboard-shell.ngo-dashboard.pw :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--pw-kangkong); outline-offset: 2px; }
+.dashboard-shell.ngo-dashboard.pw :is(.ngo-hero-card) :is(button, a):focus-visible { outline-color: #F2A93B; }
+
+/* Greeting header (Feed) */
+.dashboard-shell.ngo-dashboard.pw .ngo-hello { align-items: flex-end; margin-bottom: clamp(18px, 2.6vw, 26px); }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello-copy { display: grid; gap: 6px; min-width: 0; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello-place { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; color: var(--pw-ink); font-size: 14px; font-weight: 600; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello-place svg { flex: none; margin-right: -4px; color: var(--pw-ink); }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello-place .pw-status { min-height: 26px; padding: 0 10px; font-size: 12.5px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello h1 { margin: 4px 0 0; font-family: var(--pw-font); font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 700; line-height: 1.1; letter-spacing: -.025em; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello-sub { margin: 0; color: var(--pw-muted); font-size: 15px; line-height: 1.45; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello-action { min-height: 44px; border-color: var(--pw-line); border-radius: 999px; background: var(--pw-surface); color: var(--pw-ink); font-weight: 600; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hello-action:hover:not(:disabled) { border-color: #D6D6D0; background: var(--pw-soft); color: var(--pw-ink); }
+
+/* Impact: Hunger Hero + three tiles */
+.dashboard-shell.ngo-dashboard.pw .ngo-impact { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.9fr); gap: 12px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-card { display: grid; align-content: start; gap: 14px; padding: 20px; border-radius: 26px; background: var(--pw-kangkong); color: #FFFFFF; box-shadow: var(--pw-shadow); }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-top { display: flex; align-items: center; gap: 12px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-top > div { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-icon { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: rgb(255 255 255 / 12%); color: #9FE0B5; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-kicker { color: rgb(255 255 255 / 72%); font-size: 13px; font-weight: 600; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-top strong { color: #FFFFFF; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-pct { flex: none; padding: 6px 10px; border-radius: 999px; background: #F2A93B; color: #1C1C1A; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dashboard-shell.ngo-dashboard.pw .ngo-milestone-track { height: 8px; background: rgb(255 255 255 / 16%); }
+.dashboard-shell.ngo-dashboard.pw .ngo-milestone-track span { background: #F2A93B; }
+.dashboard-shell.ngo-dashboard.pw .ngo-hero-note { margin: 0; color: rgb(255 255 255 / 78%); font-size: 13.5px; line-height: 1.45; }
+.dashboard-shell.ngo-dashboard.pw .ngo-certificate-button { justify-self: start; min-height: 44px; padding: 0 18px; border-radius: 999px; background: #FFFFFF; color: var(--pw-kangkong); font-weight: 650; }
+.dashboard-shell.ngo-dashboard.pw .ngo-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-stat { display: grid; align-content: space-between; gap: 6px; min-width: 0; padding: 18px; border-radius: 22px; background: var(--pw-surface); box-shadow: var(--pw-shadow); }
+.dashboard-shell.ngo-dashboard.pw .ngo-stat-label { color: var(--pw-muted); font-size: 13px; font-weight: 600; }
+.dashboard-shell.ngo-dashboard.pw .ngo-stat strong { color: var(--pw-ink); font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.dashboard-shell.ngo-dashboard.pw .ngo-stat small { color: var(--pw-muted); font-size: 12.5px; line-height: 1.35; }
+
+/* Sections sit on the canvas, like buyer Home (no outer card) */
+.dashboard-shell.ngo-dashboard.pw :is(.ngo-feed-section, .ngo-routes-section) { gap: 14px; margin-top: clamp(24px, 3vw, 32px); padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.dashboard-shell.ngo-dashboard.pw :is(.ngo-section-heading, .ngo-feed-heading) h3 { margin: 0; color: var(--pw-ink); font-size: clamp(1.25rem, 2.4vw, 1.5rem); font-weight: 700; letter-spacing: -.02em; }
+.dashboard-shell.ngo-dashboard.pw :is(.ngo-section-heading, .ngo-feed-heading) p:not(.ngo-context-label, .ngo-offer-banner) { margin: 4px 0 0; color: var(--pw-muted); font-size: 14.5px; line-height: 1.45; }
+.dashboard-shell.ngo-dashboard.pw .ngo-feed-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.dashboard-shell.ngo-dashboard.pw .pw-chip { min-height: 32px; border: 0; background: var(--pw-surface); color: var(--pw-ink); font-size: 13px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--pw-line); }
+.dashboard-shell.ngo-dashboard.pw .pw-live-dot { background: #23744A; box-shadow: 0 0 0 0 rgb(35 116 74 / 45%); }
+.dashboard-shell.ngo-dashboard.pw .ngo-context-label { color: var(--pw-muted); font-size: 13px; font-weight: 600; }
+.dashboard-shell.ngo-dashboard.pw .ngo-offer-banner { margin-top: 12px; padding: 14px 16px; border: 0; border-radius: 18px; background: #FDF1DC; color: #5C3D06; font-size: 14px; line-height: 1.45; }
+
+/* Filter chips: one scrollable row at every width */
+.dashboard-shell.ngo-dashboard.pw .ngo-feed-toolbar { flex-wrap: nowrap; gap: 8px; margin-inline: calc(-1 * clamp(16px, 4vw, 48px)); padding: 2px clamp(16px, 4vw, 48px); overflow-x: auto; scrollbar-width: none; }
+.dashboard-shell.ngo-dashboard.pw .ngo-feed-toolbar::-webkit-scrollbar { display: none; }
+.dashboard-shell.ngo-dashboard.pw .ngo-filter-pill { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--pw-surface); color: var(--pw-ink); font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--pw-line); transition: background-color .15s ease, color .15s ease; }
+.dashboard-shell.ngo-dashboard.pw .ngo-filter-pill:hover { background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw .ngo-filter-pill.is-active { background: var(--pw-kangkong); color: #FFFFFF; box-shadow: none; }
+.dashboard-shell.ngo-dashboard.pw .ngo-filter-pill span { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--pw-soft); color: var(--pw-ink); font-size: 12px; font-weight: 700; }
+.dashboard-shell.ngo-dashboard.pw .ngo-filter-pill.is-active span { background: rgb(255 255 255 / 18%); color: #FFFFFF; }
+
+/* Empty state */
+.dashboard-shell.ngo-dashboard.pw .ngo-empty-state { justify-items: start; max-width: none; margin: 0; padding: clamp(20px, 3vw, 28px); border: 0; border-radius: 24px; background: var(--pw-surface); box-shadow: var(--pw-shadow); text-align: left; }
+.dashboard-shell.ngo-dashboard.pw .ngo-empty-mark { width: 44px; height: 44px; border-radius: 14px; background: var(--pw-kangkong-soft); color: var(--pw-kangkong); }
+.dashboard-shell.ngo-dashboard.pw .ngo-empty-state h3 { margin: 14px 0 0; color: var(--pw-ink); font-size: 18px; font-weight: 700; text-transform: none; }
+.dashboard-shell.ngo-dashboard.pw .ngo-empty-state p { max-width: 60ch; margin: 6px 0 0; color: var(--pw-muted); font-size: 14.5px; line-height: 1.55; }
+.dashboard-shell.ngo-dashboard.pw .ngo-empty-actions { margin-top: 16px; }
+
+/* Food cards (buyer Home card language) */
+.dashboard-shell.ngo-dashboard.pw .ngo-feed-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-card { display: flex; flex-direction: column; border: 0; border-radius: 24px; background: var(--pw-surface); box-shadow: var(--pw-shadow); transition: box-shadow .2s ease, transform .2s ease; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-card:hover { box-shadow: 0 18px 40px rgb(28 28 26 / 10%); }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-photo { height: auto; aspect-ratio: 4 / 3; margin: 8px 8px 0; border-radius: 18px; background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-photo-fallback { background: var(--pw-soft); color: var(--pw-muted); font-size: 13px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-magic-badge { top: 10px; left: 10px; padding: 6px 10px; border-radius: 999px; background: rgb(255 255 255 / 94%); color: var(--pw-ink); font-size: 12px; font-weight: 650; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-card-body { flex: 1; gap: 12px; padding: 14px 16px 16px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-partner strong { color: var(--pw-ink); font-size: 14px; font-weight: 650; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-partner span { color: var(--pw-muted); font-size: 12.5px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-card,
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-card-body { min-width: 0; }
+/* Title on its own line, status chips wrap underneath (never squeeze the title) */
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-title-row { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 8px; min-width: 0; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-title-row h3 { width: 100%; min-width: 0; color: var(--pw-ink); font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.dashboard-shell.ngo-dashboard.pw .ngo-priority-badge { flex: none; width: auto; max-width: 100%; padding: 6px 12px; border: 0; border-radius: 999px; font-size: 12.5px; font-weight: 650; line-height: 1.35; letter-spacing: 0; text-transform: none; white-space: normal; }
+.dashboard-shell.ngo-dashboard.pw .ngo-priority-badge.ngo-offer-badge { background: var(--pw-kangkong-soft); color: var(--pw-kangkong); }
+.dashboard-shell.ngo-dashboard.pw .ngo-priority-badge.ngo-held-badge { background: var(--pw-soft); color: var(--pw-muted); }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-stock-line { flex-wrap: wrap; min-width: 0; color: var(--pw-muted); font-size: 13.5px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-stock-line strong { color: var(--pw-kangkong); font-size: 18px; font-weight: 750; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-safety { gap: 8px; padding: 12px; border-radius: 16px; background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw .ngo-safety-label { color: var(--pw-ink); font-size: 12.5px; font-weight: 650; }
+.dashboard-shell.ngo-dashboard.pw .ngo-allergen-list span { padding: 4px 10px; border: 0; background: #FDF1DC; color: #5C3D06; font-size: 12px; font-weight: 600; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-tags span { padding: 4px 10px; border: 0; border-radius: 999px; background: var(--pw-surface); color: var(--pw-muted); font-size: 12px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-batch-safety small { color: #7A4F0A; font-size: 12px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-claim-controls > label { color: var(--pw-ink); font-size: 13px; font-weight: 600; }
+.dashboard-shell.ngo-dashboard.pw .ngo-quantity-stepper { grid-template-columns: 48px minmax(0, 1fr) 48px; max-width: 200px; border: 0; border-radius: 999px; background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw .ngo-quantity-stepper button { min-height: 44px; background: transparent; color: var(--pw-kangkong); font-size: 20px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-quantity-stepper button:not(:disabled):hover { background: var(--pw-kangkong-soft); }
+.dashboard-shell.ngo-dashboard.pw .ngo-quantity-stepper input { min-height: 44px; border: 0; background: transparent; color: var(--pw-ink); font-size: 16px; font-weight: 700; }
+.dashboard-shell.ngo-dashboard.pw .ngo-claim-button { min-height: 50px; border: 0; background: var(--pw-kangkong); color: #FFFFFF; font-size: 15px; font-weight: 650; }
+.dashboard-shell.ngo-dashboard.pw .ngo-claim-button:hover:not(:disabled) { background: var(--pw-kangkong-2); }
+.dashboard-shell.ngo-dashboard.pw .ngo-claim-button:disabled { background: #E3E3DF; color: var(--pw-muted); opacity: 1; }
+.dashboard-shell.ngo-dashboard.pw :is(.ngo-outline-button, .ngo-primary-button) { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; border-radius: 999px; font-weight: 650; text-decoration: none; }
+.dashboard-shell.ngo-dashboard.pw .ngo-outline-button { border: 1px solid var(--pw-line); background: var(--pw-surface); color: var(--pw-ink); }
+.dashboard-shell.ngo-dashboard.pw .ngo-outline-button:hover:not(:disabled) { border-color: #D6D6D0; background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw .ngo-primary-button { border: 0; background: var(--pw-kangkong); color: #FFFFFF; }
+
+/* Active pickup route cards */
+.dashboard-shell.ngo-dashboard.pw .ngo-route-card { gap: 14px; padding: 16px; border: 0; border-radius: 24px; background: var(--pw-surface); box-shadow: var(--pw-shadow); }
+.dashboard-shell.ngo-dashboard.pw .ngo-countdown { padding: 5px 10px; border-radius: 999px; background: #FDF1DC; color: #5C3D06; font-size: 12.5px; font-weight: 700; }
+.dashboard-shell.ngo-dashboard.pw .ngo-pickup-code { padding: 12px 14px; border-radius: 14px; background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw .ngo-pickup-code span { color: var(--pw-muted); font-size: 12.5px; }
+.dashboard-shell.ngo-dashboard.pw .ngo-pickup-code code { font-size: 16px; letter-spacing: .12em; }
+.dashboard-shell.ngo-dashboard.pw .ngo-route-actions { gap: 8px; }
+
+/* Not verified yet */
+.dashboard-shell.ngo-dashboard.pw .ngo-pending-panel > div:first-child { border: 0; border-radius: 24px; box-shadow: var(--pw-shadow); }
+
+@media (max-width: 900px) {
+  .dashboard-shell.ngo-dashboard.pw .ngo-impact { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  .dashboard-shell.ngo-dashboard.pw .ngo-hello { flex-direction: column; align-items: stretch; gap: 14px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-hello-action { align-self: flex-start; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-hello-greet { display: block; color: var(--pw-muted); font-size: .62em; font-weight: 600; letter-spacing: -.01em; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-stats { gap: 8px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-stat { padding: 14px 12px; border-radius: 18px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-stat strong { font-size: 1.3rem; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-stat small { display: none; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-empty-actions .ngo-outline-button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .dashboard-shell.ngo-dashboard.pw .ngo-batch-card { transition: none; } }
+.app-frame.pw-frame.rs-frame:has(.ngo-dashboard) { background: var(--rs-bg); }
+.app-frame.pw-frame.rs-frame:has(.ngo-dashboard) .app-footer { background: var(--rs-bg); }
+@media (max-width: 767px) { .dashboard-shell.ngo-dashboard.pw .ngo-stat-label { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+/* Tablet: the NGO header holds more actions than the buyer's, so the two
+   info links (also in the footer) step aside until there is room. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-frame.pw-frame.rs-frame .site-header .header-nav :is(a[href="/how-it-works"], a[href="/about"]) { display: none; }
+}
+/* NGO profile and small avatars, in the buyer greys */
+.dashboard-shell.ngo-dashboard.pw .merchant-profile-identity { border: 0; border-radius: 20px; padding: 16px; background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw .panel { border: 0; border-radius: 26px; box-shadow: var(--pw-shadow); }
+.dashboard-shell.ngo-dashboard.pw :is(.ngo-store-avatar, .ngo-route-avatar) { border-color: var(--pw-line); background: var(--pw-soft); }
+.dashboard-shell.ngo-dashboard.pw :is(.field-input, .field-select) { border-radius: 16px; }
+.dashboard-shell.ngo-dashboard.pw :is(.field-input, .field-select):focus { border-color: var(--pw-kangkong); box-shadow: 0 0 0 3px rgb(18 53 36 / 14%); }
+
+/* Phone: compact food cards — square thumbnail beside the name, controls on one line */
+@media (max-width: 767px) {
+  .dashboard-shell.ngo-dashboard.pw .ngo-feed-grid { gap: 12px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-card {
+    display: grid;
+    /* 92 + 12 gap + 24 = the 128px stepper under the photo, button beside it */
+    grid-template-columns: 92px 24px minmax(0, 1fr);
+    grid-template-areas: "photo partner partner" "photo title title" "photo stock stock" "safety safety safety" "controls controls claim" "decline decline decline";
+    align-content: start;
+    gap: 6px 12px;
+    padding: 12px;
+    border-radius: 20px;
+  }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-card-body { display: contents; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-photo { grid-area: photo; align-self: start; width: 92px; height: 92px; aspect-ratio: auto; margin: 0; border-radius: 14px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-magic-badge { display: none; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-partner { grid-area: partner; gap: 6px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-avatar { display: none; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-partner > div { gap: 0; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-partner strong { font-size: 12.5px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-partner span { font-size: 11.5px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-title-row { grid-area: title; gap: 6px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-title-row h3 { font-size: 16px; line-height: 1.25; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-priority-badge { padding: 4px 9px; font-size: 11.5px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-stock-line { grid-area: stock; align-self: end; font-size: 12.5px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-stock-line strong { font-size: 15px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-safety { grid-area: safety; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; padding: 10px; border-radius: 14px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-safety-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .dashboard-shell.ngo-dashboard.pw :is(.ngo-allergen-list, .ngo-batch-tags) { display: contents; }
+  .dashboard-shell.ngo-dashboard.pw :is(.ngo-allergen-list, .ngo-batch-tags) span { padding: 3px 9px; font-size: 11.5px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-safety { padding: 8px; margin-top: 2px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-batch-safety small { padding: 3px 4px; font-size: 11.5px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-claim-controls { grid-area: controls; display: block; margin-top: 4px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-claim-controls > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-quantity-stepper { grid-template-columns: 44px 40px 44px; width: 128px; max-width: none; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-quantity-stepper button { min-height: 40px; font-size: 18px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-quantity-stepper input { min-height: 40px; padding: 0; font-size: 15px; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-claim-button { grid-area: claim; align-self: end; width: 100%; min-height: 44px; margin-top: 4px; padding-inline: 12px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dashboard-shell.ngo-dashboard.pw .ngo-decline-button { grid-area: decline; width: 100%; min-height: 42px; }
+}

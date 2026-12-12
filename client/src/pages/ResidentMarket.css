@@ -320,6 +320,34 @@
 .overlay.rs-overlay .pass-rating-form textarea { border-color: var(--rs-line); border-radius: 18px; }
 .overlay.rs-overlay .cancel-pass-button { min-height: 50px; border-radius: 999px; }
 
+/* Pickup complete + rating sheet: light sheet, readable ink text
+   (the old dark-glass colours left white text on the light buyer sheet) */
+.overlay.rs-overlay .pass-complete-dialog { border: 0; background: var(--rs-bg); color: var(--rs-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.overlay.rs-overlay .pass-complete-dialog .pass-result-icon.success { width: 60px; height: 60px; margin: 4px auto 14px; border: 0; background: var(--rs-amber); color: var(--rs-on-amber); font-size: 28px; box-shadow: 0 0 0 8px var(--rs-amber-soft); }
+.overlay.rs-overlay .pass-complete-dialog .eyebrow { color: var(--rs-green); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+.overlay.rs-overlay .pass-complete-dialog .pass-result-title { margin-top: 6px; color: var(--rs-ink); font-size: clamp(24px, 6.4vw, 28px); font-weight: 700; letter-spacing: -.02em; }
+.overlay.rs-overlay .pass-complete-dialog .pass-result-copy { margin-top: 6px; color: var(--rs-muted); font-size: 15px; }
+.overlay.rs-overlay .pass-complete-dialog .pass-impact-complete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 18px; padding: 14px 16px; border: 0; border-radius: 20px; background: var(--rs-surface); box-shadow: var(--rs-shadow); text-align: left; }
+.overlay.rs-overlay .pass-complete-dialog .pass-impact-complete strong { padding: 4px 10px; border-radius: 999px; background: var(--rs-amber-soft); color: var(--rs-amber); font-size: 13px; font-weight: 700; }
+.overlay.rs-overlay .pass-complete-dialog .pass-impact-complete span { color: var(--rs-muted); font-size: 13px; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-form { gap: 14px; margin-top: 22px; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-prompt { color: var(--rs-ink); font-size: 16px; font-weight: 700; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-stars { gap: 6px; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-stars button { width: 48px; height: 48px; border-radius: 50%; color: #D9D9D3; font-size: 32px; transition: color .15s ease, transform .15s ease; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-stars button:hover { color: #C9C9C2; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-stars button[aria-pressed='true'] { color: #E9A23B; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-stars button:active { transform: scale(.92); }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-stars button:focus-visible { outline: 2px solid var(--rs-amber); outline-offset: 2px; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-sentiment { color: var(--rs-muted); font-size: 13px; font-weight: 600; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-form textarea { min-height: 96px; padding: 14px 16px; border: 1px solid var(--rs-line); background: var(--rs-surface); color: var(--rs-ink); font-size: 15px; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-form textarea::placeholder { color: #8A8A84; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-form textarea:focus { outline: none; border-color: var(--rs-amber); box-shadow: 0 0 0 3px rgb(18 53 36 / 14%); }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-submit:disabled { background: #E3E3DF; color: #8A8A84; cursor: not-allowed; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-skip { color: var(--rs-muted); font-weight: 600; }
+.overlay.rs-overlay .pass-complete-dialog .pass-rating-skip:hover { color: var(--rs-ink); }
+.overlay.rs-overlay .pass-complete-dialog .review-thank-you { border: 0; border-radius: 18px; background: var(--rs-amber-soft); color: var(--rs-amber); }
+.overlay.rs-overlay .pass-complete-dialog .review-error { color: var(--rs-red); }
+
 /* ---------- Floating bottom bar (phones) ---------- */
 .rs-tabbar { display: none; }
 
