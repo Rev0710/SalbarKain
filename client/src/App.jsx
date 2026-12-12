@@ -327,12 +327,12 @@ function AppShell() {
     <header className="site-header site-header-editorial">
       <div className="nav-inner">
         <Link className="brand" to="/" aria-label="SalbarKain home"><Logo title="SalbarKain" /></Link>
-        <nav className="header-nav" aria-label="Main navigation">
+        <nav className={`header-nav ${session ? 'is-signed-in' : ''}`} aria-label="Main navigation">
           <Link className={view === 'market' && location.pathname !== '/stores' ? 'nav-link is-current' : 'nav-link'} to="/">{session ? 'Explore' : 'Home'}</Link>
           <Link className={location.pathname === '/stores' || view === 'store' ? 'nav-link is-current' : 'nav-link'} to="/stores">Stores</Link>
           {session && <Link className={view === 'map' ? 'nav-link is-current' : 'nav-link'} to="/map">Map</Link>}
-          <Link className={view === 'how' ? 'nav-link is-current' : 'nav-link'} to="/how-it-works">How it works</Link>
-          <Link className={view === 'about' ? 'nav-link is-current' : 'nav-link'} to="/about">About</Link>
+          <Link className={view === 'how' ? 'nav-link nav-link-info is-current' : 'nav-link nav-link-info'} to="/how-it-works">How it works</Link>
+          <Link className={view === 'about' ? 'nav-link nav-link-info is-current' : 'nav-link nav-link-info'} to="/about">About</Link>
         </nav>
         <div className="header-actions">
           {activeNavPass && session?.role !== 'user' && <button type="button" className="active-pass-nav" onClick={openSavedPass} aria-label={navPassUnpaid ? 'Finish payment for your reservation' : `Reopen active pickup pass ${activeNavPass.qrToken}`} title={navPassUnpaid ? 'Pay and upload your receipt to get your pickup code' : 'Reopen your active pickup QR pass'}><QrCodeIcon /><span>{activeNavPassLabel}</span></button>}
@@ -344,15 +344,18 @@ function AppShell() {
               <span className="header-profile-name">{(session.name || 'My profile').split(' ')[0]}</span>
             </Link>
           </> : session ? <>
-            <Link className="header-role-link" to={session.role === 'admin' ? '/admin' : '/workspace'}>
+            {/* The role pill is the way back to the dashboard from anywhere (store page, messages, profile). */}
+            <Link className={`header-role-link ${view === 'dashboard' || view === 'admin' ? 'is-current' : ''}`} to={session.role === 'admin' ? '/admin' : '/workspace'} aria-current={view === 'dashboard' || view === 'admin' ? 'page' : undefined} title={session.role === 'admin' ? 'Open the admin dashboard' : 'Open your dashboard'}>
               <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'Admin' : session.role === 'merchant' ? 'Merchant' : session.role === 'user' ? 'Buyer' : 'Verified NGO'}</span>
-              {session.role !== 'admin' && <span className="header-role-destination">Workspace</span>}
             </Link>
             <button className="text-button" onClick={requestLogout}>Sign out</button>
           </> : <><button className="text-button" onClick={() => openAuth('login')}>Sign in</button><button className="primary-button compact" onClick={() => openAuth('register', 'user')}>Create account</button></>}
         </div>
-        <div className="mobile-count">
+        <div className={`mobile-count ${session && ['merchant', 'admin', 'ngo'].includes(session.role) ? 'has-role-pill' : ''}`}>
           {activeNavPass && session?.role !== 'user' && <button type="button" className="active-pass-nav active-pass-nav-mobile" onClick={openSavedPass} aria-label={`${activeNavPassLabel}. Reopen pickup pass`} title="Reopen your active pickup QR pass"><QrCodeIcon /><span className="active-pass-label-long">{activeNavPassLabel}</span><span className="active-pass-label-short">{navPassUnpaid ? 'Finish payment' : `Active QR · ${activeNavPass.qrToken}`}</span></button>}
+          {session && ['merchant', 'admin', 'ngo'].includes(session.role) && <Link className={`header-role-link header-role-mobile ${view === 'dashboard' || view === 'admin' ? 'is-current' : ''}`} to={session.role === 'admin' ? '/admin' : '/workspace'} aria-current={view === 'dashboard' || view === 'admin' ? 'page' : undefined} aria-label={session.role === 'admin' ? 'Admin dashboard' : session.role === 'merchant' ? 'Merchant dashboard' : 'NGO dashboard'}>
+            <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'Admin' : session.role === 'merchant' ? 'Merchant' : 'NGO'}</span>
+          </Link>}
           {messagingOn && <NotificationBell compact role={session?.role} unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} />}
           <button type="button" className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} onClick={() => setMobileMenuOpen(open => !open)}>
             <span className="mobile-menu-label" aria-hidden="true">{mobileMenuOpen ? 'Close' : 'Menu'}</span>

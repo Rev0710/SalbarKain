@@ -1821,3 +1821,26 @@ img,video,canvas,iframe,svg { max-width:100%; }
 .app-footer { position: static; margin-top: auto; }
 /* Near the top of the chat the message menu opens below the dots, so the order card never covers it. */
 .chat-msg-menu.is-down { top: calc(100% + 6px); bottom: auto; }
+
+/* The role pill (Merchant, Admin, Verified NGO) is the button back to the dashboard. */
+.header-role-link { cursor: pointer; border-radius: 999px; -webkit-tap-highlight-color: transparent; }
+.header-role-link .role-pill { min-height: 34px; padding: 0 14px; font-size: 11px; transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
+.header-role-link:hover .role-pill { filter: brightness(1.12); box-shadow: 0 0 0 3px rgb(239 167 57 / 45%); transform: translateY(-1px); }
+.header-role-link:active .role-pill { transform: translateY(0); filter: brightness(.95); }
+.header-role-link:focus-visible { outline: none; }
+.header-role-link:focus-visible .role-pill { box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 6px #EFA739; }
+.header-role-link.is-current .role-pill { box-shadow: 0 0 0 2px rgb(239 167 57 / 70%); }
+@media (prefers-reduced-motion: reduce) { .header-role-link .role-pill { transition: none; } .header-role-link:hover .role-pill { transform: none; } }
+/* Phones: the same pill sits beside the bell and menu. */
+.mobile-count .header-role-mobile { min-height: 44px; flex: none; }
+.mobile-count .header-role-mobile .role-pill { min-height: 30px; padding: 0 11px; font-size: 10px; }
+@media (max-width: 359px) { .mobile-count .header-role-mobile .role-pill { padding: 0 8px; font-size: 9px; letter-spacing: 0; } }
+.mobile-count:has(.active-pass-nav-mobile) .header-role-mobile { display: none; }
+/* Room for the pill on small phones: the menu shows its icon only. */
+@media (max-width: 420px) { .site-header .mobile-count.has-role-pill .mobile-menu-label { display: none; } }
+/* Tablets, signed in: the icons, My impact and the role pill need the room, so
+   How it works and About are hidden between 768 and 1099px (shown again from 1100px). */
+@media (min-width: 768px) and (max-width: 1099px) { .site-header .header-nav.is-signed-in .nav-link-info:not(.is-current) { display: none; } }
+/* Same pill colours on every page (palette: Kangkong for stores and admins, Pandesal for NGOs). */
+.header-role-link .role-pill.role-merchant, .header-role-link .role-pill.role-admin { color: #F5EAD6; background: #133524; }
+.header-role-link .role-pill.role-ngo { color: #191B18; background: #EFA739; }
