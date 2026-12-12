@@ -348,7 +348,7 @@
   .pw .merchant-profile-panel { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); column-gap: 28px; align-items: start; }
   .pw .merchant-profile-panel > .merchant-profile-heading { grid-column: 1 / -1; }
   .pw .merchant-profile-panel > .merchant-profile-form { grid-column: 1; grid-row: 2; }
-  .pw .merchant-profile-panel > .merchant-profile-aside { grid-column: 2; grid-row: 2; position: sticky; top: 96px; }
+  .pw .merchant-profile-panel > .merchant-profile-aside { grid-column: 2; grid-row: 2; align-self: start; }
   .pw .merchant-profile-panel > :not(.merchant-profile-heading, .merchant-profile-form, .merchant-profile-aside) { grid-column: 1 / -1; }
 }
 
