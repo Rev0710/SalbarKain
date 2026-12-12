@@ -29,7 +29,7 @@ export function AdminAuthLayout({ cardTitle, cardNote, children, footer }) {
     </header>
     <div className="ad-login-body">
       <section className="ad-login-intro" aria-labelledby="ad-login-title">
-        <h1 id="ad-login-title" className="ad-display"><span>Admin</span> <span>c<InlinePlate kind="rescued" letter />mmand</span> <span>center</span></h1>
+        <h1 id="ad-login-title" className="ad-display ad-login-name" aria-label="SalbarKain"><span>Salbar</span><span>Kain<InlinePlate kind="rescued" /></span></h1>
         <p>Verify partners, review food-safety reports and track rescues across Iloilo. For the SalbarKain admin team only.</p>
         <Plate kind="pandesal" swoosh="amber" at="bl" eager sizes="300px" className="ad-login-plate-desk" />
       </section>

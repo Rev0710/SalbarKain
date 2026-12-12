@@ -356,3 +356,10 @@
   .ad-dashboard .admin-tabs::-webkit-scrollbar { display: none; }
   .ad-dashboard .admin-tabs > button { flex: none; scroll-snap-align: start; }
 }
+
+/* Admin sign-in title: SALBAR / KAIN, with the plate after KAIN. One line on phones. */
+.ad-login-intro .ad-login-name .lp-inline-plate { margin-left: .12em; vertical-align: -.06em; }
+@media (max-width: 900px) {
+  .ad-login-intro .ad-login-name { white-space: nowrap; font-size: clamp(2.2rem, 11vw, 4.6rem); }
+  .ad-login-intro .ad-login-name .lp-inline-plate { width: .7em; height: .7em; }
+}
