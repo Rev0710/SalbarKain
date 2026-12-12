@@ -69,6 +69,13 @@
   .site-header.site-header-editorial .mobile-count { grid-column: 2; grid-row: 1; display: flex; justify-content: flex-end; margin: 0; }
   .site-header.site-header-editorial .mobile-menu-toggle { display: inline-flex; flex: none; align-items: center; gap: 8px; width: auto; height: 44px; padding: 0 2px 0 6px; border: 0; border-radius: 8px; background: transparent; color: var(--sh-ink); }
   .site-header.site-header-editorial .mobile-menu-label { font-size: 14px; font-weight: 500; }
+  .site-header.site-header-editorial .mobile-count { align-items: center; gap: 6px; }
+  .site-header.site-header-editorial .mobile-signin { display: inline-flex; flex: none; align-items: center; height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--sh-ink); color: #FFFFFF; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color .15s ease, transform .15s ease; }
+  .site-header.site-header-editorial .mobile-signin:active { transform: scale(.97); }
+  .site-header.site-header-editorial .mobile-signin:focus-visible { outline: 2px solid var(--sh-ink); outline-offset: 3px; }
+  /* Signed out, Sign in takes the space: the menu shows its icon only */
+  .site-header.site-header-editorial .mobile-menu-toggle.is-compact { justify-content: center; width: 44px; padding: 0; }
+  .site-header.site-header-editorial .mobile-menu-toggle.is-compact .mobile-menu-label { display: none; }
   .site-header.site-header-editorial .mobile-menu-toggle svg { width: 24px; height: 24px; stroke-width: 1.6; }
   .site-header.site-header-editorial .mobile-menu { border-color: var(--sh-line); border-radius: 16px; background: var(--sh-paper); box-shadow: 0 24px 48px -24px rgb(17 26 21 / 35%); }
   .site-header.site-header-editorial .mobile-menu a, .site-header.site-header-editorial .mobile-menu button { border-radius: 10px; background: transparent; color: var(--sh-ink); }
