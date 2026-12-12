@@ -21,11 +21,17 @@ import './PartnerWorkspace.css';
 const PASS_KEY = 'salbarkain_ngo_active_claims';
 const FINAL_PASS_STATES = new Set(['completed', 'expired', 'recalled', 'cancelled']);
 const RELIEF_FILTERS = [
-  ['all', 'All relief batches'],
+  ['all', 'All food'],
   ['offers', 'Donated to you'],
   ['priority', '15-min NGO priority'],
   ['donation', 'Free bulk donations (₱0)'],
+  ['market', 'Marketplace food'],
 ];
+
+// Relief food: a donation-only batch, or one still in its NGO priority window.
+function isRelief(batch, now) {
+  return Boolean(batch?.isDonationOnly || (batch?.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > now));
+}
 
 function validLocation(value) {
   return typeof value === 'string' && value.trim() && !/^unspecified$/i.test(value.trim());
@@ -125,7 +131,8 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     try {
       const { data } = await api.get('/batches', { params: { limit: 100 } });
       const rows = Array.isArray(data?.data?.batches) ? data.data.batches : [];
-      setBatches(rows.filter(batch => batch.isDonationOnly || (batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > serverNow())));
+      // Relief food and regular marketplace food share one feed.
+      setBatches(rows.filter(batch => Number(batch.remainingQty ?? 1) > 0));
       setError('');
     } catch (err) {
       // A failed background check keeps the current feed on screen.
@@ -229,8 +236,13 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     if (feedFilter === 'offers') return reservationFor(batch, sessionId, clock)?.mine;
     if (feedFilter === 'donation') return batch.isDonationOnly;
     if (feedFilter === 'priority') return batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > clock;
+    if (feedFilter === 'market') return !isRelief(batch, clock);
     return true;
-  }).sort((a, b) => Number(Boolean(reservationFor(b, sessionId, clock)?.mine)) - Number(Boolean(reservationFor(a, sessionId, clock)?.mine))), [batches, feedFilter, clock, sessionId]);
+  }).sort((a, b) => {
+    const rank = batch => (reservationFor(batch, sessionId, clock)?.mine ? 2 : 0) + (isRelief(batch, clock) ? 1 : 0);
+    return rank(b) - rank(a);
+  }), [batches, feedFilter, clock, sessionId]);
+  const reliefCount = useMemo(() => batches.filter(batch => isRelief(batch, clock)).length, [batches, clock]);
   const offersForMe = useMemo(() => batches.filter(batch => reservationFor(batch, sessionId, clock)?.mine).length, [batches, sessionId, clock]);
   const [decliningId, setDecliningId] = useState('');
 
@@ -257,22 +269,24 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
     setClaiming({ batch, quantity: quantityFor(batch) });
   }
 
-  const header = <header className="pw-head">
-    <div className="pw-head-id">
-      <StoreAvatar src={session?.storefrontPhotoUrl} name={organizationName} className="pw-avatar" />
-      <div className="pw-head-copy">
-        <p className="pw-kicker">NGO workspace</p>
-        <h1>{organizationName}</h1>
-        <p className="pw-head-meta"><span className={`pw-status ${verified ? 'is-ok' : 'is-waiting'}`}>{verified ? 'Verified relief partner' : 'Verification pending'}</span><span>{organizationLocation(session)}</span>{verified && <span className="pw-head-passes">{passes.length} of 3 pickup passes in use</span>}</p>
-      </div>
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const header = <header className="pw-head ngo-hello">
+    <div className="ngo-hello-copy">
+      <p className="ngo-hello-place">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21Z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+        <span>{organizationLocation(session).replace(/, Iloilo$/, '')}</span>
+        <span className={`pw-status ${verified ? 'is-ok' : 'is-waiting'}`}>{verified ? 'Verified NGO' : 'Verification pending'}</span>
+      </p>
+      <h1><span className="ngo-hello-greet">{greeting},</span> {organizationName}</h1>
+      <p className="ngo-hello-sub">{verified ? <>{reliefCount} relief {reliefCount === 1 ? 'batch' : 'batches'} · {batches.length - reliefCount} marketplace {batches.length - reliefCount === 1 ? 'listing' : 'listings'} · {passes.length} of 3 passes in use</> : 'Free donations and priority pickups open once your organization is verified.'}</p>
     </div>
-    <button type="button" className="secondary-button pw-head-action" onClick={onBrowse}>Explore marketplace</button>
   </header>;
   const badges = { feed: offersForMe };
 
   return <main className="dashboard-shell ngo-dashboard pw">
     <PullIndicator {...pull} label="Updating your workspace" />
-    {header}
+    {tab === 'feed' && header}
     <WorkspaceTabs label="NGO workspace" tabs={NGO_TABS} current={tab} badges={badges} />
 
     {tab === 'profile' ? <section className="pw-section" aria-labelledby="pw-section-title">
@@ -284,14 +298,25 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
       <WorkspaceMap role="ngo" refreshKey={refreshKey} />
     </section> : !verified ? <section className="pw-section" aria-labelledby="pw-section-title">
       <div className="pw-section-head"><div><h2 id="pw-section-title" tabIndex={-1}>Feed</h2><p>Free donations and priority pickups open here once your organization is verified.</p></div></div>
-      <section className="ngo-pending-panel"><div><h3>Your organization is awaiting verification</h3><p>You can browse the marketplace now. Free donations and priority claims are turned on after the admin review is complete.</p></div><VerificationUploadPanel /></section>
+      <section className="ngo-pending-panel"><div><h3>Your organization is awaiting verification</h3><p>You can browse the marketplace now. Free donations and priority claims are turned on after the admin review is complete.</p><button type="button" className="ngo-outline-button" onClick={onBrowse}>Browse marketplace</button></div><VerificationUploadPanel /></section>
     </section> : <section className="pw-section" aria-labelledby="pw-section-title">
-      <div className="pw-section-head"><div><h2 id="pw-section-title" tabIndex={-1}>Feed</h2><p>Donations and priority food near closing time. New drops appear on their own.</p></div><span className="pw-chip"><span className="pw-live-dot" aria-hidden="true" />{batches.length} open now</span></div>
-      <section className="ngo-impact-grid" aria-label="Shelter impact summary">
-        <article className="ngo-metric-card"><div className="ngo-metric-label">Bulk packs rescued</div><strong className="ngo-metric-value">{statsLoaded ? completedPacks.toLocaleString('en-PH') : '—'}</strong><span className="ngo-metric-note ngo-metric-note--positive">100% zero-cost shelter aid</span></article>
-        <article className="ngo-metric-card"><div className="ngo-metric-label">Community meals provided</div><strong className="ngo-metric-value">{statsLoaded ? completedPacks.toLocaleString('en-PH') : '—'}</strong><span className="ngo-metric-note">Portions distributed to local beneficiaries</span></article>
-        <article className="ngo-metric-card"><div className="ngo-metric-label">Environmental impact</div><strong className="ngo-metric-value">{statsLoaded ? `${(completedPacks * 0.5).toFixed(1)} kg` : '—'}</strong><span className="ngo-metric-note">Food diverted · {statsLoaded ? `${(completedPacks * 1.25).toFixed(1)} kg CO₂e prevented` : 'CO₂e data loading'}</span></article>
-        <article className="ngo-milestone-card"><div className="ngo-milestone-head"><div><span>Community Hunger Hero</span><strong>{statsLoaded ? `${completedPacks} / 100 packs` : 'Loading progress'}</strong></div><span className="ngo-milestone-count">{Math.min(100, completedPacks)}%</span></div><div className="ngo-milestone-track" role="progressbar" aria-label="Community Hunger Hero progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, completedPacks)}><span style={{ width: `${Math.min(100, (completedPacks / 100) * 100)}%` }} /></div>{completedPacks >= 100 && <button type="button" className="ngo-certificate-button" onClick={() => downloadHungerHeroCertificate(organizationName, completedPacks)}>Download certificate</button>}</article>
+      <h2 id="pw-section-title" className="sr-only" tabIndex={-1}>Feed</h2>
+      <section className="ngo-impact" aria-label="Shelter impact summary">
+        <article className="ngo-hero-card">
+          <div className="ngo-hero-top">
+            <span className="ngo-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10Z" /><path d="M2 21c0-3 1.9-5.4 5.2-6" /></svg></span>
+            <div><span className="ngo-hero-kicker">Community Hunger Hero</span><strong>{statsLoaded ? `${Math.min(completedPacks, 100)} of 100 packs` : 'Loading progress'}</strong></div>
+            <span className="ngo-hero-pct">{Math.min(100, completedPacks)}%</span>
+          </div>
+          <div className="ngo-milestone-track" role="progressbar" aria-label="Community Hunger Hero progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, completedPacks)}><span style={{ width: `${Math.min(100, completedPacks)}%` }} /></div>
+          <p className="ngo-hero-note">{completedPacks >= 100 ? 'You reached 100 rescued packs. Thank you.' : `Rescue ${Math.max(0, 100 - completedPacks)} more packs to earn your certificate.`}</p>
+          {completedPacks >= 100 && <button type="button" className="ngo-certificate-button" onClick={() => downloadHungerHeroCertificate(organizationName, completedPacks)}>Download certificate</button>}
+        </article>
+        <div className="ngo-stats">
+          <article className="ngo-stat"><span className="ngo-stat-label">Packs rescued</span><strong>{statsLoaded ? completedPacks.toLocaleString('en-PH') : '—'}</strong><small>meals for your community</small></article>
+          <article className="ngo-stat"><span className="ngo-stat-label">Food saved</span><strong>{statsLoaded ? `${(completedPacks * 0.5).toFixed(1)} kg` : '—'}</strong><small>kept out of the bin</small></article>
+          <article className="ngo-stat"><span className="ngo-stat-label">CO₂e avoided</span><strong>{statsLoaded ? `${(completedPacks * 1.25).toFixed(1)} kg` : '—'}</strong><small>at zero cost to you</small></article>
+        </div>
       </section>
       {statsError && <p className="ngo-data-note" role="status">Could not refresh impact totals. {statsLoaded ? 'Showing the last loaded figures.' : 'Please refresh the dashboard.'}</p>}
 
@@ -306,9 +331,9 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
       </section>}
 
       <section className="ngo-feed-section" aria-labelledby="ngo-feed-title">
-        <div className="ngo-feed-heading"><div><p className="ngo-context-label">Near closing time</p><h3 id="ngo-feed-title">Donations &amp; NGO priority food</h3><p>Reserve available food for your pantry, shelter, or community kitchen.</p>{offersForMe > 0 && <p className="ngo-offer-banner" role="status"><strong>{offersForMe} {offersForMe === 1 ? 'donation is' : 'donations are'} being held for you.</strong> Claim to get a pickup pass, or decline so other NGOs can collect.</p>}</div></div>
-        <div className="ngo-feed-toolbar" role="group" aria-label="Filter relief batches">{RELIEF_FILTERS.map(([value, label]) => <button key={value} type="button" className={`ngo-filter-pill ${feedFilter === value ? 'is-active' : ''}`} aria-pressed={feedFilter === value} onClick={() => setFeedFilter(value)}>{label}{value === 'all' && <span>{batches.length}</span>}{value === 'offers' && offersForMe > 0 && <span>{offersForMe}</span>}</button>)}</div>
-        {loading ? <div className="ngo-feed-grid"><InventorySkeletons count={3} /></div> : error ? <div className="ngo-feed-error" role="alert"><span>{error}</span><button type="button" className="ngo-outline-button" onClick={() => void reload()}>Try again</button></div> : visibleBatches.length === 0 ? <section className="ngo-empty-state"><span className="ngo-empty-mark" aria-hidden="true">✓</span><h3>All clear — waiting for evening store drops</h3><p>Iloilo bakeries and kitchens typically release bulk donations between <strong>7:00 PM and 9:00 PM</strong>. New verified relief batches will appear here as partners post.</p><div className="ngo-empty-actions"><button type="button" className="ngo-outline-button" onClick={onBrowse}>Browse public marketplace</button></div></section> : <div className="ngo-feed-grid">{visibleBatches.map(batch => {
+        <div className="ngo-feed-heading"><div><div className="ngo-feed-title-row"><h3 id="ngo-feed-title">Food for your shelter</h3><span className="pw-chip"><span className="pw-live-dot" aria-hidden="true" />{batches.length} open now</span></div><p>Donations and NGO priority food come first, then regular marketplace food from Iloilo stores. New drops appear on their own.</p>{offersForMe > 0 && <p className="ngo-offer-banner" role="status"><strong>{offersForMe} {offersForMe === 1 ? 'donation is' : 'donations are'} being held for you.</strong> Claim to get a pickup pass, or decline so other NGOs can collect.</p>}</div></div>
+        <div className="ngo-feed-toolbar" role="group" aria-label="Filter food">{RELIEF_FILTERS.map(([value, label]) => <button key={value} type="button" className={`ngo-filter-pill ${feedFilter === value ? 'is-active' : ''}`} aria-pressed={feedFilter === value} onClick={() => setFeedFilter(value)}>{label}{value === 'all' && <span>{batches.length}</span>}{value === 'offers' && offersForMe > 0 && <span>{offersForMe}</span>}{value === 'market' && batches.length - reliefCount > 0 && <span>{batches.length - reliefCount}</span>}</button>)}</div>
+        {loading ? <div className="ngo-feed-grid"><InventorySkeletons count={3} /></div> : error ? <div className="ngo-feed-error" role="alert"><span>{error}</span><button type="button" className="ngo-outline-button" onClick={() => void reload()}>Try again</button></div> : visibleBatches.length === 0 ? <section className="ngo-empty-state"><span className="ngo-empty-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2" /><path d="M9 2h6" /></svg></span><h3>{batches.length === 0 ? 'No food open right now' : 'Nothing in this filter'}</h3><p>{batches.length === 0 ? <>Iloilo bakeries and kitchens typically release bulk donations between <strong>7:00 PM and 9:00 PM</strong>. Relief batches and marketplace food will appear here as partners post.</> : 'Try another filter to see the rest of the food open now.'}</p>{batches.length > 0 && <div className="ngo-empty-actions"><button type="button" className="ngo-outline-button" onClick={() => setFeedFilter('all')}>Show all food</button></div>}</section> : <div className="ngo-feed-grid">{visibleBatches.map(batch => {
           const priorityActive = batch.ngoPriorityUntil && new Date(batch.ngoPriorityUntil).getTime() > clock;
           const held = reservationFor(batch, sessionId, clock);
           const heldUntil = held ? new Date(held.until).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
@@ -321,8 +346,8 @@ export default function NgoDashboard({ session, onBrowse, onNotice, onSavePass, 
               <div className="ngo-batch-title-row"><h3>{itemTitle}</h3>{priorityActive && <span className="ngo-priority-badge">NGO priority window</span>}{held?.mine && <span className="ngo-priority-badge ngo-offer-badge">Donated to you · held until {heldUntil}</span>}{held && !held.mine && <span className="ngo-priority-badge ngo-held-badge">Held for {held.name} until {heldUntil}</span>}</div>
               <div className="ngo-batch-stock-line"><span>{batch.remainingQty} portions available</span><strong>{batch.isDonationOnly || unitPrice === 0 ? 'Free' : `₱${unitPrice.toFixed(2)} / pack`}</strong></div>
               <div className="ngo-batch-safety"><div className="ngo-safety-label">Allergen information</div><div className="ngo-allergen-list">{(batch.allergens?.length ? batch.allergens : ['Details unavailable']).map(allergen => <span key={allergen}>{allergen}</span>)}</div><div className="ngo-batch-tags"><span>{batch.storageType === 'room_temp_baked' ? 'Room temp · baked goods' : 'Refrigerated · cooked meal'}</span><span>Consume within {String(batch.consumeWithin || 'check label').replaceAll('_', ' ')}</span></div>{batch.safeUntil && <small>Safe until {new Date(batch.safeUntil).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</small>}</div>
-              <div className="ngo-claim-controls"><label htmlFor={`ngo-qty-${batch._id}`}>Bulk quantity</label><div className="ngo-quantity-stepper"><button type="button" aria-label={`Remove one pack of ${itemTitle}`} onClick={() => changeQuantity(batch, -1)} disabled={quantityFor(batch) <= 1}>−</button><input id={`ngo-qty-${batch._id}`} type="number" min="1" max={Math.max(1, Number(batch.remainingQty) || 1)} step="1" inputMode="numeric" value={quantityFor(batch)} onChange={event => setQuantities(current => ({ ...current, [batch._id]: Math.max(1, Math.min(Number(batch.remainingQty) || 1, Number(event.target.value) || 1)) }))} aria-label={`Quantity to claim for ${itemTitle}`} /><button type="button" aria-label={`Add one pack of ${itemTitle}`} onClick={() => changeQuantity(batch, 1)} disabled={quantityFor(batch) >= Number(batch.remainingQty)}>+</button></div></div>
-              <button type="button" className="ngo-claim-button" disabled={passes.length >= 3 || Number(batch.remainingQty) <= 0 || Boolean(held && !held.mine)} onClick={() => startClaim(batch)}>{held && !held.mine ? `Opens to all NGOs at ${heldUntil}` : passes.length >= 3 ? '3 active passes reached' : held?.mine ? 'Claim this donation' : 'Claim bulk batch'}</button>
+              <div className="ngo-claim-controls"><label htmlFor={`ngo-qty-${batch._id}`}>{isRelief(batch, clock) ? 'Bulk quantity' : 'Quantity'}</label><div className="ngo-quantity-stepper"><button type="button" aria-label={`Remove one pack of ${itemTitle}`} onClick={() => changeQuantity(batch, -1)} disabled={quantityFor(batch) <= 1}>−</button><input id={`ngo-qty-${batch._id}`} type="number" min="1" max={Math.max(1, Number(batch.remainingQty) || 1)} step="1" inputMode="numeric" value={quantityFor(batch)} onChange={event => setQuantities(current => ({ ...current, [batch._id]: Math.max(1, Math.min(Number(batch.remainingQty) || 1, Number(event.target.value) || 1)) }))} aria-label={`Quantity to claim for ${itemTitle}`} /><button type="button" aria-label={`Add one pack of ${itemTitle}`} onClick={() => changeQuantity(batch, 1)} disabled={quantityFor(batch) >= Number(batch.remainingQty)}>+</button></div></div>
+              <button type="button" className="ngo-claim-button" disabled={passes.length >= 3 || Number(batch.remainingQty) <= 0 || Boolean(held && !held.mine)} onClick={() => startClaim(batch)}>{held && !held.mine ? `Opens to all NGOs at ${heldUntil}` : passes.length >= 3 ? '3 active passes reached' : held?.mine ? 'Claim this donation' : isRelief(batch, clock) ? 'Claim bulk batch' : 'Reserve for pickup'}</button>
               {held?.mine && <button type="button" className="ngo-outline-button ngo-decline-button" disabled={decliningId === batch._id} onClick={() => void declineDonation(batch)}>{decliningId === batch._id ? 'Declining…' : 'Can’t collect — decline'}</button>}
             </div>
           </article>;

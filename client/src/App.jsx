@@ -323,7 +323,7 @@ function AppShell() {
   // Merchant and NGO workspaces carry their own bottom bar on phones; NGOs keep it on Messages too.
   const partnerWorkspace = view === 'dashboard' && ['merchant', 'ngo'].includes(session?.role);
   const partnerBar = partnerWorkspace || (view === 'messages' && session?.role === 'ngo');
-  return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}${view === 'messages' ? ' is-messages' : ''}${adminSide ? ' is-admin-side' : ''}${session && (['market', 'profile', 'map'].includes(view) || (view === 'messages' && ['user', 'ngo'].includes(session.role))) ? ' rs-frame' : ''}${(session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view)) || partnerBar ? ' has-rs-tabbar' : ''}${partnerWorkspace ? ' pw-frame' : ''}`}>
+  return <div className={`app-frame min-h-screen flex flex-col bg-[#F8FAFC] ${showActivePass ? 'has-active-pass' : ''}${view === 'messages' ? ' is-messages' : ''}${adminSide ? ' is-admin-side' : ''}${session && (['market', 'profile', 'map'].includes(view) || (view === 'messages' && ['user', 'ngo'].includes(session.role)) || (partnerWorkspace && session.role === 'ngo')) ? ' rs-frame' : ''}${(session?.role === 'user' && ['market', 'profile', 'messages', 'map'].includes(view)) || partnerBar ? ' has-rs-tabbar' : ''}${partnerWorkspace ? ' pw-frame' : ''}`}>
     <header className="site-header site-header-editorial">
       <div className="nav-inner">
         <Link className="brand" to="/" aria-label="SalbarKain home"><Logo title="SalbarKain" /></Link>
