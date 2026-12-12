@@ -357,7 +357,8 @@ function AppShell() {
             <span className={`role-pill role-${session.role}`}>{session.role === 'admin' ? 'Admin' : session.role === 'merchant' ? 'Merchant' : 'NGO'}</span>
           </Link>}
           {messagingOn && <NotificationBell compact role={session?.role} unreadNotifications={inbox.unreadNotifications} unreadMessages={inbox.unreadMessages} />}
-          <button type="button" className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} onClick={() => setMobileMenuOpen(open => !open)}>
+          {!session && <button type="button" className="mobile-signin" onClick={() => { setMobileMenuOpen(false); openAuth('login'); }}>Sign in</button>}
+          <button type="button" className={`mobile-menu-toggle${session ? '' : ' is-compact'}`} aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'} onClick={() => setMobileMenuOpen(open => !open)}>
             <span className="mobile-menu-label" aria-hidden="true">{mobileMenuOpen ? 'Close' : 'Menu'}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={mobileMenuOpen ? 'M6 6l12 12M18 6L6 18' : 'M3 9h18M9 15h12'} /></svg>
           </button>
@@ -373,8 +374,7 @@ function AppShell() {
               <button type="button" onClick={() => { setMobileMenuOpen(false); setImpactOpen(true); }}>My impact</button>
               {session.role !== 'user' && <button type="button" onClick={requestLogout}>Sign out</button>}
             </> : <>
-              <button type="button" onClick={() => openAuth('login')}>Sign in</button>
-              <button className="primary-button" type="button" onClick={() => openAuth('register', 'user')}>Create account</button>
+              <button className="primary-button" type="button" onClick={() => { setMobileMenuOpen(false); openAuth('register', 'user'); }}>Create account</button>
             </>}
           </nav>}
         </div>
