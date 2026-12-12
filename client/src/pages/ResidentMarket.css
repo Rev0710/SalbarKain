@@ -884,3 +884,82 @@
 .market-shell.rs .partner-store-row:hover .partner-store-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .market-shell.rs .partner-store-row .partner-navigate { z-index: 2; }
 .market-shell.rs .partner-store-row .partner-store-chip { z-index: 2; pointer-events: none; }
+
+/* ---------- Pickup details drawer polish ---------- */
+.overlay.rs-overlay .public-merchant-reviews { gap: 0; margin-top: 14px; padding: 16px 18px 6px; border: 0; border-radius: 22px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .public-merchant-reviews h3 { margin: 0 0 4px; color: var(--rs-ink); font-size: 16px; font-weight: 650; }
+.overlay.rs-overlay .public-merchant-reviews article { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border: 0; border-radius: 0; background: transparent; }
+.overlay.rs-overlay .public-merchant-reviews article + article { border-top: 1px solid var(--rs-line); }
+.overlay.rs-overlay .rs-review-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--rs-amber-soft); color: var(--rs-amber-ink); font-size: 14px; font-weight: 700; }
+.overlay.rs-overlay .rs-review-body { display: grid; flex: 1; gap: 4px; min-width: 0; }
+.overlay.rs-overlay .rs-review-body > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--rs-ink); font-size: 14px; }
+.overlay.rs-overlay .rs-review-body p { margin: 0; color: var(--rs-muted); font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.overlay.rs-overlay .merchant-review-stars { display: inline-flex; gap: 1px; font-size: 13px; letter-spacing: 0; }
+.overlay.rs-overlay .merchant-review-stars i { color: #DADAD5; font-style: normal; }
+.overlay.rs-overlay .merchant-review-stars i.is-on { color: #E8A13A; }
+
+.overlay.rs-overlay fieldset legend span { display: block; margin-top: 2px; color: var(--rs-muted); font-size: 12.5px; font-weight: 500; }
+.overlay.rs-overlay .rs-drawer .phone-input.phone-input-field { min-height: 52px; overflow: hidden; border: 1px solid var(--rs-line); border-radius: 18px; background: var(--rs-surface); }
+.overlay.rs-overlay .rs-drawer .phone-input.phone-input-field:focus-within { border-color: var(--rs-amber); box-shadow: 0 0 0 3px rgb(18 53 36 / 14%); }
+.overlay.rs-overlay .rs-drawer .phone-input-prefix { align-self: stretch; display: grid; place-items: center; padding: 0 12px 0 16px; border: 0; border-right: 1px solid var(--rs-line); background: transparent; color: var(--rs-muted); font-weight: 600; }
+.overlay.rs-overlay .rs-drawer .phone-input-field input { min-height: 50px; border: 0; background: transparent; box-shadow: none; outline: none; }
+.overlay.rs-overlay .safety-acknowledgement { align-items: center; gap: 12px; }
+.overlay.rs-overlay .safety-acknowledgement input[type='checkbox'] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--rs-amber); cursor: pointer; }
+
+/* ---------- Pickup details: payment choice ---------- */
+.overlay.rs-overlay .claim-payment { gap: 10px; border-radius: 0; background: transparent; box-shadow: none; }
+.overlay.rs-overlay .claim-payment legend { margin-bottom: 10px; padding: 0; }
+.overlay.rs-overlay .claim-payment-options { gap: 10px; }
+.overlay.rs-overlay .claim-payment-option { align-items: center; gap: 12px; min-height: 64px; padding: 14px 16px; border: 1.5px solid var(--rs-line); border-radius: 18px; background: var(--rs-surface); box-shadow: none; transition: border-color .18s ease, background-color .18s ease; }
+.overlay.rs-overlay .claim-payment-option:hover { border-color: #C9D3CC; }
+.overlay.rs-overlay .claim-payment-option.is-selected { border-color: var(--rs-amber); background: var(--rs-amber-soft); box-shadow: none; }
+.overlay.rs-overlay .claim-payment-option input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--rs-amber); cursor: pointer; }
+.overlay.rs-overlay .claim-payment-option span { gap: 3px; min-width: 0; }
+.overlay.rs-overlay .claim-payment-option strong { color: var(--rs-ink); font-size: 14.5px; font-weight: 650; }
+.overlay.rs-overlay .claim-payment-option small { color: var(--rs-muted); font-size: 12.5px; line-height: 1.35; }
+.overlay.rs-overlay .claim-payment-option:has(input:focus-visible) { outline: 2px solid var(--rs-amber); outline-offset: 2px; }
+@media (max-width: 360px) { .overlay.rs-overlay .claim-payment-options { grid-template-columns: 1fr; } }
+
+/* ---------- Pickup pass: pay online (step 1) and receipt (step 2) ---------- */
+.overlay.rs-overlay .pay-card,
+.overlay.rs-overlay .pass-proof { gap: 18px; margin-top: 18px; padding: 20px; border: 1px solid var(--rs-line); border-radius: 22px; background: var(--rs-surface); box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .pay-card-head { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+.overlay.rs-overlay .pay-step,
+.overlay.rs-overlay .pass-proof .pay-step { width: 36px; height: 36px; background: var(--rs-amber); color: var(--rs-on-amber); font-size: 15px; font-weight: 700; }
+.overlay.rs-overlay .pass-proof .pay-step { background: var(--rs-amber-soft); color: var(--rs-amber-ink); }
+.overlay.rs-overlay .pay-card-kicker { color: var(--rs-muted); font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+.overlay.rs-overlay .pay-card-heading h3 { margin-top: 2px; color: var(--rs-ink); font-size: 18px; font-weight: 700; line-height: 1.25; }
+
+.overlay.rs-overlay .pay-amount { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 12px; margin: 2px 0 0; padding: 14px 16px; border: 0; border-radius: 16px; background: var(--rs-amber-soft); }
+.overlay.rs-overlay .pay-amount span { color: var(--rs-amber-ink); font-size: 13px; font-weight: 600; }
+.overlay.rs-overlay .pay-amount strong { color: var(--rs-amber-ink); font-size: 26px; font-weight: 750; letter-spacing: -.01em; }
+
+.overlay.rs-overlay .pay-card-body { grid-template-columns: 1fr; justify-items: stretch; gap: 16px; }
+.overlay.rs-overlay .pay-qr { justify-self: center; gap: 8px; padding: 14px 14px 10px; border: 1px solid var(--rs-line); border-radius: 20px; background: #FFFFFF; color: var(--rs-amber-ink); font-size: 12.5px; font-weight: 600; transition: border-color .18s ease, box-shadow .18s ease; }
+.overlay.rs-overlay .pay-qr img { width: min(200px, 60vw); height: auto; aspect-ratio: 1; border-radius: 8px; }
+.overlay.rs-overlay .pay-qr:hover { border-color: #C9D3CC; box-shadow: var(--rs-shadow); }
+.overlay.rs-overlay .pay-qr:focus-visible,
+.overlay.rs-overlay .pay-copy:focus-visible { outline: 2px solid var(--rs-amber); outline-offset: 2px; }
+
+.overlay.rs-overlay .pay-details { width: 100%; border: 1px solid var(--rs-line); border-radius: 16px; background: var(--rs-surface); }
+.overlay.rs-overlay .pay-details > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 16px; }
+.overlay.rs-overlay .pay-details > div + div { border-top: 1px solid var(--rs-line); }
+.overlay.rs-overlay .pay-details dt { flex: none; color: var(--rs-muted); font-size: 13px; font-weight: 500; }
+.overlay.rs-overlay .pay-details dd { min-width: 0; color: var(--rs-ink); font-size: 15px; font-weight: 650; text-align: right; }
+.overlay.rs-overlay .pay-number { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-variant-numeric: tabular-nums; }
+.overlay.rs-overlay .pay-copy { min-height: 36px; padding: 0 14px; border: 1px solid var(--rs-amber); border-radius: 999px; background: transparent; color: var(--rs-amber-ink); font-size: 13px; font-weight: 650; transition: background-color .18s ease, color .18s ease; }
+.overlay.rs-overlay .pay-copy:hover { background: var(--rs-amber); color: var(--rs-on-amber); }
+
+.overlay.rs-overlay .pay-howto { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: payhow; }
+.overlay.rs-overlay .pay-howto li { display: flex; align-items: flex-start; gap: 12px; color: var(--rs-ink); font-size: 14px; line-height: 1.45; counter-increment: payhow; }
+.overlay.rs-overlay .pay-howto li::before { content: counter(payhow); display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-top: -1px; border-radius: 50%; background: var(--rs-amber-soft); color: var(--rs-amber-ink); font-size: 12px; font-weight: 700; }
+.overlay.rs-overlay .pay-howto strong { font-weight: 700; }
+
+.overlay.rs-overlay .pay-refund { padding: 14px 16px; border: 0; border-radius: 16px; background: #FBEDEA; color: #7A2414; font-size: 13px; line-height: 1.5; }
+.overlay.rs-overlay .pay-refund strong { margin-bottom: 4px; color: var(--rs-red); font-size: 13.5px; font-weight: 700; }
+
+.overlay.rs-overlay .pass-proof-intro { margin: 0; color: var(--rs-muted); font-size: 14px; }
+.overlay.rs-overlay .pass-proof-drop { min-height: 120px; border: 1.5px dashed #C9D3CC; border-radius: 18px; background: var(--rs-soft); color: var(--rs-amber-ink); font-size: 14px; font-weight: 650; }
+.overlay.rs-overlay .pass-proof-drop.has-file { border-style: solid; border-color: var(--rs-amber); }
+.overlay.rs-overlay .pass-proof-drop:focus-within { outline: 2px solid var(--rs-amber); outline-offset: 2px; }
+.overlay.rs-overlay .pass-proof-hint, .overlay.rs-overlay .pass-proof-footnote { color: var(--rs-muted); }

@@ -1,0 +1,96 @@
+/* Install-the-app pop-up: a bottom sheet on phones, a corner card on desktop. */
+.iap-layer {
+  --iap-ink: #1C1C1A;
+  --iap-muted: #6B6B66;
+  --iap-line: #E9E9E5;
+  --iap-surface: #FFFFFF;
+  --iap-green: #123524;
+  --iap-green-hover: #1C4A33;
+  --iap-green-soft: #E5EEE8;
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: rgb(18 24 20 / 40%);
+  animation: iap-fade .2s ease-out;
+}
+
+.iap-card {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 480px;
+  padding: 12px 20px calc(20px + env(safe-area-inset-bottom));
+  border-radius: 28px 28px 0 0;
+  background: var(--iap-surface);
+  color: var(--iap-ink);
+  box-shadow: 0 -10px 40px rgb(28 28 26 / 18%);
+  font-family: 'Bricolage Grotesque', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  text-align: left;
+  animation: iap-rise .28s cubic-bezier(.2, .8, .2, 1);
+}
+
+.iap-grab { justify-self: center; width: 40px; height: 4px; border-radius: 999px; background: var(--iap-line); }
+
+.iap-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--iap-muted);
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+.iap-close:hover { background: #F3F3F1; color: var(--iap-ink); }
+
+.iap-head { display: flex; align-items: center; gap: 14px; padding-right: 40px; }
+.iap-icon { flex: none; width: 56px; height: 56px; border-radius: 14px; box-shadow: 0 2px 8px rgb(28 28 26 / 12%); }
+.iap-head h2 { margin: 0; color: var(--iap-ink); font-size: 19px; font-weight: 700; line-height: 1.2; }
+.iap-sub { margin: 3px 0 0; color: var(--iap-muted); font-size: 13px; }
+.iap-text { margin: 0; color: var(--iap-ink); font-size: 15px; line-height: 1.5; }
+
+.iap-steps { display: grid; gap: 10px; margin: 0; padding: 14px 16px; border-radius: 16px; background: #F6F6F4; list-style: none; }
+.iap-steps li { display: flex; align-items: flex-start; gap: 12px; font-size: 14.5px; line-height: 1.45; }
+.iap-step-num { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--iap-green-soft); color: var(--iap-green); font-size: 12px; font-weight: 700; }
+.iap-inline-icon { display: inline-block; margin: 0 2px; vertical-align: -3px; color: #2563EB; }
+
+.iap-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+.iap-actions.is-single { grid-template-columns: 1fr; }
+.iap-primary, .iap-secondary {
+  min-height: 50px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+}
+.iap-primary { border: 0; background: var(--iap-green); color: #FFFFFF; }
+.iap-primary:hover { background: var(--iap-green-hover); }
+.iap-primary:active, .iap-secondary:active { transform: scale(.98); }
+.iap-primary:disabled { opacity: .7; cursor: progress; }
+.iap-secondary { border: 1px solid var(--iap-line); background: var(--iap-surface); color: var(--iap-ink); }
+.iap-secondary:hover { border-color: #D6D6D0; background: #FAFAF8; }
+.iap-primary:focus-visible, .iap-secondary:focus-visible, .iap-close:focus-visible { outline: 2px solid var(--iap-green); outline-offset: 2px; }
+
+/* Desktop and tablets: a card in the corner, page left usable. */
+@media (min-width: 768px) {
+  .iap-layer { inset: auto 24px 24px auto; display: block; background: transparent; animation: none; }
+  .iap-card { width: 380px; padding: 22px; border: 1px solid var(--iap-line); border-radius: 24px; box-shadow: 0 18px 48px rgb(28 28 26 / 16%); }
+  .iap-grab { display: none; }
+}
+
+@keyframes iap-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes iap-rise { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .iap-layer, .iap-card { animation: none; } }

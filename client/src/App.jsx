@@ -9,6 +9,7 @@ import Toast from './components/Toast.jsx';
 import RescueToast from './components/RescueToast.jsx';
 import Footer from './components/Footer.jsx';
 import ConfirmModal from './components/ConfirmModal.jsx';
+import InstallAppPrompt from './components/InstallAppPrompt.jsx';
 import LandingPage from './pages/LandingPage.jsx';
 import Logo from './components/Logo.jsx';
 import './components/SiteHeader.css';
@@ -384,6 +385,7 @@ function AppShell() {
     {session?.role === 'ngo' && view === 'messages' && <PartnerTabBar label="NGO workspace" tabs={NGO_TABS} current="messages" badges={{ messages: inbox.unreadMessages }} />}
     <Footer showAdminLink={!session} />
     {loginOpen && <Suspense fallback={null}><AuthPage key={`${authIntent.mode}-${authIntent.role}`} initialMode={authIntent.mode} initialRole={authIntent.role} onClose={() => setLoginOpen(false)} onLogin={handleLogin} /></Suspense>}
+    <InstallAppPrompt disabled={adminSide || view === 'admin' || location.pathname.startsWith('/admin')} />
     <ConfirmModal isOpen={logoutConfirmOpen} icon="signout" title="Sign out?" message={session?.role === 'user' ? 'Your reservations and pickup passes stay saved. Sign back in any time to see them.' : 'You will need to sign back in to manage batches or verify pickups.'} confirmLabel="Sign out" cancelLabel="Cancel" onConfirm={logout} onCancel={() => setLogoutConfirmOpen(false)} />
     {impactOpen && <Suspense fallback={null}><MyImpactModal session={session} onClose={() => setImpactOpen(false)} /></Suspense>}
     {claimBatch && <ClaimDrawer batch={claimBatch} account={session?.role === 'user' ? session : null} verifiedNgo={session?.role === 'ngo' && (session?.verificationStatus === 'verified' || session?.verified === true)} onClose={() => setClaimBatch(null)} onSubmit={submitClaim} />}

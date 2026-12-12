@@ -148,12 +148,12 @@ export default function ClaimDrawer({ batch, onClose, onSubmit, verifiedNgo = fa
         <div><strong>{merchantName}</strong>{merchantLocation && <span>{merchantLocation}</span>}</div>
       </div>
       {Number(batch.verifiedSpoilageFlags) === 1 && <p className="verified-spoilage-warning" role="status">⚠ 1 Verified Spoilage Report · Under admin review</p>}
-      {merchantReviews.length > 0 && <section className="public-merchant-reviews" aria-label="Recent verified buyer reviews"><h3>Recent verified reviews</h3>{merchantReviews.map(review => <article key={review.id}><div><strong>{review.buyerFirstName}</strong><span className="merchant-review-stars" aria-label={`${review.rating} out of 5 stars`}>{'★'.repeat(review.rating)}</span></div>{review.reviewComment && <p>{review.reviewComment}</p>}</article>)}</section>}
+      {merchantReviews.length > 0 && <section className="public-merchant-reviews" aria-label="Recent verified buyer reviews"><h3>What buyers say</h3>{merchantReviews.map(review => <article key={review.id}><span className="rs-review-avatar" aria-hidden="true">{String(review.buyerFirstName || 'B').trim().charAt(0).toUpperCase()}</span><div className="rs-review-body"><div><strong>{review.buyerFirstName}</strong><span className="merchant-review-stars" role="img" aria-label={`${review.rating} out of 5 stars`}>{[1, 2, 3, 4, 5].map(star => <i key={star} className={star <= review.rating ? 'is-on' : ''} aria-hidden="true">★</i>)}</span></div>{review.reviewComment && <p>{review.reviewComment}</p>}</div></article>)}</section>}
       {batch.isMagicBayong && <p className="form-note">Mixed end-of-night leftovers · estimated retail value ₱{Number(batch.retailValue || 0).toFixed(2)}</p>}
       {ngoReserved && <p className="priority-note reservation-lock" role="status">{donationOnly ? 'NGO Donation Only' : `Reserved for Verified NGOs until ${new Date(batch.ngoPriorityUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}</p>}
       <section className="food-safety-block" aria-label="Food safety details">
         <h3>About this food</h3><p>{storageLabel} · Consume within {consumeLabel}</p>
-        {batch.safeUntil && <p>Safe until {new Date(batch.safeUntil).toLocaleString()}</p>}
+        {batch.safeUntil && <p>Safe until {new Date(batch.safeUntil).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>}
         <div className="allergen-tags">{(batch.allergens?.length ? batch.allergens : ['Safety details unavailable']).map(tag => <span key={tag} className="allergen-tag">{tag}</span>)}</div>
         {batch.keyIngredients && <p>Key ingredients: {batch.keyIngredients}</p>}
         {priorityActive && <p className="priority-note">NGO priority is active for the first 15 minutes. This listing opens to other buyers at {new Date(batch.ngoPriorityUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>}
