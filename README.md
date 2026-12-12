@@ -99,6 +99,19 @@ npm run dev
 
 Client: http://localhost:5173 · API health: http://localhost:5050/api/health.
 
+## Run the tests
+
+From the repository root:
+
+```sh
+npm test                 # every check, with PASS / FAIL per file and a summary
+npm test -- chat late    # only the files whose name contains "chat" or "late"
+npm run check            # every check, then a production build of the client
+npm run test:security    # database tests; needs TEST_MONGODB_URI (a database whose name includes "test")
+```
+
+The checks live in `server/tests/unit/`. They use stand-ins for MongoDB, email and phone alerts, so they never touch a real database and need no `.env`. The last line says `RESULT: ALL PASSED` or `RESULT: FAIL`, and a failing file shows where it stopped. The command exits with code 1 on any failure.
+
 Never commit `.env` files. Create an Atlas Shared M0 cluster and database user. Allow your current IP for local work, copy the driver URI into `MONGODB_URI`, replace placeholders, and URL-encode reserved password characters. Atlas replica-set transactions keep inventory and claims consistent. In Cloudinary's free dashboard, copy cloud name, API key, and API secret into the matching server variables. Keep the secret server-side.
 
 ## API routes

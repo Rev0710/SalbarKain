@@ -1,0 +1,45 @@
+// Run with: npm test (from the project folder) or npm test --workspace server
+process.env.JWT_SECRET ||= 'test-secret-'.padEnd(40, 'x');
+process.env.AUTH_LOG_HMAC_SECRET ||= 'test-hmac-'.padEnd(40, 'y');
+const assert = require('node:assert/strict');
+const S = require('path').resolve(__dirname, '..', '..');
+const up = require(S + '/utils/uploadImage'); up.uploadPrivateImage = async () => ({ publicId: 'p/r2', format: 'jpg' });
+const Claim = require(S + '/models/Claim'); const User = require(S + '/models/User'); const Batch = require(S + '/models/Batch');
+const mongoose = require('mongoose');
+mongoose.startSession = async () => ({ withTransaction: async (fn) => fn(), endSession: async () => {} });
+Batch.updateOne = async () => ({}); User.updateOne = async () => ({});
+const c = require(S + '/controllers/claimController');
+const id = new mongoose.Types.ObjectId(); const merchantId = new mongoose.Types.ObjectId(); const DEVICE = 'device-token-abcdef123456';
+let row;
+const fresh = (o = {}) => { row = { _id: id, qrToken: 'AB23CD', deviceToken: DEVICE, merchantId, status: 'pending', paymentMethod: 'online', paymentStatus: 'proof_submitted', pickupDeadline: new Date(Date.now() + 30 * 60000), fullPickupDeadline: new Date(Date.now() + 30 * 60000), buyerName: 'Rhea', qty: 1, priceAtClaim: 5, batchId: { itemName: 'pandesal' }, ...o }; };
+const inList = (v, cond) => cond == null ? true : typeof cond === 'object' ? (cond.$in ? cond.$in.includes(v) : cond.$nin ? !cond.$nin.includes(v) : cond.$gt ? v > cond.$gt : true) : v === cond;
+const match = (f) => (!f._id || String(f._id) === String(row._id)) && (!f.qrToken || f.qrToken === row.qrToken) && (!f.merchantId || String(f.merchantId) === String(row.merchantId)) && (!f.deviceToken || f.deviceToken === row.deviceToken) && inList(row.status, f.status) && inList(row.paymentStatus, f.paymentStatus) && inList(row.pickupDeadline, f.pickupDeadline) && inList(row.paymentMethod, f.paymentMethod);
+const q = (val) => { const o = { select() { return o; }, populate() { return o; }, session() { return o; }, lean: async () => val }; return o; };
+Claim.findOneAndUpdate = (f, u) => { if (!match(f)) return q(null); if (Array.isArray(u)) { row.status = 'cancelled'; row.cancelledAfterPayment = ['proof_submitted', 'payment_confirmed', 'proof_rejected'].includes(row.paymentStatus); } else Object.assign(row, u.$set); return q({ ...row }); };
+Claim.findOne = (f) => q(match({ ...f, status: undefined, paymentStatus: undefined, pickupDeadline: undefined, paymentMethod: undefined }) ? { ...row } : null);
+const call = async (fn, req) => { const res = { code: 200, body: null, status(x) { this.code = x; return this; }, json(b) { this.body = b; return this; }, set() { return this; } }; try { await fn({ params: { qrToken: 'ab23cd', claimId: String(id) }, ip: '1.1.1.1', ...req }, res); return res; } catch (e) { return { code: e.statusCode || 500, body: { code: e.code, msg: e.message } }; } };
+const store = { user: { id: String(merchantId), role: 'merchant', verified: true, verificationStatus: 'verified' } };
+(async () => {
+  fresh(); let r = await call(c.reviewPayment, { ...store, body: { decision: 'reject' } });
+  assert.equal(r.body.code, 'NOTE_REQUIRED'); console.log('ok  "not received" needs a note for the buyer');
+  r = await call(c.reviewPayment, { user: { id: String(new mongoose.Types.ObjectId()) }, body: { decision: 'confirm' } });
+  assert.equal(r.code, 404); console.log('ok  another store cannot review this payment');
+  r = await call(c.reviewPayment, { ...store, body: { decision: 'reject', note: 'No GCash payment from this name' } });
+  assert.equal(r.code, 200); assert.equal(row.paymentStatus, 'proof_rejected'); assert.equal(r.body.data.payment.paymentReviewNote, 'No GCash payment from this name'); console.log('ok  store marks "not received" with a note');
+  Claim.findOne = () => ({ select: async () => ({ ...row, merchantId: { toString: () => String(merchantId) } }) });
+  r = await call(c.verifyClaim, store); assert.equal(r.body.code, 'PAYMENT_NOT_RECEIVED'); console.log('ok  handover blocked while payment is "not received"');
+  Claim.findOne = (f) => q(match({ ...f, status: undefined, paymentStatus: undefined, pickupDeadline: undefined, paymentMethod: undefined }) ? { ...row } : null);
+  r = await call(c.submitPaymentProof, { body: { deviceToken: DEVICE, reference: '555' }, file: { buffer: Buffer.from('x'), mimetype: 'image/jpeg' } });
+  assert.equal(r.code, 200); assert.equal(row.paymentStatus, 'proof_submitted'); assert.equal(row.paymentReviewNote, ''); console.log('ok  buyer re-uploads a receipt after "not received"');
+  r = await call(c.reviewPayment, { ...store, body: { decision: 'confirm' } }); assert.equal(row.paymentStatus, 'payment_confirmed'); console.log('ok  store confirms the payment');
+  r = await call(c.reviewPayment, { ...store, body: { decision: 'confirm' } }); assert.equal(r.body.code, 'PAYMENT_NOT_REVIEWABLE'); console.log('ok  confirming twice is refused');
+  // cancel after paying
+  r = await call(c.cancelClaim, { body: { deviceToken: DEVICE } });
+  assert.equal(r.code, 409); assert.equal(r.body.code, 'NO_REFUND_ACKNOWLEDGEMENT_REQUIRED'); assert.equal(row.status, 'pending'); console.log('ok  cancelling after paying needs the no-refund confirmation');
+  r = await call(c.cancelClaim, { body: { deviceToken: DEVICE, acknowledgeNoRefund: true } });
+  assert.equal(r.code, 200, JSON.stringify(r.body)); assert.equal(row.status, 'cancelled'); assert.equal(row.cancelledAfterPayment, true); console.log('ok  confirmed: cancelled and flagged "cancelled after payment" for the store');
+  fresh({ paymentStatus: 'awaiting_proof' }); r = await call(c.cancelClaim, { body: { deviceToken: DEVICE } });
+  assert.equal(r.code, 200); assert.equal(row.cancelledAfterPayment, false); console.log('ok  cancelling before paying needs no confirmation');
+  fresh({ paymentMethod: 'store', paymentStatus: 'not_required' }); r = await call(c.cancelClaim, { body: { deviceToken: DEVICE } });
+  assert.equal(r.code, 200); console.log('ok  pay-at-store reservations cancel as before');
+})().catch(e => { console.error('FAIL', e); process.exit(1); });

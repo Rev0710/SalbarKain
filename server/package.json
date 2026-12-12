@@ -7,6 +7,7 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "seed": "node seed.js",
+    "test": "node scripts/run-tests.js",
     "test:security": "node --test tests/security.integration.test.js",
     "vapid": "node scripts/generate-vapid-keys.js"
   },
